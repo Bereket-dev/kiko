@@ -8,10 +8,9 @@ enum LeadStatus {
   newLead('NEW'),
   contacted('CONTACTED'),
   interested('INTERESTED'),
-  negotiating('NEGOTIATING'),
+  followUp('FOLLOW_UP'),
   won('WON'),
-  lost('LOST'),
-  followUp('FOLLOW_UP');
+  lost('LOST');
 
   const LeadStatus(this.dbValue);
 
@@ -33,14 +32,12 @@ enum LeadStatus {
         return 'Contacted';
       case LeadStatus.interested:
         return 'Interested';
-      case LeadStatus.negotiating:
-        return 'Negotiating';
+      case LeadStatus.followUp:
+        return 'Follow Up';
       case LeadStatus.won:
         return 'Won';
       case LeadStatus.lost:
         return 'Lost';
-      case LeadStatus.followUp:
-        return 'Follow Up';
     }
   }
 
@@ -52,14 +49,12 @@ enum LeadStatus {
         return const Color(0xFF6A1B9A); // purple
       case LeadStatus.interested:
         return const Color(0xFF00838F); // teal
-      case LeadStatus.negotiating:
-        return const Color(0xFFE65100); // deep orange
+      case LeadStatus.followUp:
+        return const Color(0xFF558B2F); // light green
       case LeadStatus.won:
         return const Color(0xFF2E7D32); // green
       case LeadStatus.lost:
         return const Color(0xFFC62828); // red
-      case LeadStatus.followUp:
-        return const Color(0xFF558B2F); // light green
     }
   }
 

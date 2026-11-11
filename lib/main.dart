@@ -7,6 +7,7 @@ import 'package:workmanager/workmanager.dart';
 
 import 'app/providers.dart';
 import 'app/router.dart';
+import 'core/theme/app_theme.dart';
 import 'features/cloud/cloud_backup_service.dart';
 import 'features/cloud/e2e_key_service.dart';
 import 'features/security/app_lock_wrapper.dart';
@@ -60,7 +61,6 @@ void main() async {
   // Background backup scheduler (Android WorkManager via workmanager plugin).
   await Workmanager().initialize(
     callbackDispatcher,
-    isInDebugMode: kDebugMode,
   );
 
   final boot = await bootstrap();
@@ -236,10 +236,9 @@ class _KikoAppState extends ConsumerState<KikoApp> {
     return MaterialApp.router(
       title: 'Kiko',
       routerConfig: appRouter,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1565C0)),
-        useMaterial3: true,
-      ),
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: ThemeMode.system,
       locale: locale,
       localizationsDelegates: const [
         AppLocalizations.delegate,
