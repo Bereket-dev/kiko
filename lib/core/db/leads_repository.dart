@@ -39,6 +39,59 @@ class MergeSnapshot {
 // transaction (spec requirement, Phase 1).
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// Sanitizes user input before it reaches the SQLite FTS5 MATCH query.
+///
+/// Strips FTS5 syntax punctuation, normalizes whitespace, preserves valid
+/// boolean operators (AND, OR) between terms, wraps search terms in prefix
+/// quotes (`"term"*`), and returns `null` if no valid search tokens remain.
+String? sanitizeFtsQuery(String query) {
+  final trimmed = query.trim();
+  if (trimmed.isEmpty) return null;
+
+  // Replace FTS5 syntax special characters and punctuation with spaces.
+  // We keep letters, numbers, and non-ASCII unicode characters (e.g. Amharic).
+  final cleaned = trimmed.replaceAll(
+    RegExp(r'["*^:()\-+~\[\]{}\\/=<>;?,.!@#$%&_]'),
+    ' ',
+  );
+
+  final rawTokens = cleaned
+      .split(RegExp(r'\s+'))
+      .map((t) => t.trim())
+      .where((t) => t.isNotEmpty)
+      .toList();
+
+  if (rawTokens.isEmpty) return null;
+
+  final parts = <String>[];
+  for (var i = 0; i < rawTokens.length; i++) {
+    final token = rawTokens[i];
+    final upper = token.toUpperCase();
+
+    // If NEAR appears between terms (e.g. "Abebe NEAR Bikila"), omit it so
+    // FTS5 treats it as an implicit proximity-ranked AND query on the surrounding terms.
+    if (upper == 'NEAR' && i > 0 && i < rawTokens.length - 1) {
+      continue;
+    }
+
+    // Check if token is a boolean operator AND / OR between terms
+    if ((upper == 'OR' || upper == 'AND') &&
+        i > 0 &&
+        i < rawTokens.length - 1 &&
+        parts.isNotEmpty &&
+        parts.last != 'OR' &&
+        parts.last != 'AND') {
+      parts.add(upper);
+    } else {
+      final safeToken = token.replaceAll('"', '""');
+      parts.add('"$safeToken"*');
+    }
+  }
+
+  if (parts.isEmpty) return null;
+  return parts.join(' ');
+}
+
 class LeadsRepository {
   LeadsRepository(this._db);
 
@@ -603,42 +656,29 @@ class LeadsRepository {
       variables.add(Variable.withString(filter.callDirection!.dbValue));
     }
 
-    final keyword = filter.keyword.trim();
+    final ftsQuery = sanitizeFtsQuery(filter.keyword);
     final sql = StringBuffer();
 
-    if (keyword.isNotEmpty) {
-      final sanitised = keyword.replaceAll('"', '""');
+    if (ftsQuery != null) {
       sql.write('''
         SELECT l.* FROM leads l
         JOIN lead_search ls ON l.id = ls.lead_id
       ''');
       where.add('lead_search MATCH ?');
-      variables.add(Variable.withString('"$sanitised"*'));
+      variables.add(Variable.withString(ftsQuery));
 
       if (where.isNotEmpty) {
         sql.write(' WHERE ${where.join(' AND ')}');
       }
       sql.write(' ORDER BY ls.rank');
 
-      var rows = await _db
+      final rows = await _db
           .customSelect(
             sql.toString(),
             variables: variables,
             readsFrom: {_db.leads},
           )
           .get();
-
-      if (rows.isEmpty) {
-        // Fallback without prefix wildcard
-        variables.last = Variable.withString(sanitised);
-        rows = await _db
-            .customSelect(
-              sql.toString(),
-              variables: variables,
-              readsFrom: {_db.leads},
-            )
-            .get();
-      }
 
       return rows.map((r) => _db.leads.map(r.data)).toList();
     } else {
