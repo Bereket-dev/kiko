@@ -18,6 +18,7 @@ import '../../core/widgets/app_status_pill.dart';
 import '../../l10n/app_localizations.dart';
 import '../search/lead_filter.dart';
 import '../search/lead_filter_sheet.dart';
+import 'leads_list_controller.dart';
 
 /// Leads List Screen with persistent search bar, filter chips, bento-style cards,
 /// 48dp status pills, swipe actions with Undo, and quick Add/Paste FAB.
@@ -30,13 +31,30 @@ class LeadsListScreen extends ConsumerStatefulWidget {
 
 class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
   final TextEditingController _searchController = TextEditingController();
+  late final LeadsListController _controller;
   String _searchQuery = '';
   LeadStatus? _selectedStatusFilter;
   String? _selectedBusinessType;
   LeadFilter _advancedFilter = LeadFilter.empty;
 
   @override
+  void initState() {
+    super.initState();
+    _controller = LeadsListController(
+      leadsRepo: ref.read(leadsRepositoryProvider),
+      lookupIndexService: ref.read(lookupIndexServiceProvider),
+    );
+    _controller.addListener(_onControllerChanged);
+  }
+
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    _controller.removeListener(_onControllerChanged);
+    _controller.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -203,7 +221,10 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
             );
 
             Widget buildLeadsList(List<Lead> leads) {
-              return leads.isEmpty
+              final visibleLeads = leads
+                  .where((l) => !_controller.isPendingDelete(l.id))
+                  .toList();
+              return visibleLeads.isEmpty
                   ? (allLeads.isEmpty
                       ? AppEmptyState(
                           icon: Icons.people_outline_rounded,
@@ -232,11 +253,12 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                           AppSpacing.lg,
                           96, // bottom padding for FAB
                         ),
-                        itemCount: leads.length,
+                        itemCount: visibleLeads.length,
                         separatorBuilder: (_, _) =>
                             const SizedBox(height: AppSpacing.sm),
                         itemBuilder: (context, i) => _SwipeableLeadCard(
-                          lead: leads[i],
+                          lead: visibleLeads[i],
+                          controller: _controller,
                         ),
                       ),
                     );
@@ -445,9 +467,13 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
 /// Swipe left: Delete with Undo snackbar
 /// Overflow / Long-press menu: Call, Change status, Delete
 class _SwipeableLeadCard extends ConsumerWidget {
-  const _SwipeableLeadCard({required this.lead});
+  const _SwipeableLeadCard({
+    required this.lead,
+    required this.controller,
+  });
 
   final Lead lead;
+  final LeadsListController controller;
 
   Future<void> _callLead(BuildContext context, WidgetRef ref) async {
     final repo = ref.read(leadsRepositoryProvider);
@@ -477,50 +503,15 @@ class _SwipeableLeadCard extends ConsumerWidget {
     }
   }
 
-  Future<void> _deleteWithUndo(BuildContext context, WidgetRef ref) async {
-    final repo = ref.read(leadsRepositoryProvider);
-    final cs = Theme.of(context).colorScheme;
-    final phones = await repo.getPhonesForLead(lead.id);
-    final sections = await repo.getSectionsForLead(lead.id);
-    await repo.deleteLead(lead.id);
-
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).clearSnackBars();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Deleted "${lead.name}"'),
-          duration: const Duration(seconds: 5),
-          action: SnackBarAction(
-            label: 'Undo',
-            textColor: cs.primary,
-            onPressed: () async {
-              await repo.createLead(
-                name: lead.name,
-                businessType: lead.businessType,
-                status: lead.status,
-                source: lead.source,
-                notes: lead.notes,
-                phones: phones
-                    .map((p) =>
-                        (e164: p.e164, label: p.label, isPrimary: p.isPrimary))
-                    .toList(),
-                sections: sections
-                    .map((s) => (title: s.title, body: s.body))
-                    .toList(),
-              );
-            },
-          ),
-        ),
-      );
-    }
-  }
-
   Future<void> _confirmAndDelete(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Lead?'),
-        content: Text('Are you sure you want to delete "${lead.name}"?'),
+        content: Text(
+          'Are you sure you want to delete "${lead.name}"?\n\n'
+          'This permanently deletes call history, images, reminders and recording links, but not the recording files.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -538,7 +529,11 @@ class _SwipeableLeadCard extends ConsumerWidget {
     );
 
     if (confirmed == true && context.mounted) {
-      await _deleteWithUndo(context, ref);
+      await controller.startDelete(
+        lead,
+        scaffoldMessenger: ScaffoldMessenger.of(context),
+        actionTextColor: Theme.of(context).colorScheme.primary,
+      );
     }
   }
 
@@ -604,10 +599,16 @@ class _SwipeableLeadCard extends ConsumerWidget {
           // Swipe right: Quick Call
           await _callLead(context, ref);
           return false; // Don't dismiss from list
-        } else {
-          // Swipe left: Delete with Undo SnackBar
-          await _deleteWithUndo(context, ref);
-          return true; // Dismiss item from list
+        }
+        return true; // Dismiss item from list on swipe left
+      },
+      onDismissed: (direction) {
+        if (direction == DismissDirection.endToStart) {
+          controller.startDelete(
+            lead,
+            scaffoldMessenger: ScaffoldMessenger.of(context),
+            actionTextColor: cs.primary,
+          );
         }
       },
       background: Container(

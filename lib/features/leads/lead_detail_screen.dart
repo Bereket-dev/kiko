@@ -66,7 +66,10 @@ class _LeadDetailContent extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Lead?'),
-        content: Text('Delete "${lead.name}"? This cannot be undone.'),
+        content: Text(
+          'Delete "${lead.name}"?\n\n'
+          'This permanently deletes call history, images, reminders and recording links, but not the recording files.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -84,7 +87,10 @@ class _LeadDetailContent extends ConsumerWidget {
     );
 
     if (confirmed == true && context.mounted) {
-      await ref.read(leadsRepositoryProvider).deleteLead(lead.id);
+      await ref.read(leadsRepositoryProvider).deleteLead(
+            lead.id,
+            lookupIndexService: ref.read(lookupIndexServiceProvider),
+          );
       if (context.mounted) {
         context.pop();
         ScaffoldMessenger.of(context).showSnackBar(

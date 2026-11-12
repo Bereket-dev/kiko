@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../features/search/lead_filter.dart';
 import '../db/database.dart';
+import '../utils/lookup_index_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MergeSnapshot — captures lead state before a merge for undo
@@ -244,11 +247,34 @@ class LeadsRepository {
 
   // ── Delete ────────────────────────────────────────────────────────────────
 
-  Future<void> deleteLead(String id) async {
+  Future<void> deleteLead(
+    String id, {
+    LookupIndexService? lookupIndexService,
+  }) async {
+    // 1. Collect image file paths and phones before cascade deletion
+    final images = await getImagesForLead(id);
+    final phones = await getPhonesForLead(id);
+
+    // 2. Perform DB deletion and FTS removal in transaction
     await _db.transaction(() async {
       await _db.removeFtsRow(id);
       await (_db.delete(_db.leads)..where((t) => t.id.equals(id))).go();
     });
+
+    // 3. Delete stored image files (never touch recording audio files)
+    for (final img in images) {
+      final file = File(img.filePath);
+      if (file.existsSync()) {
+        try {
+          file.deleteSync();
+        } catch (_) {}
+      }
+    }
+
+    // 4. Remove entries from native lookup index
+    if (lookupIndexService != null && phones.isNotEmpty) {
+      await lookupIndexService.removeLead(phones.map((p) => p.e164).toList());
+    }
   }
 
   // ── Business types autocomplete ───────────────────────────────────────────
