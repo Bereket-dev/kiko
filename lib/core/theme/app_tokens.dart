@@ -18,6 +18,9 @@ abstract final class AppSpacing {
   /// Strict minimum touch target dimension for accessibility (48x48dp)
   static const double minTouchTarget = 48.0;
 
+  /// Maximum content width for tablet/wide screens (600dp, centered)
+  static const double maxContentWidth = 600.0;
+
   static const EdgeInsets screenPadding = EdgeInsets.all(lg);
   static const EdgeInsets cardPadding = EdgeInsets.all(lg);
   static const EdgeInsets compactCardPadding = EdgeInsets.all(md);

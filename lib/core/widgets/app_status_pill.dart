@@ -75,7 +75,10 @@ class AppStatusPill extends StatelessWidget {
         onTap: onTap,
         borderRadius: AppRadii.borderPill,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
+          constraints: const BoxConstraints(
+            minHeight: AppSpacing.minTouchTarget,
+            minWidth: AppSpacing.minTouchTarget,
+          ),
           child: Center(child: pill),
         ),
       );

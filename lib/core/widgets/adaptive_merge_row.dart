@@ -30,14 +30,16 @@ class AdaptiveMergeRow extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isNarrow = constraints.maxWidth < 360;
+        final mediaQuery = MediaQuery.maybeOf(context);
+        final scale = mediaQuery?.textScaler.scale(1.0) ?? 1.0;
+        final isNarrow = constraints.maxWidth < 360 || scale > 1.3;
 
         if (isNarrow) {
-          // Narrow screen: Stacked layout
+          // Narrow screen or large text scale: Stacked layout
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   label,
@@ -47,34 +49,26 @@ class AdaptiveMergeRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xs),
-                Row(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () => onToggle(false),
-                        child: _MergeCellContainer(
-                          isSelected: !useDraft,
-                          selectedColor: cs.primaryContainer,
-                          borderColor: cs.primary,
-                          title: 'Existing',
-                          child: existingWidget,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () => onToggle(true),
-                        child: _MergeCellContainer(
-                          isSelected: useDraft,
-                          selectedColor: cs.secondaryContainer,
-                          borderColor: cs.secondary,
-                          title: 'Draft',
-                          child: draftWidget,
-                        ),
-                      ),
-                    ),
-                  ],
+                GestureDetector(
+                  onTap: () => onToggle(false),
+                  child: _MergeCellContainer(
+                    isSelected: !useDraft,
+                    selectedColor: cs.primaryContainer,
+                    borderColor: cs.primary,
+                    title: 'Existing',
+                    child: existingWidget,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                GestureDetector(
+                  onTap: () => onToggle(true),
+                  child: _MergeCellContainer(
+                    isSelected: useDraft,
+                    selectedColor: cs.secondaryContainer,
+                    borderColor: cs.secondary,
+                    title: 'Draft',
+                    child: draftWidget,
+                  ),
                 ),
               ],
             ),
@@ -182,15 +176,21 @@ class _MergeCellContainer extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  title!,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: isSelected ? borderColor : cs.outline,
+                Expanded(
+                  child: Text(
+                    title!,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: isSelected ? borderColor : cs.outline,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (isSelected)
+                if (isSelected) ...[
+                  const SizedBox(width: AppSpacing.xs),
                   Icon(Icons.check_circle_rounded, size: 14, color: borderColor),
+                ],
               ],
             ),
             const SizedBox(height: AppSpacing.xs),

@@ -5,11 +5,13 @@ import 'package:kiko/core/models/lead_status.dart';
 import 'package:kiko/core/theme/app_theme.dart';
 import 'package:kiko/core/theme/app_tokens.dart';
 import 'package:kiko/core/widgets/adaptive_merge_row.dart';
+import 'package:kiko/core/widgets/app_bottom_sheet.dart';
 import 'package:kiko/core/widgets/app_card.dart';
 import 'package:kiko/core/widgets/app_content_container.dart';
 import 'package:kiko/core/widgets/app_empty_state.dart';
 import 'package:kiko/core/widgets/app_error_state.dart';
 import 'package:kiko/core/widgets/app_keypad.dart';
+import 'package:kiko/core/widgets/app_loading_state.dart';
 import 'package:kiko/core/widgets/app_status_pill.dart';
 
 /// Helper to compute WCAG 2.1 relative luminance
@@ -284,5 +286,216 @@ void main() {
       await tester.tap(find.byIcon(Icons.backspace_outlined));
       expect(backspaced, isTrue);
     });
+  });
+
+  group('AppLoadingState Widget Tests', () {
+    testWidgets('Renders full loading state with progress indicator and message', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(
+            body: AppLoadingState(message: 'Loading leads...'),
+          ),
+        ),
+      );
+
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Loading leads...'), findsOneWidget);
+    });
+
+    testWidgets('Renders compact loading state correctly', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: const Scaffold(
+            body: AppLoadingState(message: 'Syncing', compact: true),
+          ),
+        ),
+      );
+
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Syncing'), findsOneWidget);
+    });
+  });
+
+  group('AppBottomSheet Widget Tests', () {
+    testWidgets('Displays header, content, and closes on button tap', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => TextButton(
+                onPressed: () {
+                  AppBottomSheet.show(
+                    context: ctx,
+                    builder: (_) => const AppBottomSheet(
+                      title: 'Filter Leads',
+                      subtitle: 'Choose criteria',
+                      child: Text('Sheet Body Content'),
+                    ),
+                  );
+                },
+                child: const Text('Open Sheet'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Sheet'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Filter Leads'), findsOneWidget);
+      expect(find.text('Choose criteria'), findsOneWidget);
+      expect(find.text('Sheet Body Content'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Filter Leads'), findsNothing);
+    });
+  });
+
+  group('AppStatusPickerSheet Widget Tests', () {
+    testWidgets('Lists all statuses and returns selected status', (tester) async {
+      LeadStatus? selected;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => TextButton(
+                onPressed: () async {
+                  selected = await AppStatusPickerSheet.show(ctx, LeadStatus.newLead);
+                },
+                child: const Text('Pick Status'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Pick Status'));
+      await tester.pumpAndSettle();
+
+      for (final s in LeadStatus.values) {
+        expect(find.text(s.label), findsOneWidget);
+      }
+
+      await tester.tap(find.text('Won'));
+      await tester.pumpAndSettle();
+
+      expect(selected, LeadStatus.won);
+    });
+  });
+
+  group('Multi-Device Responsive & Overflow Tests (320x568, 411x891, Tablet, Text Scale 1.0 - 2.0)', () {
+    final deviceSizes = <String, Size>{
+      'small_phone_320x568': const Size(320, 568),
+      'standard_phone_411x891': const Size(411, 891),
+      'tablet_800x1280': const Size(800, 1280),
+    };
+
+    final textScales = [1.0, 1.5, 2.0];
+
+    for (final entry in deviceSizes.entries) {
+      for (final scale in textScales) {
+        testWidgets('Zero overflow on ${entry.key} with textScale $scale in English & Amharic', (tester) async {
+          tester.view.physicalSize = Size(entry.value.width, entry.value.height);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.light,
+              darkTheme: AppTheme.dark,
+              home: MediaQuery(
+                data: MediaQueryData(
+                  size: entry.value,
+                  textScaler: TextScaler.linear(scale),
+                ),
+                child: Scaffold(
+                  body: SingleChildScrollView(
+                    child: AppContentContainer(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Status Pills with Amharic & English
+                          Wrap(
+                            spacing: AppSpacing.sm,
+                            runSpacing: AppSpacing.sm,
+                            children: LeadStatus.values
+                                .map((s) => AppStatusPill(status: s, onTap: () {}))
+                                .toList(),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          // Card with long Amharic text
+                          AppCard(
+                            onTap: () {},
+                            child: const Text(
+                              'የደንበኛ መረጃ ዝርዝር እና የክትትል ማስታወሻዎች ሙሉ በሙሉ የሚታዩበት Bento ካርድ።',
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          // AdaptiveMergeRow
+                          AdaptiveMergeRow(
+                            label: 'ስልክ ቁጥር / Phone',
+                            existingWidget: const Text('+251911223344'),
+                            draftWidget: const Text('+251922334455'),
+                            useDraft: false,
+                            onToggle: (_) {},
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          // AppLoadingState
+                          const AppLoadingState(message: 'እባክዎ ትንሽ ይጠብቁ... / Loading data...'),
+                          const SizedBox(height: AppSpacing.md),
+                          // AppEmptyState
+                          AppEmptyState(
+                            icon: Icons.inbox_rounded,
+                            title: 'ምንም እርሳስ አልተገኘም',
+                            message: 'እባክዎ አዲስ እርሳስ ይጨምሩ ወይም ከፋይል ያስመጡ።',
+                            primaryActionLabel: 'አዲስ ጨምር',
+                            onPrimaryAction: () {},
+                            secondaryActionLabel: 'አስመጣ',
+                            onSecondaryAction: () {},
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          // AppErrorState
+                          AppErrorState(
+                            error: 'የመረብ ግንኙነት ተቋርጧል / Connection failed',
+                            onRetry: () {},
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          // AppKeypad
+                          AppKeypad(
+                            onDigit: (_) {},
+                            onBackspace: () {},
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          await tester.pump();
+          final err = tester.takeException();
+          if (err != null && err is FlutterError) {
+            for (final d in err.diagnostics) {
+              // ignore: avoid_print
+              print('DIAGNOSTIC: ${d.value}');
+            }
+          }
+          expect(err, isNull, reason: 'Layout overflowed on ${entry.key} with textScale $scale');
+        });
+      }
+    }
   });
 }

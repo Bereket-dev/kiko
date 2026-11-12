@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_tokens.dart';
+
 /// Reusable layout wrapper that caps content width at 600dp and centers it.
 ///
 /// Ensures compliance with requirement:
@@ -8,7 +10,7 @@ class AppContentContainer extends StatelessWidget {
   const AppContentContainer({
     super.key,
     required this.child,
-    this.maxWidth = 600.0,
+    this.maxWidth = AppSpacing.maxContentWidth,
     this.alignment = Alignment.topCenter,
     this.padding,
   });

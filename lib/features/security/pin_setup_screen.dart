@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/app_content_container.dart';
+import '../../core/widgets/app_keypad.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PinSetupScreen
@@ -134,79 +137,83 @@ class _PinSetupScreenState extends ConsumerState<PinSetupScreen> {
         ],
       ),
       body: SafeArea(
-        child: Column(
-          children: [
-            const Spacer(flex: 2),
+        child: AppContentContainer(
+          maxWidth: 480,
+          child: Column(
+            children: [
+              const Spacer(flex: 2),
 
-            Icon(
-              _isConfirmStep
-                  ? Icons.lock_outline_rounded
-                  : Icons.lock_open_outlined,
-              size: 56,
-              color: cs.primary,
-            ),
-            const SizedBox(height: 16),
-
-            Text(
-              _title,
-              style: theme.textTheme.headlineSmall
-                  ?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: Text(
-                _subtitle,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium
-                    ?.copyWith(color: cs.onSurfaceVariant),
+              Icon(
+                _isConfirmStep
+                    ? Icons.lock_outline_rounded
+                    : Icons.lock_open_outlined,
+                size: 56,
+                color: cs.primary,
               ),
-            ),
+              const SizedBox(height: AppSpacing.md),
 
-            const SizedBox(height: 32),
-
-            // PIN dots
-            _PinDots(length: _entered.length),
-
-            const SizedBox(height: 16),
-
-            // Error message
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              child: _errorMessage != null
-                  ? Padding(
-                      key: ValueKey(_errorMessage),
-                      padding: const EdgeInsets.symmetric(horizontal: 32),
-                      child: Text(
-                        _errorMessage!,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: cs.error),
-                      ),
-                    )
-                  : const SizedBox(height: 20, key: ValueKey('empty')),
-            ),
-
-            if (_isSaving)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: LinearProgressIndicator(),
+              Text(
+                _title,
+                style: theme.textTheme.headlineSmall
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+                child: Text(
+                  _subtitle,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(color: cs.onSurfaceVariant),
+                ),
               ),
 
-            const Spacer(flex: 1),
+              const SizedBox(height: AppSpacing.xl),
 
-            // Numeric keypad
-            _NumericKeypad(
-              onDigit: _isSaving ? null : _onDigitPressed,
-              onBackspace: _isSaving ? null : _onBackspace,
-            ),
+              // PIN dots
+              _PinDots(length: _entered.length),
 
-            const Spacer(flex: 1),
+              const SizedBox(height: AppSpacing.md),
 
-            // Step indicator
-            _StepIndicator(step: _isConfirmStep ? 2 : 1),
-            const SizedBox(height: 24),
-          ],
+              // Error message
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: _errorMessage != null
+                    ? Padding(
+                        key: ValueKey(_errorMessage),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.xl),
+                        child: Text(
+                          _errorMessage!,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: cs.error),
+                        ),
+                      )
+                    : const SizedBox(height: 20, key: ValueKey('empty')),
+              ),
+
+              if (_isSaving)
+                const Padding(
+                  padding: EdgeInsets.only(top: AppSpacing.sm),
+                  child: LinearProgressIndicator(),
+                ),
+
+              const Spacer(flex: 1),
+
+              // Numeric keypad using AppKeypad
+              AppKeypad(
+                onDigit: _isSaving ? null : _onDigitPressed,
+                onBackspace: _isSaving ? null : _onBackspace,
+              ),
+
+              const Spacer(flex: 1),
+
+              // Step indicator
+              _StepIndicator(step: _isConfirmStep ? 2 : 1),
+              const SizedBox(height: AppSpacing.lg),
+            ],
+          ),
         ),
       ),
     );
@@ -248,97 +255,6 @@ class _PinDots extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// _NumericKeypad (setup version — no biometric button)
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _NumericKeypad extends StatelessWidget {
-  const _NumericKeypad({
-    required this.onDigit,
-    required this.onBackspace,
-  });
-
-  final ValueChanged<String>? onDigit;
-  final VoidCallback? onBackspace;
-
-  static const _rows = [
-    ['1', '2', '3'],
-    ['4', '5', '6'],
-    ['7', '8', '9'],
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        ..._rows.map(
-          (row) => Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: row
-                .map((d) => _KeypadButton(
-                      label: d,
-                      onPressed: onDigit != null
-                          ? () => onDigit!(d)
-                          : null,
-                    ))
-                .toList(),
-          ),
-        ),
-        // Bottom row: empty | 0 | backspace
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const SizedBox(width: 88, height: 72), // placeholder
-            _KeypadButton(
-              label: '0',
-              onPressed: onDigit != null ? () => onDigit!('0') : null,
-            ),
-            _KeypadButton(
-              icon: Icons.backspace_outlined,
-              onPressed: onBackspace,
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _KeypadButton extends StatelessWidget {
-  const _KeypadButton({
-    this.label,
-    this.icon,
-    required this.onPressed,
-  }) : assert(label != null || icon != null);
-
-  final String? label;
-  final IconData? icon;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SizedBox(
-      width: 88,
-      height: 72,
-      child: TextButton(
-        style: TextButton.styleFrom(
-          shape: const CircleBorder(),
-          foregroundColor: theme.colorScheme.onSurface,
-        ),
-        onPressed: onPressed,
-        child: label != null
-            ? Text(
-                label!,
-                style: theme.textTheme.headlineMedium
-                    ?.copyWith(fontWeight: FontWeight.w500),
-              )
-            : Icon(icon, size: 28),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // _StepIndicator
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -356,10 +272,10 @@ class _StepIndicator extends StatelessWidget {
         return AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           margin: const EdgeInsets.symmetric(horizontal: 4),
-          width: active ? 20 : 8,
+          width: active ? 24 : 8,
           height: 8,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: AppRadii.borderPill,
             color: active ? cs.primary : cs.outlineVariant,
           ),
         );

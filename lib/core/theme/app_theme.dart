@@ -303,6 +303,52 @@ abstract final class AppTheme {
         ),
         actionTextColor: colorScheme.inversePrimary,
       ),
+
+      // ── ListTile Theme ─────────────────────────────────────────────────────
+      listTileTheme: ListTileThemeData(
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.xs,
+        ),
+        minLeadingWidth: 24,
+        shape: const RoundedRectangleBorder(borderRadius: AppRadii.borderMd),
+        iconColor: colorScheme.onSurfaceVariant,
+        textColor: colorScheme.onSurface,
+        titleTextStyle: textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
+        subtitleTextStyle: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+      ),
+
+      // ── Progress Indicator Theme ───────────────────────────────────────────
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: colorScheme.primary,
+        linearTrackColor: colorScheme.surfaceContainerHighest,
+        circularTrackColor: colorScheme.surfaceContainerHighest,
+      ),
+
+      // ── TabBar Theme ───────────────────────────────────────────────────────
+      tabBarTheme: TabBarThemeData(
+        labelColor: colorScheme.primary,
+        unselectedLabelColor: colorScheme.onSurfaceVariant,
+        indicatorColor: colorScheme.primary,
+        labelStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+        unselectedLabelStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w500),
+      ),
+
+      // ── SearchBar Theme ────────────────────────────────────────────────────
+      searchBarTheme: SearchBarThemeData(
+        elevation: const WidgetStatePropertyAll(0),
+        backgroundColor: WidgetStatePropertyAll(colorScheme.surfaceContainerHigh),
+        shape: const WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: AppRadii.borderPill)),
+        hintStyle: WidgetStatePropertyAll(textTheme.bodyMedium?.copyWith(color: colorScheme.outline)),
+      ),
+
+      // ── IconButton Theme ───────────────────────────────────────────────────
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          minimumSize: const Size(AppSpacing.minTouchTarget, AppSpacing.minTouchTarget),
+          foregroundColor: colorScheme.onSurfaceVariant,
+        ),
+      ),
     );
   }
 }

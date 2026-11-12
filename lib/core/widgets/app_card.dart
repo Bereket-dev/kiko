@@ -38,7 +38,10 @@ class AppCard extends StatelessWidget {
       content = InkWell(
         onTap: onTap,
         borderRadius: borderRadius,
-        child: content,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
+          child: content,
+        ),
       );
     }
 
