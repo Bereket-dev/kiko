@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/db/database.dart';
 import '../../core/models/lead_status.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/app_status_pill.dart';
 import 'lead_draft.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -111,8 +113,9 @@ class _DuplicateDetectionDialogState extends State<DuplicateDetectionDialog> {
     final colorScheme = theme.colorScheme;
 
     return AlertDialog(
-      icon: Icon(Icons.merge_type_rounded, color: colorScheme.secondary),
+      icon: Icon(Icons.merge_type_rounded, color: colorScheme.secondary, size: 28),
       title: const Text('Duplicate phone detected'),
+      shape: RoundedRectangleBorder(borderRadius: AppRadii.borderXl),
       content: SizedBox(
         width: double.maxFinite,
         child: SingleChildScrollView(
@@ -124,44 +127,64 @@ class _DuplicateDetectionDialogState extends State<DuplicateDetectionDialog> {
                 widget.duplicates.length == 1
                     ? 'A lead with the same phone number already exists.'
                     : '${widget.duplicates.length} leads share the same phone number.',
-                style: theme.textTheme.bodyMedium,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
 
               // Conflicting-lead list (radio when >1)
               if (widget.duplicates.length == 1)
                 _LeadCard(lead: widget.duplicates.first._asSummary, theme: theme)
               else ...[
-                Text('Select which lead to merge into:',
-                    style: theme.textTheme.labelMedium),
-                const SizedBox(height: 8),
-                ...widget.duplicates.asMap().entries.map((e) {
-                  final i = e.key;
-                  final lead = e.value;
-                  return RadioListTile<int>(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    value: i,
-                    groupValue: _selectedIndex,
-                    onChanged: (v) => setState(() => _selectedIndex = v!),
-                    title: Text(lead.name,
-                        style: theme.textTheme.bodyMedium
-                            ?.copyWith(fontWeight: FontWeight.w600)),
-                    subtitle: lead.businessType != null
-                        ? Text(lead.businessType!,
-                            style: theme.textTheme.bodySmall)
-                        : null,
-                    secondary: _StatusBadge(
-                        status: LeadStatus.fromDb(lead.status)),
-                  );
-                }),
+                Text(
+                  'Select which lead to merge into:',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                RadioGroup<int>(
+                  groupValue: _selectedIndex,
+                  onChanged: (v) {
+                    if (v != null) setState(() => _selectedIndex = v);
+                  },
+                  child: Column(
+                    children: widget.duplicates.asMap().entries.map((e) {
+                      final i = e.key;
+                      final lead = e.value;
+                      return RadioListTile<int>(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: i,
+                        title: Text(
+                          lead.name,
+                          style: theme.textTheme.bodyMedium
+                              ?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: lead.businessType != null
+                            ? Text(lead.businessType!,
+                                style: theme.textTheme.bodySmall)
+                            : null,
+                        secondary: AppStatusPill(
+                          status: LeadStatus.fromDb(lead.status),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
               ],
 
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.lg),
 
               // Draft summary
-              Text('Your draft:', style: theme.textTheme.labelMedium),
-              const SizedBox(height: 4),
+              Text(
+                'Your draft:',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
               _LeadCard(
                 lead: _DraftSummaryLead(widget.draft),
                 theme: theme,
@@ -171,8 +194,12 @@ class _DuplicateDetectionDialogState extends State<DuplicateDetectionDialog> {
           ),
         ),
       ),
-      actionsPadding:
-          const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      actionsPadding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        0,
+        AppSpacing.lg,
+        AppSpacing.md,
+      ),
       actions: [
         // Cancel — go back to editor
         TextButton(
@@ -236,14 +263,16 @@ class _LeadCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = theme.colorScheme;
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
         color: isDraft
-            ? cs.secondaryContainer.withValues(alpha: 0.4)
-            : cs.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(8),
+            ? cs.secondaryContainer.withValues(alpha: 0.35)
+            : cs.surfaceContainerHighest.withValues(alpha: 0.6),
+        borderRadius: AppRadii.borderMd,
         border: Border.all(
-          color: isDraft ? cs.secondary.withValues(alpha: 0.4) : cs.outline.withValues(alpha: 0.2),
+          color: isDraft
+              ? cs.secondary.withValues(alpha: 0.4)
+              : cs.outlineVariant.withValues(alpha: 0.5),
         ),
       ),
       child: Row(
@@ -252,57 +281,48 @@ class _LeadCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(lead.name,
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(fontWeight: FontWeight.w600)),
+                Text(
+                  lead.name,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
                 if (lead.businessType != null) ...[
                   const SizedBox(height: 2),
-                  Text(lead.businessType!,
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: cs.onSurfaceVariant)),
+                  Text(
+                    lead.businessType!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
                 ],
               ],
             ),
           ),
-          if (!isDraft) _StatusBadge(status: lead.status!),
+          if (!isDraft && lead.status != null)
+            AppStatusPill(status: lead.status!),
           if (isDraft)
-            Chip(
-              label: const Text('Draft'),
-              padding: EdgeInsets.zero,
-              labelStyle: theme.textTheme.labelSmall
-                  ?.copyWith(color: cs.secondary),
-              side: BorderSide(color: cs.secondary.withValues(alpha: 0.5)),
-              backgroundColor: cs.secondaryContainer.withValues(alpha: 0.3),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
+              decoration: BoxDecoration(
+                color: cs.secondaryContainer,
+                borderRadius: AppRadii.borderSm,
+                border: Border.all(
+                  color: cs.secondary.withValues(alpha: 0.5),
+                ),
+              ),
+              child: Text(
+                'Draft',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: cs.onSecondaryContainer,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _StatusBadge
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.status});
-  final LeadStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: status.backgroundColor,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        status.label,
-        style: TextStyle(
-          fontSize: 11,
-          color: status.color,
-          fontWeight: FontWeight.w600,
-        ),
       ),
     );
   }

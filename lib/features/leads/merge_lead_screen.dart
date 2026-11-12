@@ -5,8 +5,12 @@ import 'package:go_router/go_router.dart';
 import '../../app/providers.dart';
 import '../../core/db/database.dart';
 import '../../core/models/lead_status.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/adaptive_merge_row.dart';
+import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_content_container.dart';
+import '../../core/widgets/app_status_pill.dart';
 import 'lead_draft.dart';
-import 'status_chip.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MergeLeadScreen
@@ -320,7 +324,7 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
         actions: [
           if (_saving)
             const Padding(
-              padding: EdgeInsets.all(14),
+              padding: EdgeInsets.all(AppSpacing.md),
               child: SizedBox(
                 width: 20,
                 height: 20,
@@ -333,107 +337,150 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
               label: const Text('Merge'),
               onPressed: _save,
               style: FilledButton.styleFrom(
-                  visualDensity: VisualDensity.compact),
+                visualDensity: VisualDensity.compact,
+              ),
             ),
-          const SizedBox(width: 8),
+          const SizedBox(width: AppSpacing.sm),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // ── Quick actions ────────────────────────────────────────────────
-          _QuickActionsBar(
-            onKeepExisting: _keepAllExisting,
-            onTakeDraft: _takeAllFromDraft,
-            onMergeAll: _mergeAll,
-          ),
-          const SizedBox(height: 16),
+      body: AppContentContainer(
+        child: ListView(
+          padding: AppSpacing.screenPadding,
+          children: [
+            // ── Quick actions ────────────────────────────────────────────────
+            _QuickActionsBar(
+              onKeepExisting: _keepAllExisting,
+              onTakeDraft: _takeAllFromDraft,
+              onMergeAll: _mergeAll,
+            ),
+            const SizedBox(height: AppSpacing.md),
 
-          // ── Column headers ───────────────────────────────────────────────
-          _ColumnHeaders(theme: theme),
-          const Divider(),
+            // ── Column headers ───────────────────────────────────────────────
+            _ColumnHeaders(theme: theme),
+            const Divider(),
 
-          // ── Name ─────────────────────────────────────────────────────────
-          _FieldPickerRow(
-            label: 'Name',
-            existingValue: existing.name,
-            draftValue: draft.name.trim().isEmpty ? null : draft.name.trim(),
-            useDraft: _useDraftName,
-            onChanged: (v) => setState(() => _useDraftName = v),
-          ),
+            // ── Name ─────────────────────────────────────────────────────────
+            AdaptiveMergeRow(
+              label: 'Name',
+              existingWidget: Text(
+                existing.name,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              draftWidget: Text(
+                draft.name.trim().isEmpty ? '—' : draft.name.trim(),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  fontStyle:
+                      draft.name.trim().isEmpty ? FontStyle.italic : null,
+                ),
+              ),
+              useDraft: _useDraftName,
+              onToggle: (v) => setState(() => _useDraftName = v),
+            ),
 
-          // ── Business Type ─────────────────────────────────────────────────
-          _FieldPickerRow(
-            label: 'Business Type',
-            existingValue:
+            // ── Business Type ─────────────────────────────────────────────────
+            AdaptiveMergeRow(
+              label: 'Business Type',
+              existingWidget: Text(
                 existing.businessType?.isEmpty ?? true
                     ? '—'
                     : existing.businessType!,
-            draftValue:
+                style: theme.textTheme.bodyMedium,
+              ),
+              draftWidget: Text(
                 draft.businessType?.isEmpty ?? true
-                    ? null
-                    : draft.businessType,
-            useDraft: _useDraftBusinessType,
-            onChanged: (v) => setState(() => _useDraftBusinessType = v),
-          ),
+                    ? '—'
+                    : draft.businessType!,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontStyle: (draft.businessType?.isEmpty ?? true)
+                      ? FontStyle.italic
+                      : null,
+                ),
+              ),
+              useDraft: _useDraftBusinessType,
+              onToggle: (v) => setState(() => _useDraftBusinessType = v),
+            ),
 
-          // ── Status ────────────────────────────────────────────────────────
-          _StatusPickerRow(
-            existingStatus: LeadStatus.fromDb(existing.status),
-            draftStatus: draft.status,
-            useDraft: _useDraftStatus,
-            onChanged: (v) => setState(() => _useDraftStatus = v),
-          ),
+            // ── Status ────────────────────────────────────────────────────────
+            AdaptiveMergeRow(
+              label: 'Status',
+              existingWidget: Center(
+                child: AppStatusPill(
+                  status: LeadStatus.fromDb(existing.status),
+                ),
+              ),
+              draftWidget: Center(
+                child: AppStatusPill(
+                  status: draft.status,
+                ),
+              ),
+              useDraft: _useDraftStatus,
+              onToggle: (v) => setState(() => _useDraftStatus = v),
+            ),
 
-          // ── Notes ─────────────────────────────────────────────────────────
-          _FieldPickerRow(
-            label: 'Notes',
-            existingValue: existing.notes?.isEmpty ?? true ? '—' : existing.notes!,
-            draftValue:
-                draft.notes?.isEmpty ?? true ? null : draft.notes,
-            useDraft: _useDraftNotes,
-            maxLines: 3,
-            onChanged: (v) => setState(() => _useDraftNotes = v),
-          ),
+            // ── Notes ─────────────────────────────────────────────────────────
+            AdaptiveMergeRow(
+              label: 'Notes',
+              existingWidget: Text(
+                existing.notes?.isEmpty ?? true ? '—' : existing.notes!,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall,
+              ),
+              draftWidget: Text(
+                draft.notes?.isEmpty ?? true ? '—' : draft.notes!,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontStyle:
+                      (draft.notes?.isEmpty ?? true) ? FontStyle.italic : null,
+                ),
+              ),
+              useDraft: _useDraftNotes,
+              onToggle: (v) => setState(() => _useDraftNotes = v),
+            ),
 
-          const SizedBox(height: 16),
-          const Divider(),
+            const SizedBox(height: AppSpacing.md),
+            const Divider(),
 
-          // ── Phones ────────────────────────────────────────────────────────
-          _PhoneUnionSection(
-            existingPhones: widget.existingPhones,
-            draftPhones: widget.draftPhones,
-            keepPhones: _keepPhones,
-            onToggle: (e164, keep) {
-              setState(() {
-                if (keep) {
-                  _keepPhones.add(e164);
-                } else {
-                  _keepPhones.remove(e164);
-                }
-              });
-            },
-          ),
+            // ── Phones ────────────────────────────────────────────────────────
+            _PhoneUnionSection(
+              existingPhones: widget.existingPhones,
+              draftPhones: widget.draftPhones,
+              keepPhones: _keepPhones,
+              onToggle: (e164, keep) {
+                setState(() {
+                  if (keep) {
+                    _keepPhones.add(e164);
+                  } else {
+                    _keepPhones.remove(e164);
+                  }
+                });
+              },
+            ),
 
-          const SizedBox(height: 16),
-          const Divider(),
+            const SizedBox(height: AppSpacing.md),
+            const Divider(),
 
-          // ── Sections ──────────────────────────────────────────────────────
-          _SectionsMergePanel(
-            sections: _mergedSections,
-            onReorder: (oldIndex, newIndex) {
-              setState(() {
-                final item = _mergedSections.removeAt(oldIndex);
-                _mergedSections.insert(newIndex, item);
-              });
-            },
-            onToggleKeep: (index, keep) {
-              setState(() => _mergedSections[index].keep = keep);
-            },
-          ),
+            // ── Sections ──────────────────────────────────────────────────────
+            _SectionsMergePanel(
+              sections: _mergedSections,
+              onReorder: (oldIndex, newIndex) {
+                setState(() {
+                  final item = _mergedSections.removeAt(oldIndex);
+                  _mergedSections.insert(newIndex, item);
+                });
+              },
+              onToggleKeep: (index, keep) {
+                setState(() => _mergedSections[index].keep = keep);
+              },
+            ),
 
-          const SizedBox(height: 80),
-        ],
+            const SizedBox(height: 80),
+          ],
+        ),
       ),
     );
   }
@@ -457,9 +504,10 @@ class _QuickActionsBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     return Wrap(
-      spacing: 8,
-      runSpacing: 8,
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
       children: [
         ActionChip(
           avatar: const Icon(Icons.history_outlined, size: 16),
@@ -475,13 +523,13 @@ class _QuickActionsBar extends StatelessWidget {
         ),
         ActionChip(
           avatar: Icon(Icons.merge_type_rounded,
-              size: 16, color: theme.colorScheme.secondary),
+              size: 16, color: cs.secondary),
           label: Text('Merge all',
-              style: TextStyle(color: theme.colorScheme.secondary)),
+              style: TextStyle(color: cs.secondary, fontWeight: FontWeight.w600)),
           onPressed: onMergeAll,
           visualDensity: VisualDensity.compact,
           backgroundColor:
-              theme.colorScheme.secondaryContainer.withValues(alpha: 0.4),
+              cs.secondaryContainer.withValues(alpha: 0.4),
         ),
       ],
     );
@@ -499,274 +547,34 @@ class _ColumnHeaders extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: Row(
         children: [
-          const SizedBox(width: 80),
+          const SizedBox(width: 72),
           Expanded(
             child: Center(
-              child: Text('Existing',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.bold)),
+              child: Text(
+                'Existing',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.primary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ),
-          const SizedBox(width: 32),
+          const SizedBox(width: 48),
           Expanded(
             child: Center(
-              child: Text('Draft',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.secondary,
-                      fontWeight: FontWeight.bold)),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _FieldPickerRow — radio-toggle between existing and draft value
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _FieldPickerRow extends StatelessWidget {
-  const _FieldPickerRow({
-    required this.label,
-    required this.existingValue,
-    required this.draftValue,
-    required this.useDraft,
-    required this.onChanged,
-    this.maxLines = 1,
-  });
-
-  final String label;
-  final String? existingValue;
-  final String? draftValue;
-  final bool useDraft;
-  final ValueChanged<bool> onChanged;
-  final int maxLines;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Label column
-          SizedBox(
-            width: 80,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(label,
-                  style: theme.textTheme.labelSmall
-                      ?.copyWith(color: cs.onSurfaceVariant)),
-            ),
-          ),
-
-          // Existing value
-          Expanded(
-            child: _ValueCell(
-              value: existingValue ?? '—',
-              isSelected: !useDraft,
-              onTap: () => onChanged(false),
-              selectedColor: cs.primaryContainer,
-              selectedBorderColor: cs.primary,
-              maxLines: maxLines,
-            ),
-          ),
-
-          // Radio toggle
-          SizedBox(
-            width: 32,
-            child: Column(
-              children: [
-                const SizedBox(height: 10),
-                GestureDetector(
-                  onTap: () => onChanged(!useDraft),
-                  child: Icon(
-                    useDraft
-                        ? Icons.arrow_back_ios_new_rounded
-                        : Icons.arrow_forward_ios_rounded,
-                    size: 16,
-                    color: cs.outline,
-                  ),
+              child: Text(
+                'Draft',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.secondary,
+                  fontWeight: FontWeight.bold,
                 ),
-              ],
-            ),
-          ),
-
-          // Draft value
-          Expanded(
-            child: _ValueCell(
-              value: draftValue ?? '—',
-              isSelected: useDraft,
-              isDisabled: draftValue == null,
-              onTap: draftValue != null ? () => onChanged(true) : null,
-              selectedColor: cs.secondaryContainer,
-              selectedBorderColor: cs.secondary,
-              maxLines: maxLines,
+              ),
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _StatusPickerRow — same layout but renders StatusChip
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _StatusPickerRow extends StatelessWidget {
-  const _StatusPickerRow({
-    required this.existingStatus,
-    required this.draftStatus,
-    required this.useDraft,
-    required this.onChanged,
-  });
-
-  final LeadStatus existingStatus;
-  final LeadStatus draftStatus;
-  final bool useDraft;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-
-    Widget wrap(LeadStatus s, bool selected, bool isDraft) {
-      return GestureDetector(
-        onTap: () => onChanged(isDraft),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: selected
-                ? (isDraft ? cs.secondaryContainer : cs.primaryContainer)
-                    .withValues(alpha: 0.6)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: selected
-                  ? (isDraft ? cs.secondary : cs.primary)
-                  : cs.outlineVariant,
-              width: selected ? 2 : 1,
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [StatusChip(status: s)],
-          ),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 80,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text('Status',
-                  style: theme.textTheme.labelSmall
-                      ?.copyWith(color: cs.onSurfaceVariant)),
-            ),
-          ),
-          Expanded(child: wrap(existingStatus, !useDraft, false)),
-          SizedBox(
-            width: 32,
-            child: Column(
-              children: [
-                const SizedBox(height: 10),
-                GestureDetector(
-                  onTap: () => onChanged(!useDraft),
-                  child: Icon(
-                    useDraft
-                        ? Icons.arrow_back_ios_new_rounded
-                        : Icons.arrow_forward_ios_rounded,
-                    size: 16,
-                    color: cs.outline,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(child: wrap(draftStatus, useDraft, true)),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _ValueCell
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _ValueCell extends StatelessWidget {
-  const _ValueCell({
-    required this.value,
-    required this.isSelected,
-    required this.selectedColor,
-    required this.selectedBorderColor,
-    this.isDisabled = false,
-    this.onTap,
-    this.maxLines = 1,
-  });
-
-  final String value;
-  final bool isSelected;
-  final bool isDisabled;
-  final VoidCallback? onTap;
-  final Color selectedColor;
-  final Color selectedBorderColor;
-  final int maxLines;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-
-    return GestureDetector(
-      onTap: isDisabled ? null : onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: isDisabled
-              ? cs.surfaceContainerLowest
-              : isSelected
-                  ? selectedColor.withValues(alpha: 0.6)
-                  : cs.surfaceContainerHighest.withValues(alpha: 0.5),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: isDisabled
-                ? cs.outlineVariant.withValues(alpha: 0.3)
-                : isSelected
-                    ? selectedBorderColor
-                    : cs.outlineVariant,
-            width: isSelected ? 2 : 1,
-          ),
-        ),
-        child: Text(
-          value,
-          maxLines: maxLines,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: isDisabled
-                ? cs.onSurface.withValues(alpha: 0.35)
-                : cs.onSurface,
-            fontStyle: isDisabled ? FontStyle.italic : null,
-          ),
-        ),
       ),
     );
   }
@@ -792,6 +600,7 @@ class _PhoneUnionSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final existingE164s = existingPhones.map((p) => p.e164).toSet();
 
     final allPhones = <({String e164, String? label, bool isExisting})>[];
@@ -807,31 +616,39 @@ class _PhoneUnionSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Phones',
-            style: theme.textTheme.titleSmall
-                ?.copyWith(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 4),
-        Text('Check phones to include in the merged lead.',
-            style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant)),
-        const SizedBox(height: 8),
+        Text(
+          'Phones',
+          style: theme.textTheme.titleSmall
+              ?.copyWith(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Check phones to include in the merged lead.',
+          style: theme.textTheme.bodySmall
+              ?.copyWith(color: cs.onSurfaceVariant),
+        ),
+        const SizedBox(height: AppSpacing.sm),
         ...allPhones.map((p) {
           final isKept = keepPhones.contains(p.e164);
           return CheckboxListTile(
             dense: true,
+            contentPadding: EdgeInsets.zero,
             value: isKept,
             onChanged: (v) => onToggle(p.e164, v ?? false),
             title: Row(
               children: [
                 Expanded(
-                  child: Text(p.e164,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                          fontFamily: 'monospace',
-                          decoration:
-                              isKept ? null : TextDecoration.lineThrough)),
+                  child: Text(
+                    p.e164,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.w600,
+                      decoration: isKept ? null : TextDecoration.lineThrough,
+                    ),
+                  ),
                 ),
-                if (p.label != null) ...[
-                  const SizedBox(width: 4),
+                if (p.label != null && p.label!.isNotEmpty) ...[
+                  const SizedBox(width: AppSpacing.xs),
                   Chip(
                     label: Text(p.label!),
                     padding: EdgeInsets.zero,
@@ -844,28 +661,24 @@ class _PhoneUnionSection extends StatelessWidget {
             subtitle: Text(
               p.isExisting ? 'Existing' : 'From draft',
               style: theme.textTheme.labelSmall?.copyWith(
-                color: p.isExisting
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.secondary,
+                color: p.isExisting ? cs.primary : cs.secondary,
+                fontWeight: FontWeight.w600,
               ),
             ),
             secondary: Icon(
-              p.isExisting
-                  ? Icons.history_outlined
-                  : Icons.edit_note_outlined,
-              size: 18,
-              color: p.isExisting
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.secondary,
+              p.isExisting ? Icons.history_outlined : Icons.edit_note_outlined,
+              size: 20,
+              color: p.isExisting ? cs.primary : cs.secondary,
             ),
           );
         }),
         if (allPhones.isEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text('No phones.',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: theme.colorScheme.outline)),
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+            child: Text(
+              'No phones.',
+              style: theme.textTheme.bodySmall?.copyWith(color: cs.outline),
+            ),
           ),
       ],
     );
@@ -890,31 +703,38 @@ class _SectionsMergePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Sections',
-            style: theme.textTheme.titleSmall
-                ?.copyWith(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 4),
-        Text('Toggle to include/exclude. Drag to reorder.',
-            style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant)),
-        const SizedBox(height: 8),
+        Text(
+          'Sections',
+          style: theme.textTheme.titleSmall
+              ?.copyWith(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Toggle to include/exclude. Drag to reorder.',
+          style: theme.textTheme.bodySmall
+              ?.copyWith(color: cs.onSurfaceVariant),
+        ),
+        const SizedBox(height: AppSpacing.sm),
         if (sections.isEmpty)
-          Text('No sections.',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.outline))
+          Text(
+            'No sections.',
+            style: theme.textTheme.bodySmall?.copyWith(color: cs.outline),
+          )
         else
           ReorderableListView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: sections.length,
-            onReorderItem: (oldIndex, newIndex) => onReorder(oldIndex, newIndex),
+            onReorderItem: (oldIndex, newIndex) =>
+                onReorder(oldIndex, newIndex),
             proxyDecorator: (child, index, animation) => Material(
               elevation: 4,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: AppRadii.borderMd,
               child: child,
             ),
             itemBuilder: (context, index) {
@@ -955,57 +775,66 @@ class _SectionMergeTile extends StatelessWidget {
 
     return Opacity(
       opacity: section.keep ? 1.0 : 0.45,
-      child: Card(
-        margin: const EdgeInsets.only(bottom: 6),
-        child: ListTile(
-          leading: const Icon(Icons.drag_handle),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                section.title.isEmpty ? '(untitled)' : section.title,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  decoration: section.keep ? null : TextDecoration.lineThrough,
-                ),
-              ),
-              if (section.body.isNotEmpty)
-                Text(
-                  section.body,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                    decoration:
-                        section.keep ? null : TextDecoration.lineThrough,
+      child: AppCard(
+        margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+        padding: const EdgeInsets.all(AppSpacing.sm),
+        child: Row(
+          children: [
+            const Icon(Icons.drag_handle_rounded),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    section.title.isEmpty ? '(untitled)' : section.title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      decoration:
+                          section.keep ? null : TextDecoration.lineThrough,
+                    ),
                   ),
-                ),
-            ],
-          ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: sourceColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  sourceLabel,
-                  style: TextStyle(
-                      fontSize: 10,
-                      color: sourceColor,
-                      fontWeight: FontWeight.w600),
+                  if (section.body.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      section.body,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                        decoration:
+                            section.keep ? null : TextDecoration.lineThrough,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: 2,
+              ),
+              decoration: BoxDecoration(
+                color: sourceColor.withValues(alpha: 0.12),
+                borderRadius: AppRadii.borderPill,
+              ),
+              child: Text(
+                sourceLabel,
+                style: TextStyle(
+                  fontSize: 10,
+                  color: sourceColor,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-              Checkbox(
-                value: section.keep,
-                onChanged: (v) => onToggle(v ?? true),
-                visualDensity: VisualDensity.compact,
-              ),
-            ],
-          ),
+            ),
+            Checkbox(
+              value: section.keep,
+              onChanged: (v) => onToggle(v ?? true),
+              visualDensity: VisualDensity.compact,
+            ),
+          ],
         ),
       ),
     );
