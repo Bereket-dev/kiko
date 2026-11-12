@@ -10,6 +10,7 @@ class AppCard extends StatelessWidget {
     this.padding = AppSpacing.cardPadding,
     this.margin,
     this.onTap,
+    this.onLongPress,
     this.color,
     this.borderColor,
     this.borderRadius = AppRadii.borderLg,
@@ -19,6 +20,7 @@ class AppCard extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final EdgeInsetsGeometry? margin;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final Color? color;
   final Color? borderColor;
   final BorderRadius borderRadius;
@@ -34,9 +36,10 @@ class AppCard extends StatelessWidget {
       child: child,
     );
 
-    if (onTap != null) {
+    if (onTap != null || onLongPress != null) {
       content = InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         borderRadius: borderRadius,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),

@@ -190,70 +190,57 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                 .toList()
               ..sort();
 
-            // Client-side instant filtering
-            final filteredLeads = allLeads.where((lead) {
-              // 1. Status Filter
-              if (_selectedStatusFilter != null &&
-                  LeadStatus.fromDb(lead.status) != _selectedStatusFilter) {
-                return false;
-              }
-
-              // 2. Business Type Filter
-              if (_selectedBusinessType != null &&
-                  lead.businessType != _selectedBusinessType) {
-                return false;
-              }
-
-              // 3. Keyword Search Query
-              if (_searchQuery.isNotEmpty) {
-                final q = _searchQuery.toLowerCase();
-                final nameMatch = lead.name.toLowerCase().contains(q);
-                final bizMatch = lead.businessType?.toLowerCase().contains(q) ?? false;
-                final noteMatch = lead.notes?.toLowerCase().contains(q) ?? false;
-                if (!nameMatch && !bizMatch && !noteMatch) {
-                  return false;
-                }
-              }
-
-              // 4. Advanced Filters (from LeadFilter)
-              if (_advancedFilter.statuses.isNotEmpty &&
-                  !_advancedFilter.statuses.contains(LeadStatus.fromDb(lead.status))) {
-                return false;
-              }
-              if (_advancedFilter.sources.isNotEmpty) {
-                final leadSrc = LeadSource.fromDb(lead.source);
-                if (!_advancedFilter.sources.contains(leadSrc)) {
-                  return false;
-                }
-              }
-              if (_advancedFilter.createdRange.startMs != null &&
-                  lead.createdAt < _advancedFilter.createdRange.startMs!) {
-                return false;
-              }
-              if (_advancedFilter.createdRange.endMs != null &&
-                  lead.createdAt > _advancedFilter.createdRange.endMs!) {
-                return false;
-              }
-              if (_advancedFilter.lastContactRange.startMs != null) {
-                if (lead.lastContactAt == null ||
-                    lead.lastContactAt! < _advancedFilter.lastContactRange.startMs!) {
-                  return false;
-                }
-              }
-              if (_advancedFilter.lastContactRange.endMs != null) {
-                if (lead.lastContactAt == null ||
-                    lead.lastContactAt! > _advancedFilter.lastContactRange.endMs!) {
-                  return false;
-                }
-              }
-
-              return true;
-            }).toList();
-
             final bool hasAnyFilter = _searchQuery.isNotEmpty ||
                 _selectedStatusFilter != null ||
                 _selectedBusinessType != null ||
                 _advancedFilter.hasActiveFilters;
+
+            final combinedFilter = _advancedFilter.copyWith(
+              keyword: _searchQuery,
+              statuses: _selectedStatusFilter != null
+                  ? {_selectedStatusFilter!}
+                  : _advancedFilter.statuses,
+            );
+
+            Widget buildLeadsList(List<Lead> leads) {
+              return leads.isEmpty
+                  ? (allLeads.isEmpty
+                      ? AppEmptyState(
+                          icon: Icons.people_outline_rounded,
+                          title: 'No leads yet',
+                          message:
+                              'Add your first lead manually or paste contact info from your clipboard.',
+                          primaryActionLabel: 'Add Lead',
+                          onPrimaryAction: () => context.push('/leads/add'),
+                          secondaryActionLabel: 'Paste Lead',
+                          onSecondaryAction: () => context.push('/leads/paste'),
+                        )
+                      : AppEmptyState(
+                          icon: Icons.search_off_rounded,
+                          title: 'No matching leads',
+                          message:
+                              'No leads found matching your search or filters.',
+                          primaryActionLabel: 'Clear search & filters',
+                          onPrimaryAction: _clearSearchAndFilters,
+                        ))
+                  : RefreshIndicator(
+                      onRefresh: () async => ref.invalidate(watchLeadsProvider),
+                      child: ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.lg,
+                          AppSpacing.xs,
+                          AppSpacing.lg,
+                          96, // bottom padding for FAB
+                        ),
+                        itemCount: leads.length,
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: AppSpacing.sm),
+                        itemBuilder: (context, i) => _SwipeableLeadCard(
+                          lead: leads[i],
+                        ),
+                      ),
+                    );
+            }
 
             return Column(
               children: [
@@ -274,7 +261,8 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                         width: 1,
                       ),
                     ),
-                    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: AppSpacing.md),
                     child: Row(
                       children: [
                         Icon(Icons.search_rounded, color: cs.onSurfaceVariant),
@@ -337,7 +325,8 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                   height: 48,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
                     children: [
                       // Status: All Chip
                       Padding(
@@ -345,7 +334,8 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                         child: FilterChip(
                           selected: _selectedStatusFilter == null,
                           label: Text('All (${allLeads.length})'),
-                          onSelected: (_) => setState(() => _selectedStatusFilter = null),
+                          onSelected: (_) =>
+                              setState(() => _selectedStatusFilter = null),
                         ),
                       ),
                       // 6 Fixed Status Chips
@@ -360,7 +350,8 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                             label: Text('${status.label} ($count)'),
                             onSelected: (selected) {
                               setState(() {
-                                _selectedStatusFilter = selected ? status : null;
+                                _selectedStatusFilter =
+                                    selected ? status : null;
                               });
                             },
                           ),
@@ -374,7 +365,8 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                             padding: const EdgeInsets.only(right: AppSpacing.sm),
                             child: FilterChip(
                               selected: selected,
-                              avatar: const Icon(Icons.business_outlined, size: 16),
+                              avatar: const Icon(Icons.business_outlined,
+                                  size: 16),
                               label: Text(biz),
                               onSelected: (v) {
                                 setState(() {
@@ -390,7 +382,8 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                         Padding(
                           padding: const EdgeInsets.only(right: AppSpacing.sm),
                           child: ActionChip(
-                            avatar: const Icon(Icons.filter_alt_off_rounded, size: 16),
+                            avatar: const Icon(Icons.filter_alt_off_rounded,
+                                size: 16),
                             label: const Text('Clear All'),
                             onPressed: _clearSearchAndFilters,
                           ),
@@ -403,39 +396,32 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
 
                 // ── Leads List / Designed Empty States ─────────────────────
                 Expanded(
-                  child: filteredLeads.isEmpty
-                      ? (allLeads.isEmpty
-                          ? AppEmptyState(
-                              icon: Icons.people_outline_rounded,
-                              title: 'No leads yet',
-                              message: 'Add your first lead manually or paste contact info from your clipboard.',
-                              primaryActionLabel: 'Add Lead',
-                              onPrimaryAction: () => context.push('/leads/add'),
-                              secondaryActionLabel: 'Paste Lead',
-                              onSecondaryAction: () => context.push('/leads/paste'),
-                            )
-                          : AppEmptyState(
-                              icon: Icons.search_off_rounded,
-                              title: 'No matching leads',
-                              message: 'No leads found matching your search or filters.',
-                              primaryActionLabel: 'Clear search & filters',
-                              onPrimaryAction: _clearSearchAndFilters,
-                            ))
-                      : RefreshIndicator(
-                          onRefresh: () async => ref.invalidate(watchLeadsProvider),
-                          child: ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(
-                              AppSpacing.lg,
-                              AppSpacing.xs,
-                              AppSpacing.lg,
-                              96, // bottom padding for FAB
-                            ),
-                            itemCount: filteredLeads.length,
-                            separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
-                            itemBuilder: (context, i) => _SwipeableLeadCard(
-                              lead: filteredLeads[i],
-                            ),
-                          ),
+                  child: !hasAnyFilter
+                      ? buildLeadsList(
+                          _advancedFilter.includeArchived
+                              ? allLeads
+                              : allLeads.where((l) => !l.archived).toList(),
+                        )
+                      : FutureBuilder<List<Lead>>(
+                          future: ref
+                              .read(leadsRepositoryProvider)
+                              .queryLeads(combinedFilter),
+                          builder: (context, snapshot) {
+                            if (snapshot.connectionState ==
+                                    ConnectionState.waiting &&
+                                !snapshot.hasData) {
+                              return const AppLoadingState(
+                                  message: 'Searching leads...');
+                            }
+                            var results = snapshot.data ?? [];
+                            if (_selectedBusinessType != null) {
+                              results = results
+                                  .where((l) =>
+                                      l.businessType == _selectedBusinessType)
+                                  .toList();
+                            }
+                            return buildLeadsList(results);
+                          },
                         ),
                 ),
               ],
@@ -457,10 +443,151 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
 /// Swipeable Bento-style Lead Card with Quick Actions
 /// Swipe right: Call primary phone
 /// Swipe left: Delete with Undo snackbar
+/// Overflow / Long-press menu: Call, Change status, Delete
 class _SwipeableLeadCard extends ConsumerWidget {
   const _SwipeableLeadCard({required this.lead});
 
   final Lead lead;
+
+  Future<void> _callLead(BuildContext context, WidgetRef ref) async {
+    final repo = ref.read(leadsRepositoryProvider);
+    final phones = await repo.getPhonesForLead(lead.id);
+    if (phones.isNotEmpty) {
+      final primary =
+          phones.firstWhere((p) => p.isPrimary, orElse: () => phones.first);
+      final uri = Uri(scheme: 'tel', path: primary.e164);
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri);
+      }
+    } else if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No phone number recorded for this lead')),
+      );
+    }
+  }
+
+  Future<void> _changeStatus(BuildContext context, WidgetRef ref) async {
+    final currentStatus = LeadStatus.fromDb(lead.status);
+    final newStatus = await AppStatusPickerSheet.show(context, currentStatus);
+    if (newStatus != null && newStatus != currentStatus) {
+      await ref.read(leadsRepositoryProvider).updateLead(
+            lead.id,
+            status: Value(newStatus.dbValue),
+          );
+    }
+  }
+
+  Future<void> _deleteWithUndo(BuildContext context, WidgetRef ref) async {
+    final repo = ref.read(leadsRepositoryProvider);
+    final cs = Theme.of(context).colorScheme;
+    final phones = await repo.getPhonesForLead(lead.id);
+    final sections = await repo.getSectionsForLead(lead.id);
+    await repo.deleteLead(lead.id);
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Deleted "${lead.name}"'),
+          duration: const Duration(seconds: 5),
+          action: SnackBarAction(
+            label: 'Undo',
+            textColor: cs.primary,
+            onPressed: () async {
+              await repo.createLead(
+                name: lead.name,
+                businessType: lead.businessType,
+                status: lead.status,
+                source: lead.source,
+                notes: lead.notes,
+                phones: phones
+                    .map((p) =>
+                        (e164: p.e164, label: p.label, isPrimary: p.isPrimary))
+                    .toList(),
+                sections: sections
+                    .map((s) => (title: s.title, body: s.body))
+                    .toList(),
+              );
+            },
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _confirmAndDelete(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Lead?'),
+        content: Text('Are you sure you want to delete "${lead.name}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && context.mounted) {
+      await _deleteWithUndo(context, ref);
+    }
+  }
+
+  void _showLeadBottomSheet(BuildContext context, WidgetRef ref) {
+    final status = LeadStatus.fromDb(lead.status);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    AppBottomSheet.show<void>(
+      context: context,
+      builder: (ctx) => AppBottomSheet(
+        title: lead.name,
+        subtitle: lead.businessType ?? 'Status: ${status.label}',
+        scrollable: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.call_rounded, color: cs.primary),
+              title: const Text('Call'),
+              subtitle: const Text('Call primary phone number'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _callLead(context, ref);
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.swap_horiz_rounded, color: cs.secondary),
+              title: const Text('Change status'),
+              subtitle: Text('Current: ${status.label}'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _changeStatus(context, ref);
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.delete_outline_rounded, color: cs.error),
+              title: Text('Delete', style: TextStyle(color: cs.error)),
+              subtitle: const Text('Delete lead with undo option'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _confirmAndDelete(context, ref);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -475,54 +602,11 @@ class _SwipeableLeadCard extends ConsumerWidget {
       confirmDismiss: (direction) async {
         if (direction == DismissDirection.startToEnd) {
           // Swipe right: Quick Call
-          final phones = phonesAsync.valueOrNull ?? [];
-          if (phones.isNotEmpty) {
-            final primary = phones.firstWhere((p) => p.isPrimary, orElse: () => phones.first);
-            final uri = Uri(scheme: 'tel', path: primary.e164);
-            if (await canLaunchUrl(uri)) {
-              await launchUrl(uri);
-            }
-          } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('No phone number recorded for this lead')),
-            );
-          }
+          await _callLead(context, ref);
           return false; // Don't dismiss from list
         } else {
           // Swipe left: Delete with Undo SnackBar
-          final repo = ref.read(leadsRepositoryProvider);
-          final phones = await repo.getPhonesForLead(lead.id);
-          final sections = await repo.getSectionsForLead(lead.id);
-          await repo.deleteLead(lead.id);
-
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).clearSnackBars();
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Deleted "${lead.name}"'),
-                duration: const Duration(seconds: 5),
-                action: SnackBarAction(
-                  label: 'Undo',
-                  textColor: cs.primary,
-                  onPressed: () async {
-                    await repo.createLead(
-                      name: lead.name,
-                      businessType: lead.businessType,
-                      status: lead.status,
-                      source: lead.source,
-                      notes: lead.notes,
-                      phones: phones
-                          .map((p) => (e164: p.e164, label: p.label, isPrimary: p.isPrimary))
-                          .toList(),
-                      sections: sections
-                          .map((s) => (title: s.title, body: s.body))
-                          .toList(),
-                    );
-                  },
-                ),
-              ),
-            );
-          }
+          await _deleteWithUndo(context, ref);
           return true; // Dismiss item from list
         }
       },
@@ -581,11 +665,13 @@ class _SwipeableLeadCard extends ConsumerWidget {
       ),
       child: AppCard(
         onTap: () => context.push('/leads/${lead.id}'),
+        onLongPress: () => _showLeadBottomSheet(context, ref),
         padding: const EdgeInsets.all(AppSpacing.md),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-            final bool stackStatus = constraints.maxWidth < 280 || textScale > 1.25;
+            final bool stackStatus =
+                constraints.maxWidth < 280 || textScale > 1.25;
 
             final statusPill = Semantics(
               button: true,
@@ -593,15 +679,7 @@ class _SwipeableLeadCard extends ConsumerWidget {
               child: AppStatusPill(
                 status: status,
                 compact: true,
-                onTap: () async {
-                  final newStatus = await AppStatusPickerSheet.show(context, status);
-                  if (newStatus != null && newStatus != status) {
-                    await ref.read(leadsRepositoryProvider).updateLead(
-                          lead.id,
-                          status: Value(newStatus.dbValue),
-                        );
-                  }
-                },
+                onTap: () => _changeStatus(context, ref),
               ),
             );
 
@@ -609,7 +687,7 @@ class _SwipeableLeadCard extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Top Row: Avatar, Name & Business, Status Pill (48dp tap target)
+                // Top Row: Avatar, Name & Business, Status Pill, Overflow Menu
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -641,7 +719,8 @@ class _SwipeableLeadCard extends ConsumerWidget {
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          if (lead.businessType != null && lead.businessType!.trim().isNotEmpty) ...[
+                          if (lead.businessType != null &&
+                              lead.businessType!.trim().isNotEmpty) ...[
                             const SizedBox(height: 2),
                             Container(
                               padding: const EdgeInsets.symmetric(
@@ -671,9 +750,58 @@ class _SwipeableLeadCard extends ConsumerWidget {
                       ),
                     ),
                     if (!stackStatus) ...[
-                      const SizedBox(width: AppSpacing.sm),
+                      const SizedBox(width: AppSpacing.xs),
                       statusPill,
                     ],
+                    PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_vert_rounded, size: 20),
+                      tooltip: 'More actions',
+                      padding: EdgeInsets.zero,
+                      constraints:
+                          const BoxConstraints(minWidth: 40, minHeight: 40),
+                      onSelected: (action) async {
+                        if (action == 'call') {
+                          await _callLead(context, ref);
+                        } else if (action == 'status') {
+                          await _changeStatus(context, ref);
+                        } else if (action == 'delete') {
+                          await _confirmAndDelete(context, ref);
+                        }
+                      },
+                      itemBuilder: (ctx) => [
+                        const PopupMenuItem(
+                          value: 'call',
+                          child: Row(
+                            children: [
+                              Icon(Icons.call_rounded, size: 20),
+                              SizedBox(width: 8),
+                              Text('Call'),
+                            ],
+                          ),
+                        ),
+                        const PopupMenuItem(
+                          value: 'status',
+                          child: Row(
+                            children: [
+                              Icon(Icons.swap_horiz_rounded, size: 20),
+                              SizedBox(width: 8),
+                              Text('Change status'),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Row(
+                            children: [
+                              Icon(Icons.delete_outline_rounded,
+                                  size: 20, color: cs.error),
+                              const SizedBox(width: 8),
+                              Text('Delete', style: TextStyle(color: cs.error)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
 

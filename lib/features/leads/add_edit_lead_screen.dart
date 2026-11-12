@@ -8,13 +8,15 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../app/providers.dart';
 import '../../core/models/lead_status.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/utils/secure_flag.dart';
+import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_status_pill.dart';
 import '../../features/parser/phone_normalizer.dart';
 import 'duplicate_detection_dialog.dart';
 import 'lead_draft.dart';
 import 'merge_lead_screen.dart';
 import 'sections_crud_widget.dart';
-import 'status_chip.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AddEditLeadScreen
@@ -56,6 +58,7 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
   final List<File> _newImages = [];
   bool _loading = false;
   bool _initialised = false;
+  bool _hasUnsavedChanges = false;
 
   @override
   void initState() {
@@ -66,11 +69,24 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
               ? [PhoneEntry(raw: widget.prefillPhone!, isPrimary: true)]
               : [],
         );
+    if (_draft.phones.isEmpty) {
+      _draft.phones.add(PhoneEntry(raw: '', isPrimary: true));
+    }
     _nameCtrl = TextEditingController(text: _draft.name);
-    _businessTypeCtrl =
-        TextEditingController(text: _draft.businessType ?? '');
+    _businessTypeCtrl = TextEditingController(text: _draft.businessType ?? '');
     _notesCtrl = TextEditingController(text: _draft.notes ?? '');
+
+    _nameCtrl.addListener(_markDirty);
+    _businessTypeCtrl.addListener(_markDirty);
+    _notesCtrl.addListener(_markDirty);
+
     _rebuildPhoneControllers();
+  }
+
+  void _markDirty() {
+    if (!_hasUnsavedChanges && mounted) {
+      setState(() => _hasUnsavedChanges = true);
+    }
   }
 
   void _rebuildPhoneControllers() {
@@ -79,7 +95,9 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
     }
     _phoneCtrlList.clear();
     for (final ph in _draft.phones) {
-      _phoneCtrlList.add(TextEditingController(text: ph.raw));
+      final ctrl = TextEditingController(text: ph.raw);
+      ctrl.addListener(_markDirty);
+      _phoneCtrlList.add(ctrl);
     }
   }
 
@@ -111,13 +129,15 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
         businessType: lead.businessType,
         status: LeadStatus.fromDb(lead.status),
         notes: lead.notes,
-        phones: phones
-            .map((p) => PhoneEntry(
-                  raw: p.e164,
-                  label: p.label,
-                  isPrimary: p.isPrimary,
-                ))
-            .toList(),
+        phones: phones.isNotEmpty
+            ? phones
+                .map((p) => PhoneEntry(
+                      raw: p.e164,
+                      label: p.label,
+                      isPrimary: p.isPrimary,
+                    ))
+                .toList()
+            : [PhoneEntry(raw: '', isPrimary: true)],
         sections: sections
             .map((s) => SectionEntry(title: s.title, body: s.body))
             .toList(),
@@ -127,7 +147,37 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
       _businessTypeCtrl.text = _draft.businessType ?? '';
       _notesCtrl.text = _draft.notes ?? '';
       _rebuildPhoneControllers();
+      _hasUnsavedChanges = false;
     });
+  }
+
+  Future<bool> _onWillPop() async {
+    if (!_hasUnsavedChanges) return true;
+
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Discard changes?'),
+        content: const Text(
+          'You have unsaved changes. Are you sure you want to discard them?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep Editing'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+
+    return discard == true;
   }
 
   @override
@@ -138,132 +188,232 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
 
     final businessTypesAsync = ref.watch(businessTypesProvider);
     final flagSecure = ref.watch(appSettingsProvider).flagSecureEnabled;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
 
     return SecureFlagScope(
       enabled: flagSecure,
-      child: Scaffold(
-      appBar: AppBar(
-        title: Text(widget.isEdit ? 'Edit Lead' : 'Add Lead'),
-        actions: [
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.all(14),
+      child: PopScope(
+        canPop: !_hasUnsavedChanges,
+        onPopInvokedWithResult: (didPop, result) async {
+          if (didPop) return;
+          final shouldPop = await _onWillPop();
+          if (shouldPop && context.mounted) {
+            setState(() => _hasUnsavedChanges = false);
+            context.pop();
+          }
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(widget.isEdit ? 'Edit Lead' : 'Add Lead'),
+            actions: [
+              if (_hasUnsavedChanges)
+                IconButton(
+                  icon: const Icon(Icons.check_rounded),
+                  tooltip: 'Save',
+                  onPressed: _loading ? null : _save,
+                ),
+            ],
+          ),
+          body: Form(
+            key: _formKey,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.lg,
+                100, // Bottom padding so sticky bar never obscures form fields
+              ),
+              children: [
+                // ── Lead Name ───────────────────────────────────────────────
+                TextFormField(
+                  controller: _nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Name *',
+                    hintText: 'e.g. Bethlehem Tilahun',
+                    prefixIcon: Icon(Icons.person_outline_rounded),
+                  ),
+                  textCapitalization: TextCapitalization.words,
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Name is required'
+                      : null,
+                ),
+                const SizedBox(height: AppSpacing.md),
+
+                // ── Business Type Autocomplete ──────────────────────────────
+                _BusinessTypeField(
+                  controller: _businessTypeCtrl,
+                  businessTypesAsync: businessTypesAsync,
+                ),
+                const SizedBox(height: AppSpacing.md),
+
+                // ── Status Picker (Direct sheet selection) ──────────────────
+                InkWell(
+                  onTap: () async {
+                    final picked = await AppStatusPickerSheet.show(
+                      context,
+                      _draft.status,
+                    );
+                    if (picked != null && picked != _draft.status) {
+                      setState(() {
+                        _draft.status = picked;
+                        _markDirty();
+                      });
+                    }
+                  },
+                  borderRadius: AppRadii.borderMd,
+                  child: InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Status',
+                      prefixIcon: Icon(Icons.swap_horiz_rounded),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        AppStatusPill(status: _draft.status, compact: true),
+                        const Icon(Icons.keyboard_arrow_down_rounded),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+
+                // ── Phones Field (survives 320dp, Primary chip + 1 overflow menu)
+                _PhonesField(
+                  phones: _draft.phones,
+                  controllers: _phoneCtrlList,
+                  onAdd: () {
+                    setState(() {
+                      _draft.phones.add(PhoneEntry(raw: ''));
+                      final ctrl = TextEditingController();
+                      ctrl.addListener(_markDirty);
+                      _phoneCtrlList.add(ctrl);
+                      _markDirty();
+                    });
+                  },
+                  onMakePrimary: (index) {
+                    setState(() {
+                      for (var i = 0; i < _draft.phones.length; i++) {
+                        _draft.phones[i].isPrimary = (i == index);
+                      }
+                      _markDirty();
+                    });
+                  },
+                  onRemove: (index) {
+                    if (_draft.phones.length <= 1) return;
+                    setState(() {
+                      final wasPrimary = _draft.phones[index].isPrimary;
+                      _draft.phones.removeAt(index);
+                      _phoneCtrlList[index].dispose();
+                      _phoneCtrlList.removeAt(index);
+                      if (wasPrimary && _draft.phones.isNotEmpty) {
+                        _draft.phones.first.isPrimary = true;
+                      }
+                      _markDirty();
+                    });
+                  },
+                ),
+                const SizedBox(height: AppSpacing.lg),
+
+                // ── Lead Notes ──────────────────────────────────────────────
+                TextFormField(
+                  controller: _notesCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Notes',
+                    hintText: 'Customer preferences, quotes, follow-up notes…',
+                    prefixIcon: Icon(Icons.notes_rounded),
+                    alignLabelWithHint: true,
+                  ),
+                  maxLines: 3,
+                  textCapitalization: TextCapitalization.sentences,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+
+                // ── Images (up to 3 images with thumbnails + remove buttons)
+                _ImagesField(
+                  existingPaths: _draft.existingImagePaths,
+                  newImages: _newImages,
+                  onPick: _pickImage,
+                  onRemoveExisting: (i) {
+                    setState(() {
+                      _draft.existingImagePaths.removeAt(i);
+                      _markDirty();
+                    });
+                  },
+                  onRemoveNew: (i) {
+                    setState(() {
+                      _newImages.removeAt(i);
+                      _markDirty();
+                    });
+                  },
+                ),
+                const SizedBox(height: AppSpacing.lg),
+
+                // ── Custom Sections (Edited inline, NO nested dialogs) ───────
+                _InlineSectionsField(
+                  sections: _draft.sections,
+                  onAdd: () {
+                    setState(() {
+                      _draft.sections.add(SectionEntry(title: '', body: ''));
+                      _markDirty();
+                    });
+                  },
+                  onTitleChanged: (i, text) {
+                    _draft.sections[i].title = text;
+                    _markDirty();
+                  },
+                  onBodyChanged: (i, text) {
+                    _draft.sections[i].body = text;
+                    _markDirty();
+                  },
+                  onRemove: (i) {
+                    setState(() {
+                      _draft.sections.removeAt(i);
+                      _markDirty();
+                    });
+                  },
+                ),
+              ],
+            ),
+          ),
+
+          // ── Sticky Bottom Save Bar (Stays visible above keyboard) ──────────
+          bottomNavigationBar: SafeArea(
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.sm,
+              ),
+              decoration: BoxDecoration(
+                color: cs.surface,
+                border: Border(
+                  top: BorderSide(
+                    color: cs.outlineVariant.withValues(alpha: 0.5),
+                    width: 1,
+                  ),
+                ),
+              ),
               child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2)),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: FilledButton(
-                onPressed: _save,
-                child: const Text('Save'),
-              ),
-            ),
-        ],
-      ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            // Name
-            TextFormField(
-              controller: _nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Name *',
-              ),
-              textCapitalization: TextCapitalization.words,
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Name is required' : null,
-            ),
-            const SizedBox(height: 16),
-
-            // Business type autocomplete
-            _BusinessTypeField(
-              controller: _businessTypeCtrl,
-              businessTypesAsync: businessTypesAsync,
-            ),
-            const SizedBox(height: 16),
-
-            // Status picker
-            InkWell(
-              onTap: () async {
-                final picked = await StatusPickerBottomSheet.show(
-                    context, _draft.status);
-                if (picked != null) setState(() => _draft.status = picked);
-              },
-              borderRadius: BorderRadius.circular(12),
-              child: InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'Status',
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    StatusChip(status: _draft.status),
-                    const Icon(Icons.arrow_drop_down_rounded),
-                  ],
+                height: 48,
+                child: FilledButton(
+                  onPressed: _loading ? null : _save,
+                  child: _loading
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(widget.isEdit ? 'Save Changes' : 'Save Lead'),
                 ),
               ),
             ),
-            const SizedBox(height: 16),
-
-            // Phones
-            _PhonesField(
-              phones: _draft.phones,
-              controllers: _phoneCtrlList,
-              onAdd: () {
-                setState(() {
-                  _draft.phones.add(PhoneEntry(raw: ''));
-                  _phoneCtrlList.add(TextEditingController());
-                });
-              },
-              onRemove: (i) {
-                setState(() {
-                  _draft.phones.removeAt(i);
-                  _phoneCtrlList[i].dispose();
-                  _phoneCtrlList.removeAt(i);
-                });
-              },
-            ),
-            const SizedBox(height: 16),
-
-            // Notes
-            TextFormField(
-              controller: _notesCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Notes',
-                alignLabelWithHint: true,
-              ),
-              maxLines: 3,
-              textCapitalization: TextCapitalization.sentences,
-            ),
-            const SizedBox(height: 16),
-
-            // Images
-            _ImagesField(
-              existingPaths: _draft.existingImagePaths,
-              newImages: _newImages,
-              onPick: _pickImage,
-              onRemoveExisting: (i) =>
-                  setState(() => _draft.existingImagePaths.removeAt(i)),
-              onRemoveNew: (i) => setState(() => _newImages.removeAt(i)),
-            ),
-            const SizedBox(height: 12),
-
-            // Sections
-            SectionsCrudWidget(
-              sections: _draft.sections,
-              onChange: (s) => setState(() => _draft.sections = s),
-            ),
-            const SizedBox(height: 80),
-          ],
+          ),
         ),
       ),
-    ), // Scaffold
-    ); // SecureFlagScope
+    );
   }
 
   // ── Image picking ─────────────────────────────────────────────────────────
@@ -278,7 +428,10 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
     }
     final picked = await _picker.pickImage(source: ImageSource.gallery);
     if (picked != null) {
-      setState(() => _newImages.add(File(picked.path)));
+      setState(() {
+        _newImages.add(File(picked.path));
+        _markDirty();
+      });
     }
   }
 
@@ -351,28 +504,36 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
         })
         .toList();
 
+    // Ensure at least one phone is primary if phones are present
+    if (validPhones.isNotEmpty && !validPhones.any((p) => p.isPrimary)) {
+      validPhones[0] = (
+        e164: validPhones[0].e164,
+        label: validPhones[0].label,
+        isPrimary: true,
+      );
+    }
+
     final sections = _draft.sections
-        .map((s) => (title: s.title, body: s.body))
+        .where((s) => s.title.trim().isNotEmpty || s.body.trim().isNotEmpty)
+        .map((s) => (title: s.title.trim(), body: s.body.trim()))
         .toList();
 
     // ── Duplicate detection (Add mode only; Edit mode skips own phones) ──
     final e164s = validPhones.map((p) => p.e164).toList();
     final duplicates = await repo.findDuplicatesByPhones(
       e164s,
-      excludeLeadId: widget.editLeadId, // null on add → no exclusion
+      excludeLeadId: widget.editLeadId,
     );
 
     if (duplicates.isNotEmpty && mounted) {
-      // Determine if "Save as separate" is valid:
-      // It's valid only when every conflicting phone has been removed from
-      // the draft (i.e., no overlap).
       final allExistingE164s = <String>{};
       for (final dup in duplicates) {
         final phones = await repo.getPhonesForLead(dup.id);
         allExistingE164s.addAll(phones.map((p) => p.e164));
       }
       final draftE164s = e164s.toSet();
-      final canSaveAsSeparate = draftE164s.intersection(allExistingE164s).isEmpty;
+      final canSaveAsSeparate =
+          draftE164s.intersection(allExistingE164s).isEmpty;
 
       if (!mounted) return;
       final result = await DuplicateDetectionDialog.show(
@@ -384,20 +545,16 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
 
       switch (result.action) {
         case DuplicateAction.cancel:
-          // Return to editor — do nothing.
           return;
 
         case DuplicateAction.keepExisting:
-          // Discard draft and go back.
           if (mounted) context.pop();
           return;
 
         case DuplicateAction.saveAsSeparate:
-          // Fall through to normal save below — phones no longer conflict.
           break;
 
         case DuplicateAction.reviewAndMerge:
-          // Navigate to MergeLeadScreen.
           final targetId = result.chosenTargetLeadId!;
           final targetLead = await repo.getLeadById(targetId);
           if (targetLead == null || !mounted) return;
@@ -405,7 +562,6 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
           final existingPhones = await repo.getPhonesForLead(targetId);
           final existingSections = await repo.getSectionsForLead(targetId);
 
-          // Sync draft one more time.
           _draft.name = name;
           _draft.businessType = businessType;
           _draft.notes = notes;
@@ -423,14 +579,11 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
               ),
             ),
           );
-          // MergeLeadScreen pops all the way to the list on save.
-          // If the user cancels, they're back here — just return.
           return;
       }
     }
 
     // ── No conflict (or user chose Save as separate) → persist normally ──
-    // Determine source.
     final source = widget.initialDraft != null ? 'PASTE' : 'MANUAL';
 
     String leadId;
@@ -480,6 +633,7 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
       await lookupService.upsertLead(lead: lead, phones: phones);
     }
 
+    _hasUnsavedChanges = false;
     if (mounted) context.pop();
   }
 }
@@ -509,15 +663,15 @@ class _BusinessTypeField extends StatelessWidget {
       },
       onSelected: (v) => controller.text = v,
       fieldViewBuilder: (_, fieldCtrl, focusNode, onSubmit) {
-        // Keep our controller synced.
-        fieldCtrl.text = controller.text;
-        fieldCtrl.addListener(() => controller.text = fieldCtrl.text);
         return TextFormField(
           controller: fieldCtrl,
           focusNode: focusNode,
+          onFieldSubmitted: (_) => onSubmit(),
+          onChanged: (v) => controller.text = v,
           decoration: const InputDecoration(
             labelText: 'Business Type',
-            border: OutlineInputBorder(),
+            hintText: 'e.g. Footwear, Wholesale, Cafe',
+            prefixIcon: Icon(Icons.business_outlined),
           ),
           textCapitalization: TextCapitalization.words,
         );
@@ -526,62 +680,154 @@ class _BusinessTypeField extends StatelessWidget {
   }
 }
 
+/// Phone rows that survive 320dp width:
+/// Field + "Primary" chip + ONE overflow menu (Make primary, Remove).
 class _PhonesField extends StatelessWidget {
   const _PhonesField({
     required this.phones,
     required this.controllers,
     required this.onAdd,
+    required this.onMakePrimary,
     required this.onRemove,
   });
 
   final List<PhoneEntry> phones;
   final List<TextEditingController> controllers;
   final VoidCallback onAdd;
+  final ValueChanged<int> onMakePrimary;
   final ValueChanged<int> onRemove;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Text('Phones',
-                style: theme.textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.bold)),
+            Text(
+              'Phones',
+              style: theme.textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
             const Spacer(),
             TextButton.icon(
               icon: const Icon(Icons.add, size: 18),
-              label: const Text('Add'),
+              label: const Text('Add Phone'),
               onPressed: onAdd,
             ),
           ],
         ),
+        const SizedBox(height: AppSpacing.xs),
         ...phones.asMap().entries.map((e) {
           final i = e.key;
           final ph = e.value;
+          final isPrimary = ph.isPrimary || (i == 0 && !phones.any((p) => p.isPrimary));
+
           return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: TextField(
-              controller: i < controllers.length ? controllers[i] : null,
-              decoration: InputDecoration(
-                labelText: i == 0 ? 'Primary phone' : 'Phone ${i + 1}',
-                border: const OutlineInputBorder(),
-                prefixIcon: Icon(
-                  i == 0 ? Icons.star_outline : Icons.phone_outlined,
-                  size: 20,
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: Container(
+              decoration: BoxDecoration(
+                color: isPrimary
+                    ? cs.primaryContainer.withValues(alpha: 0.25)
+                    : cs.surfaceContainerLowest,
+                borderRadius: AppRadii.borderMd,
+                border: Border.all(
+                  color: isPrimary
+                      ? cs.primary.withValues(alpha: 0.6)
+                      : cs.outlineVariant.withValues(alpha: 0.6),
+                  width: isPrimary ? 1.5 : 1,
                 ),
-                errorText: ph.errorText,
-                suffixIcon: phones.length > 1
-                    ? IconButton(
-                        icon: const Icon(Icons.remove_circle_outline),
-                        color: theme.colorScheme.error,
-                        onPressed: () => onRemove(i),
-                      )
-                    : null,
               ),
-              keyboardType: TextInputType.phone,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    isPrimary ? Icons.star_rounded : Icons.phone_outlined,
+                    size: 20,
+                    color: isPrimary ? cs.primary : cs.outline,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: TextField(
+                      controller:
+                          i < controllers.length ? controllers[i] : null,
+                      decoration: InputDecoration(
+                        labelText: isPrimary ? 'Primary Phone *' : 'Phone ${i + 1}',
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        filled: false,
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: AppSpacing.xs,
+                        ),
+                        errorText: ph.errorText,
+                      ),
+                      keyboardType: TextInputType.phone,
+                    ),
+                  ),
+                  if (isPrimary)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cs.primary,
+                        borderRadius: AppRadii.borderPill,
+                      ),
+                      child: Text(
+                        'Primary',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: cs.onPrimary,
+                        ),
+                      ),
+                    ),
+                  PopupMenuButton<String>(
+                    icon: const Icon(Icons.more_vert_rounded, size: 20),
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints(minWidth: 40, minHeight: 40),
+                    tooltip: 'Phone options',
+                    onSelected: (val) {
+                      if (val == 'primary') onMakePrimary(i);
+                      if (val == 'remove') onRemove(i);
+                    },
+                    itemBuilder: (ctx) => [
+                      if (!isPrimary)
+                        const PopupMenuItem(
+                          value: 'primary',
+                          child: Row(
+                            children: [
+                              Icon(Icons.star_outline_rounded, size: 18),
+                              SizedBox(width: 8),
+                              Text('Make primary'),
+                            ],
+                          ),
+                        ),
+                      if (phones.length > 1)
+                        PopupMenuItem(
+                          value: 'remove',
+                          child: Row(
+                            children: [
+                              Icon(Icons.delete_outline_rounded,
+                                  size: 18, color: cs.error),
+                              const SizedBox(width: 8),
+                              Text('Remove', style: TextStyle(color: cs.error)),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           );
         }),
@@ -590,6 +836,7 @@ class _PhonesField extends StatelessWidget {
   }
 }
 
+/// Up to 3 images with clean thumbnails and remove buttons.
 class _ImagesField extends StatelessWidget {
   const _ImagesField({
     required this.existingPaths,
@@ -608,6 +855,7 @@ class _ImagesField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final total = existingPaths.length + newImages.length;
 
     return Column(
@@ -615,39 +863,50 @@ class _ImagesField extends StatelessWidget {
       children: [
         Row(
           children: [
-            Text('Images',
-                style: theme.textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.bold)),
-            if (total > 0)
-              Text(' ($total/3)',
-                  style: theme.textTheme.labelSmall
-                      ?.copyWith(color: theme.colorScheme.outline)),
+            Text(
+              'Images',
+              style: theme.textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Text(
+              '($total/3)',
+              style: theme.textTheme.labelSmall?.copyWith(color: cs.outline),
+            ),
             const Spacer(),
             if (total < 3)
               TextButton.icon(
-                icon: const Icon(Icons.add_photo_alternate_outlined,
-                    size: 18),
-                label: const Text('Add'),
+                icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                label: const Text('Add Image'),
                 onPressed: onPick,
               ),
           ],
         ),
+        const SizedBox(height: AppSpacing.xs),
         if (total > 0)
           SizedBox(
-            height: 84,
+            height: 96,
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [
-                ...existingPaths.asMap().entries.map((e) => _ImgThumb(
-                      child: Image.file(File(e.value),
-                          width: 80, height: 80, fit: BoxFit.cover,
-                          errorBuilder: (ctx, err, st) =>
-                              const Icon(Icons.broken_image_outlined)),
+                ...existingPaths.asMap().entries.map((e) => _ImageThumbCard(
+                      child: Image.file(
+                        File(e.value),
+                        width: 96,
+                        height: 96,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) =>
+                            const Icon(Icons.broken_image_rounded),
+                      ),
                       onRemove: () => onRemoveExisting(e.key),
                     )),
-                ...newImages.asMap().entries.map((e) => _ImgThumb(
-                      child: Image.file(e.value,
-                          width: 80, height: 80, fit: BoxFit.cover),
+                ...newImages.asMap().entries.map((e) => _ImageThumbCard(
+                      child: Image.file(
+                        e.value,
+                        width: 96,
+                        height: 96,
+                        fit: BoxFit.cover,
+                      ),
                       onRemove: () => onRemoveNew(e.key),
                     )),
               ],
@@ -658,39 +917,148 @@ class _ImagesField extends StatelessWidget {
   }
 }
 
-class _ImgThumb extends StatelessWidget {
-  const _ImgThumb({required this.child, required this.onRemove});
+class _ImageThumbCard extends StatelessWidget {
+  const _ImageThumbCard({required this.child, required this.onRemove});
+
   final Widget child;
   final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(right: 8),
+      padding: const EdgeInsets.only(right: AppSpacing.sm),
       child: Stack(
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: AppRadii.borderMd,
             child: child,
           ),
           Positioned(
-            top: 2,
-            right: 2,
+            top: 4,
+            right: 4,
             child: GestureDetector(
               onTap: onRemove,
               child: Container(
                 decoration: BoxDecoration(
-                  color: Colors.black54,
-                  borderRadius: BorderRadius.circular(10),
+                  color: Colors.black.withValues(alpha: 0.7),
+                  shape: BoxShape.circle,
                 ),
-                padding: const EdgeInsets.all(2),
-                child: const Icon(Icons.close,
-                    color: Colors.white, size: 14),
+                padding: const EdgeInsets.all(4),
+                child: const Icon(
+                  Icons.close_rounded,
+                  color: Colors.white,
+                  size: 16,
+                ),
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Custom sections edited inline directly in the form (NO nested dialogs).
+class _InlineSectionsField extends StatelessWidget {
+  const _InlineSectionsField({
+    required this.sections,
+    required this.onAdd,
+    required this.onTitleChanged,
+    required this.onBodyChanged,
+    required this.onRemove,
+  });
+
+  final List<SectionEntry> sections;
+  final VoidCallback onAdd;
+  final void Function(int index, String text) onTitleChanged;
+  final void Function(int index, String text) onBodyChanged;
+  final ValueChanged<int> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              'Custom Sections',
+              style: theme.textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const Spacer(),
+            TextButton.icon(
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Add Section'),
+              onPressed: onAdd,
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        if (sections.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+            child: Text(
+              'No custom sections yet. Add tax numbers, shipping addresses, or contracts.',
+              style: theme.textTheme.bodySmall?.copyWith(color: cs.outline),
+            ),
+          )
+        else
+          ...sections.asMap().entries.map((e) {
+            final i = e.key;
+            final s = e.value;
+
+            return Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: AppCard(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.folder_open_rounded,
+                            size: 18, color: cs.primary),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: TextFormField(
+                            initialValue: s.title,
+                            decoration: const InputDecoration(
+                              labelText: 'Section Title',
+                              hintText: 'e.g. VAT / TIN or Delivery Address',
+                              isDense: true,
+                            ),
+                            onChanged: (text) => onTitleChanged(i, text),
+                          ),
+                        ),
+                        IconButton(
+                          icon: Icon(Icons.delete_outline_rounded,
+                              color: cs.error, size: 20),
+                          tooltip: 'Remove section',
+                          onPressed: () => onRemove(i),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    TextFormField(
+                      initialValue: s.body,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Content',
+                        hintText: 'Enter section content here…',
+                        alignLabelWithHint: true,
+                      ),
+                      onChanged: (text) => onBodyChanged(i, text),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+      ],
     );
   }
 }
