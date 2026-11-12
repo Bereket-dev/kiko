@@ -302,5 +302,167 @@
   "@gregorianDate": {
     "description": "Shows the Gregorian equivalent in the ET picker",
     "placeholders": {"date": {"type": "String"}}
-  }
+  },
+
+  "pasteLead": "Paste Lead",
+  "@pasteLead": {"description": "Title of the paste and preview screen"},
+
+  "rawTextCardTitle": "Raw Text",
+  "@rawTextCardTitle": {"description": "Header for raw pasted text card"},
+
+  "pasteFromClipboard": "Paste from clipboard",
+  "@pasteFromClipboard": {"description": "Button to paste text from clipboard"},
+
+  "clear": "Clear",
+  "@clear": {"description": "Button to clear raw text input"},
+
+  "reparse": "Re-parse",
+  "@reparse": {"description": "Button to re-parse raw text"},
+
+  "reparseConfirmTitle": "Re-parse text?",
+  "@reparseConfirmTitle": {"description": "Confirmation title when re-parsing edited fields"},
+
+  "reparseConfirmMessage": "You have made changes to the detected fields. Re-parsing will replace your edits with newly detected values.",
+  "@reparseConfirmMessage": {"description": "Confirmation body when re-parsing edited fields"},
+
+  "everythingEditableNotice": "Everything here is editable. Your edits are kept when you continue.",
+  "@everythingEditableNotice": {"description": "Persistence notice on paste preview screen"},
+
+  "detectedFieldsTitle": "Detected Information",
+  "@detectedFieldsTitle": {"description": "Title of detected contact fields"},
+
+  "nameLabel": "Name",
+  "@nameLabel": {"description": "Name field label"},
+
+  "businessTypeLabel": "Business Type",
+  "@businessTypeLabel": {"description": "Business type field label"},
+
+  "phonesLabel": "Phones",
+  "@phonesLabel": {"description": "Phones section label"},
+
+  "notValidPhone": "Not valid",
+  "@notValidPhone": {"description": "Badge for invalid phone numbers"},
+
+  "sectionsLabel": "Sections",
+  "@sectionsLabel": {"description": "Sections title"},
+
+  "addSection": "Add section",
+  "@addSection": {"description": "Button to add a custom section"},
+
+  "sectionTitleHint": "Section title",
+  "@sectionTitleHint": {"description": "Hint for custom section title"},
+
+  "sectionBodyHint": "Section details",
+  "@sectionBodyHint": {"description": "Hint for custom section body"},
+
+  "emptyClipboardMessage": "Clipboard is empty",
+  "@emptyClipboardMessage": {"description": "Message shown when clipboard has no text"},
+
+  "nothingDetectedTitle": "Nothing detected",
+  "@nothingDetectedTitle": {"description": "Title when no fields could be parsed from text"},
+
+  "nothingDetectedMessage": "No contact details were automatically detected. You can enter information directly in the fields below.",
+  "@nothingDetectedMessage": {"description": "Body when no fields could be parsed from text"},
+
+  "parseErrorMessage": "Failed to parse text. Please try again.",
+  "@parseErrorMessage": {"description": "Message shown when text parser throws an error"},
+
+  "retry": "Retry",
+  "@retry": {"description": "Generic retry button"},
+
+  "continueButton": "Continue",
+  "@continueButton": {"description": "Continue action button"},
+
+  "collapseRawText": "Collapse raw text",
+  "@collapseRawText": {"description": "Tooltip or label to collapse raw text card"},
+
+  "expandRawText": "Expand raw text",
+  "@expandRawText": {"description": "Tooltip or label to expand raw text card"},
+
+  "duplicatePhoneDetected": "Duplicate phone detected",
+  "@duplicatePhoneDetected": {"description": "Title of duplicate detection sheet"},
+
+  "numberBelongsTo": "This number already belongs to {name}",
+  "@numberBelongsTo": {
+    "description": "Clear sentence explaining duplicate conflict",
+    "placeholders": {"name": {"type": "String"}}
+  },
+
+  "multipleNumbersBelong": "{count} leads share this phone number",
+  "@multipleNumbersBelong": {
+    "description": "Conflict message when multiple leads have the same phone",
+    "placeholders": {"count": {"type": "int"}}
+  },
+
+  "reviewAndMerge": "Review and merge",
+  "@reviewAndMerge": {"description": "Primary action to reconcile conflicting leads"},
+
+  "keepExisting": "Keep existing",
+  "@keepExisting": {"description": "Action to keep existing lead and discard draft"},
+
+  "saveAsSeparateLead": "Save as separate lead",
+  "@saveAsSeparateLead": {"description": "Action to save as separate lead"},
+
+  "mergeLead": "Merge Lead",
+  "@mergeLead": {"description": "Merge lead screen title"},
+
+  "replaceWithNew": "Replace with new",
+  "@replaceWithNew": {"description": "Quick action to replace existing values with draft"},
+
+  "takeFromDraft": "Take from draft",
+  "@takeFromDraft": {"description": "Quick action to use draft values"},
+
+  "mergeAll": "Merge all",
+  "@mergeAll": {"description": "Quick action to combine all fields"},
+
+  "resultPreview": "Result preview",
+  "@resultPreview": {"description": "Title of merged result preview card"},
+
+  "saveMergedLead": "Save merged lead",
+  "@saveMergedLead": {"description": "Sticky bottom bar action on merge screen"},
+
+  "mergedSummary": "{phoneCount} phones, {sectionCount} sections",
+  "@mergedSummary": {
+    "description": "Summary in sticky bottom bar on merge screen",
+    "placeholders": {
+      "phoneCount": {"type": "int"},
+      "sectionCount": {"type": "int"}
+    }
+  },
+
+  "existingBadge": "Existing",
+  "@existingBadge": {"description": "Badge for existing lead data"},
+
+  "newBadge": "New",
+  "@newBadge": {"description": "Badge for new draft data"},
+
+  "draftBadge": "Draft",
+  "@draftBadge": {"description": "Badge for draft data"},
+
+  "leadsMerged": "Leads merged",
+  "@leadsMerged": {"description": "Snackbar text when merge is completed"},
+
+  "undo": "Undo",
+  "@undo": {"description": "Undo action button"},
+
+  "companyLabel": "Company",
+  "@companyLabel": {"description": "Company field label"},
+
+  "statusLabel": "Status",
+  "@statusLabel": {"description": "Status field label"},
+
+  "notesLabel": "Notes",
+  "@notesLabel": {"description": "Notes field label"},
+
+  "moveUp": "Move up",
+  "@moveUp": {"description": "Reorder item up"},
+
+  "moveDown": "Move down",
+  "@moveDown": {"description": "Reorder item down"},
+
+  "mergeSections": "Merge sections",
+  "@mergeSections": {"description": "Action to combine two sections"},
+
+  "removePhone": "Remove phone",
+  "@removePhone": {"description": "Action to remove phone"}
 }

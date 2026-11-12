@@ -667,6 +667,306 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Gregorian: {date}'**
   String gregorianDate(String date);
+
+  /// Title of the paste and preview screen
+  ///
+  /// In en, this message translates to:
+  /// **'Paste Lead'**
+  String get pasteLead;
+
+  /// Header for raw pasted text card
+  ///
+  /// In en, this message translates to:
+  /// **'Raw Text'**
+  String get rawTextCardTitle;
+
+  /// Button to paste text from clipboard
+  ///
+  /// In en, this message translates to:
+  /// **'Paste from clipboard'**
+  String get pasteFromClipboard;
+
+  /// Button to clear raw text input
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get clear;
+
+  /// Button to re-parse raw text
+  ///
+  /// In en, this message translates to:
+  /// **'Re-parse'**
+  String get reparse;
+
+  /// Confirmation title when re-parsing edited fields
+  ///
+  /// In en, this message translates to:
+  /// **'Re-parse text?'**
+  String get reparseConfirmTitle;
+
+  /// Confirmation body when re-parsing edited fields
+  ///
+  /// In en, this message translates to:
+  /// **'You have made changes to the detected fields. Re-parsing will replace your edits with newly detected values.'**
+  String get reparseConfirmMessage;
+
+  /// Persistence notice on paste preview screen
+  ///
+  /// In en, this message translates to:
+  /// **'Everything here is editable. Your edits are kept when you continue.'**
+  String get everythingEditableNotice;
+
+  /// Title of detected contact fields
+  ///
+  /// In en, this message translates to:
+  /// **'Detected Information'**
+  String get detectedFieldsTitle;
+
+  /// Name field label
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get nameLabel;
+
+  /// Business type field label
+  ///
+  /// In en, this message translates to:
+  /// **'Business Type'**
+  String get businessTypeLabel;
+
+  /// Phones section label
+  ///
+  /// In en, this message translates to:
+  /// **'Phones'**
+  String get phonesLabel;
+
+  /// Badge for invalid phone numbers
+  ///
+  /// In en, this message translates to:
+  /// **'Not valid'**
+  String get notValidPhone;
+
+  /// Sections title
+  ///
+  /// In en, this message translates to:
+  /// **'Sections'**
+  String get sectionsLabel;
+
+  /// Button to add a custom section
+  ///
+  /// In en, this message translates to:
+  /// **'Add section'**
+  String get addSection;
+
+  /// Hint for custom section title
+  ///
+  /// In en, this message translates to:
+  /// **'Section title'**
+  String get sectionTitleHint;
+
+  /// Hint for custom section body
+  ///
+  /// In en, this message translates to:
+  /// **'Section details'**
+  String get sectionBodyHint;
+
+  /// Message shown when clipboard has no text
+  ///
+  /// In en, this message translates to:
+  /// **'Clipboard is empty'**
+  String get emptyClipboardMessage;
+
+  /// Title when no fields could be parsed from text
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing detected'**
+  String get nothingDetectedTitle;
+
+  /// Body when no fields could be parsed from text
+  ///
+  /// In en, this message translates to:
+  /// **'No contact details were automatically detected. You can enter information directly in the fields below.'**
+  String get nothingDetectedMessage;
+
+  /// Message shown when text parser throws an error
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to parse text. Please try again.'**
+  String get parseErrorMessage;
+
+  /// Generic retry button
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get retry;
+
+  /// Continue action button
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get continueButton;
+
+  /// Tooltip or label to collapse raw text card
+  ///
+  /// In en, this message translates to:
+  /// **'Collapse raw text'**
+  String get collapseRawText;
+
+  /// Tooltip or label to expand raw text card
+  ///
+  /// In en, this message translates to:
+  /// **'Expand raw text'**
+  String get expandRawText;
+
+  /// Title of duplicate detection sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicate phone detected'**
+  String get duplicatePhoneDetected;
+
+  /// Clear sentence explaining duplicate conflict
+  ///
+  /// In en, this message translates to:
+  /// **'This number already belongs to {name}'**
+  String numberBelongsTo(String name);
+
+  /// Conflict message when multiple leads have the same phone
+  ///
+  /// In en, this message translates to:
+  /// **'{count} leads share this phone number'**
+  String multipleNumbersBelong(int count);
+
+  /// Primary action to reconcile conflicting leads
+  ///
+  /// In en, this message translates to:
+  /// **'Review and merge'**
+  String get reviewAndMerge;
+
+  /// Action to keep existing lead and discard draft
+  ///
+  /// In en, this message translates to:
+  /// **'Keep existing'**
+  String get keepExisting;
+
+  /// Action to save as separate lead
+  ///
+  /// In en, this message translates to:
+  /// **'Save as separate lead'**
+  String get saveAsSeparateLead;
+
+  /// Merge lead screen title
+  ///
+  /// In en, this message translates to:
+  /// **'Merge Lead'**
+  String get mergeLead;
+
+  /// Quick action to replace existing values with draft
+  ///
+  /// In en, this message translates to:
+  /// **'Replace with new'**
+  String get replaceWithNew;
+
+  /// Quick action to use draft values
+  ///
+  /// In en, this message translates to:
+  /// **'Take from draft'**
+  String get takeFromDraft;
+
+  /// Quick action to combine all fields
+  ///
+  /// In en, this message translates to:
+  /// **'Merge all'**
+  String get mergeAll;
+
+  /// Title of merged result preview card
+  ///
+  /// In en, this message translates to:
+  /// **'Result preview'**
+  String get resultPreview;
+
+  /// Sticky bottom bar action on merge screen
+  ///
+  /// In en, this message translates to:
+  /// **'Save merged lead'**
+  String get saveMergedLead;
+
+  /// Summary in sticky bottom bar on merge screen
+  ///
+  /// In en, this message translates to:
+  /// **'{phoneCount} phones, {sectionCount} sections'**
+  String mergedSummary(int phoneCount, int sectionCount);
+
+  /// Badge for existing lead data
+  ///
+  /// In en, this message translates to:
+  /// **'Existing'**
+  String get existingBadge;
+
+  /// Badge for new draft data
+  ///
+  /// In en, this message translates to:
+  /// **'New'**
+  String get newBadge;
+
+  /// Badge for draft data
+  ///
+  /// In en, this message translates to:
+  /// **'Draft'**
+  String get draftBadge;
+
+  /// Snackbar text when merge is completed
+  ///
+  /// In en, this message translates to:
+  /// **'Leads merged'**
+  String get leadsMerged;
+
+  /// Undo action button
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get undo;
+
+  /// Company field label
+  ///
+  /// In en, this message translates to:
+  /// **'Company'**
+  String get companyLabel;
+
+  /// Status field label
+  ///
+  /// In en, this message translates to:
+  /// **'Status'**
+  String get statusLabel;
+
+  /// Notes field label
+  ///
+  /// In en, this message translates to:
+  /// **'Notes'**
+  String get notesLabel;
+
+  /// Reorder item up
+  ///
+  /// In en, this message translates to:
+  /// **'Move up'**
+  String get moveUp;
+
+  /// Reorder item down
+  ///
+  /// In en, this message translates to:
+  /// **'Move down'**
+  String get moveDown;
+
+  /// Action to combine two sections
+  ///
+  /// In en, this message translates to:
+  /// **'Merge sections'**
+  String get mergeSections;
+
+  /// Action to remove phone
+  ///
+  /// In en, this message translates to:
+  /// **'Remove phone'**
+  String get removePhone;
 }
 
 class _AppLocalizationsDelegate

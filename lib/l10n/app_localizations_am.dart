@@ -305,4 +305,163 @@ class AppLocalizationsAm extends AppLocalizations {
   String gregorianDate(String date) {
     return 'ጎርጎሳዊ: $date';
   }
+
+  @override
+  String get pasteLead => 'መሪ መረጃ ለጥፍ';
+
+  @override
+  String get rawTextCardTitle => 'ጥሬ ጽሑፍ';
+
+  @override
+  String get pasteFromClipboard => 'ከቅንጥብ ሰሌዳ ለጥፍ';
+
+  @override
+  String get clear => 'አጽዳ';
+
+  @override
+  String get reparse => 'እንደገና መርምር';
+
+  @override
+  String get reparseConfirmTitle => 'ጽሑፉ እንደገና ይመረመር?';
+
+  @override
+  String get reparseConfirmMessage =>
+      'የተገኙትን መረጃዎች አሻሽለዋል። እንደገና መመርመር ለውጦችዎን በአዲስ ውጤት ይተካል።';
+
+  @override
+  String get everythingEditableNotice =>
+      'እዚህ ያለው ነገር ሁሉ የሚስተካከል ነው። ሲቀጥሉ ያደረጓቸው ለውጦች ይያዛሉ።';
+
+  @override
+  String get detectedFieldsTitle => 'የተገኙ መረጃዎች';
+
+  @override
+  String get nameLabel => 'ስም';
+
+  @override
+  String get businessTypeLabel => 'የሥራ ዘርፍ';
+
+  @override
+  String get phonesLabel => 'ስልኮች';
+
+  @override
+  String get notValidPhone => 'ትክክል አይደለም';
+
+  @override
+  String get sectionsLabel => 'ክፍሎች';
+
+  @override
+  String get addSection => 'ክፍል አክል';
+
+  @override
+  String get sectionTitleHint => 'የክፍል ርዕስ';
+
+  @override
+  String get sectionBodyHint => 'የክፍል ዝርዝር';
+
+  @override
+  String get emptyClipboardMessage => 'ቅንጥብ ሰሌዳው ባዶ ነው';
+
+  @override
+  String get nothingDetectedTitle => 'ምንም አልተገኘም';
+
+  @override
+  String get nothingDetectedMessage =>
+      'በጽሑፉ ውስጥ ምንም የእውቂያ መረጃ አልተገኘም። መረጃዎችን በእጅ ማስገባት ይችላሉ።';
+
+  @override
+  String get parseErrorMessage => 'ጽሑፉን መመርመር አልተቻለም። እባክዎ እንደገና ይሞክሩ።';
+
+  @override
+  String get retry => 'እንደገና ሞክር';
+
+  @override
+  String get continueButton => 'ቀጥል';
+
+  @override
+  String get collapseRawText => 'ጥሬ ጽሑፍ አሳንስ';
+
+  @override
+  String get expandRawText => 'ጥሬ ጽሑፍ አሳይ';
+
+  @override
+  String get duplicatePhoneDetected => 'ተመሳሳይ የስልክ ቁጥር ተገኝቷል';
+
+  @override
+  String numberBelongsTo(String name) {
+    return 'ይህ ቁጥር ቀደም ሲል የ$name ነው';
+  }
+
+  @override
+  String multipleNumbersBelong(int count) {
+    return '$count መሪዎች ይህን ስልክ ቁጥር ይጋራሉ።';
+  }
+
+  @override
+  String get reviewAndMerge => 'መርምር እና አዋህድ';
+
+  @override
+  String get keepExisting => 'ያለውን አቆይ';
+
+  @override
+  String get saveAsSeparateLead => 'እንደ ራሱን የቻለ ሊድ አስቀምጥ';
+
+  @override
+  String get mergeLead => 'ሊድ አዋህድ';
+
+  @override
+  String get replaceWithNew => 'በአዲሱ ተካ';
+
+  @override
+  String get takeFromDraft => 'ከረቂቁ ውሰድ';
+
+  @override
+  String get mergeAll => 'ሁሉንም አዋህድ';
+
+  @override
+  String get resultPreview => 'የውጤት ቅድመ-ዕይታ';
+
+  @override
+  String get saveMergedLead => 'የተዋሃደውን ሊድ አስቀምጥ';
+
+  @override
+  String mergedSummary(int phoneCount, int sectionCount) {
+    return '$phoneCount ስልኮች፣ $sectionCount ክፍሎች';
+  }
+
+  @override
+  String get existingBadge => 'ያለ';
+
+  @override
+  String get newBadge => 'አዲስ';
+
+  @override
+  String get draftBadge => 'ረቂቅ';
+
+  @override
+  String get leadsMerged => 'ሊዶች ተዋህደዋል';
+
+  @override
+  String get undo => 'መልስ';
+
+  @override
+  String get companyLabel => 'ድርጅት';
+
+  @override
+  String get statusLabel => 'ሁኔታ';
+
+  @override
+  String get notesLabel => 'ማስታወሻዎች';
+
+  @override
+  String get moveUp => 'ወደ ላይ ውሰድ';
+
+  @override
+  String get moveDown => 'ወደ ታች ውሰድ';
+
+  @override
+  String get mergeSections => 'ክፍሎችን አዋህድ';
+
+  @override
+  String get removePhone => 'ስልክ አስወግድ';
 }

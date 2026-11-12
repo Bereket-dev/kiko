@@ -309,4 +309,163 @@ class AppLocalizationsEn extends AppLocalizations {
   String gregorianDate(String date) {
     return 'Gregorian: $date';
   }
+
+  @override
+  String get pasteLead => 'Paste Lead';
+
+  @override
+  String get rawTextCardTitle => 'Raw Text';
+
+  @override
+  String get pasteFromClipboard => 'Paste from clipboard';
+
+  @override
+  String get clear => 'Clear';
+
+  @override
+  String get reparse => 'Re-parse';
+
+  @override
+  String get reparseConfirmTitle => 'Re-parse text?';
+
+  @override
+  String get reparseConfirmMessage =>
+      'You have made changes to the detected fields. Re-parsing will replace your edits with newly detected values.';
+
+  @override
+  String get everythingEditableNotice =>
+      'Everything here is editable. Your edits are kept when you continue.';
+
+  @override
+  String get detectedFieldsTitle => 'Detected Information';
+
+  @override
+  String get nameLabel => 'Name';
+
+  @override
+  String get businessTypeLabel => 'Business Type';
+
+  @override
+  String get phonesLabel => 'Phones';
+
+  @override
+  String get notValidPhone => 'Not valid';
+
+  @override
+  String get sectionsLabel => 'Sections';
+
+  @override
+  String get addSection => 'Add section';
+
+  @override
+  String get sectionTitleHint => 'Section title';
+
+  @override
+  String get sectionBodyHint => 'Section details';
+
+  @override
+  String get emptyClipboardMessage => 'Clipboard is empty';
+
+  @override
+  String get nothingDetectedTitle => 'Nothing detected';
+
+  @override
+  String get nothingDetectedMessage =>
+      'No contact details were automatically detected. You can enter information directly in the fields below.';
+
+  @override
+  String get parseErrorMessage => 'Failed to parse text. Please try again.';
+
+  @override
+  String get retry => 'Retry';
+
+  @override
+  String get continueButton => 'Continue';
+
+  @override
+  String get collapseRawText => 'Collapse raw text';
+
+  @override
+  String get expandRawText => 'Expand raw text';
+
+  @override
+  String get duplicatePhoneDetected => 'Duplicate phone detected';
+
+  @override
+  String numberBelongsTo(String name) {
+    return 'This number already belongs to $name';
+  }
+
+  @override
+  String multipleNumbersBelong(int count) {
+    return '$count leads share this phone number';
+  }
+
+  @override
+  String get reviewAndMerge => 'Review and merge';
+
+  @override
+  String get keepExisting => 'Keep existing';
+
+  @override
+  String get saveAsSeparateLead => 'Save as separate lead';
+
+  @override
+  String get mergeLead => 'Merge Lead';
+
+  @override
+  String get replaceWithNew => 'Replace with new';
+
+  @override
+  String get takeFromDraft => 'Take from draft';
+
+  @override
+  String get mergeAll => 'Merge all';
+
+  @override
+  String get resultPreview => 'Result preview';
+
+  @override
+  String get saveMergedLead => 'Save merged lead';
+
+  @override
+  String mergedSummary(int phoneCount, int sectionCount) {
+    return '$phoneCount phones, $sectionCount sections';
+  }
+
+  @override
+  String get existingBadge => 'Existing';
+
+  @override
+  String get newBadge => 'New';
+
+  @override
+  String get draftBadge => 'Draft';
+
+  @override
+  String get leadsMerged => 'Leads merged';
+
+  @override
+  String get undo => 'Undo';
+
+  @override
+  String get companyLabel => 'Company';
+
+  @override
+  String get statusLabel => 'Status';
+
+  @override
+  String get notesLabel => 'Notes';
+
+  @override
+  String get moveUp => 'Move up';
+
+  @override
+  String get moveDown => 'Move down';
+
+  @override
+  String get mergeSections => 'Merge sections';
+
+  @override
+  String get removePhone => 'Remove phone';
 }
