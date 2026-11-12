@@ -57,8 +57,8 @@ class MainShellScreen extends StatelessWidget {
             NavigationDestination(
               icon: const Icon(Icons.calendar_today_outlined),
               selectedIcon: const Icon(Icons.calendar_month_rounded),
-              label: l10n?.callPlan ?? 'Call Plan',
-              tooltip: l10n?.callPlan ?? 'Call Plan',
+              label: 'Plans & Reminders',
+              tooltip: 'Plans & Reminders',
             ),
             NavigationDestination(
               icon: const Icon(Icons.settings_outlined),

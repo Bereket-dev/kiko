@@ -49,13 +49,17 @@ class AppStatusPill extends StatelessWidget {
             ),
           ),
           const SizedBox(width: AppSpacing.xs + 2),
-          Text(
-            status.label,
-            style: TextStyle(
-              color: colors.foreground,
-              fontWeight: FontWeight.w600,
-              fontSize: compact ? 11 : 12,
-              letterSpacing: 0.2,
+          Flexible(
+            child: Text(
+              status.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.foreground,
+                fontWeight: FontWeight.w600,
+                fontSize: compact ? 11 : 12,
+                letterSpacing: 0.2,
+              ),
             ),
           ),
           if (onTap != null) ...[
