@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../app/providers.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_content_container.dart';
 import '../search/lead_filter.dart';
 import 'import_export_models.dart';
 
@@ -76,6 +79,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final hasActiveFilter = widget.activeFilter != null &&
         widget.activeFilter!.hasActiveFilters;
 
@@ -83,119 +87,118 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
       appBar: AppBar(
         title: const Text('Export'),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // ── Scope ────────────────────────────────────────────────────────
-          _SectionHeader(title: 'Scope', theme: theme),
-          const SizedBox(height: 8),
+      body: AppContentContainer(
+        child: ListView(
+          padding: AppSpacing.screenPadding,
+          children: [
+            // ── Scope ────────────────────────────────────────────────────────
+            _SectionHeader(title: 'Scope', theme: theme),
+            const SizedBox(height: AppSpacing.sm),
 
-          RadioGroup<ExportScope>(
-            groupValue: _scope,
-            onChanged: (v) {
-              if (v != null) setState(() => _scope = v);
-            },
-            child: Column(
-              children: [
-                RadioListTile<ExportScope>(
-                  title: const Text('All leads'),
-                  subtitle:
-                      const Text('Export every lead in the database'),
-                  value: ExportScope.all,
-                ),
-                RadioListTile<ExportScope>(
-                  title: const Text('Current filter'),
-                  subtitle: Text(
-                    hasActiveFilter
-                        ? 'Export only leads matching the active filter'
-                        : 'No active filter — same as "All leads"',
+            RadioGroup<ExportScope>(
+              groupValue: _scope,
+              onChanged: (v) {
+                if (v != null) setState(() => _scope = v);
+              },
+              child: Column(
+                children: [
+                  RadioListTile<ExportScope>(
+                    title: const Text('All leads'),
+                    subtitle:
+                        const Text('Export every lead in the database'),
+                    value: ExportScope.all,
                   ),
-                  value: ExportScope.filtered,
-                ),
-              ],
+                  RadioListTile<ExportScope>(
+                    title: const Text('Current filter'),
+                    subtitle: Text(
+                      hasActiveFilter
+                          ? 'Export only leads matching the active filter'
+                          : 'No active filter — same as "All leads"',
+                    ),
+                    value: ExportScope.filtered,
+                  ),
+                ],
+              ),
             ),
-          ),
 
-          const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
 
-          // ── Format ───────────────────────────────────────────────────────
-          _SectionHeader(title: 'Format', theme: theme),
-          const SizedBox(height: 8),
+            // ── Format ───────────────────────────────────────────────────────
+            _SectionHeader(title: 'Format', theme: theme),
+            const SizedBox(height: AppSpacing.sm),
 
-          RadioGroup<ExportFormat>(
-            groupValue: _format,
-            onChanged: (v) {
-              if (v != null) setState(() => _format = v);
-            },
-            child: Column(
-              children: [
-                RadioListTile<ExportFormat>(
-                  title: const Text('CSV'),
-                  subtitle: const Text(
-                      'Three separate files: Leads, Calls, Reminders'),
-                  value: ExportFormat.csv,
-                ),
-                RadioListTile<ExportFormat>(
-                  title: const Text('Excel (XLSX)'),
-                  subtitle: const Text(
-                      'Single workbook with Leads, Calls and Reminders sheets'),
-                  value: ExportFormat.xlsx,
-                ),
-              ],
+            RadioGroup<ExportFormat>(
+              groupValue: _format,
+              onChanged: (v) {
+                if (v != null) setState(() => _format = v);
+              },
+              child: Column(
+                children: [
+                  RadioListTile<ExportFormat>(
+                    title: const Text('CSV'),
+                    subtitle: const Text(
+                        'Three separate files: Leads, Calls, Reminders'),
+                    value: ExportFormat.csv,
+                  ),
+                  RadioListTile<ExportFormat>(
+                    title: const Text('Excel (XLSX)'),
+                    subtitle: const Text(
+                        'Single workbook with Leads, Calls and Reminders sheets'),
+                    value: ExportFormat.xlsx,
+                  ),
+                ],
+              ),
             ),
-          ),
 
-          const SizedBox(height: 24),
+            const SizedBox(height: AppSpacing.lg),
 
-          // ── Info card ────────────────────────────────────────────────────
-          Card(
-            color: theme.colorScheme.secondaryContainer
-                .withValues(alpha: 0.5),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
+            // ── Info card ────────────────────────────────────────────────────
+            AppCard(
+              color: cs.secondaryContainer.withValues(alpha: 0.4),
+              borderColor: cs.secondary.withValues(alpha: 0.2),
+              padding: const EdgeInsets.all(AppSpacing.md),
               child: Row(
                 children: [
                   Icon(
-                    Icons.info_outline,
-                    size: 18,
-                    color: theme.colorScheme.secondary,
+                    Icons.info_outline_rounded,
+                    size: 20,
+                    color: cs.secondary,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Text(
                       'Images and call recordings are never included in exports.',
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color:
-                            theme.colorScheme.onSecondaryContainer,
+                        color: cs.onSecondaryContainer,
                       ),
                     ),
                   ),
                 ],
               ),
             ),
-          ),
 
-          const SizedBox(height: 32),
+            const SizedBox(height: AppSpacing.xxl),
 
-          // ── Export button ────────────────────────────────────────────────
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              icon: _exporting
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(Icons.share_outlined),
-              label: Text(_exporting ? 'Exporting…' : 'Export & Share'),
-              onPressed: _exporting ? null : _export,
+            // ── Export button ────────────────────────────────────────────────
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                icon: _exporting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.share_rounded),
+                label: Text(_exporting ? 'Exporting…' : 'Export & Share'),
+                onPressed: _exporting ? null : _export,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -215,10 +218,9 @@ class _SectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       title,
-      style: theme.textTheme.labelMedium?.copyWith(
+      style: theme.textTheme.titleSmall?.copyWith(
         color: theme.colorScheme.primary,
-        fontWeight: FontWeight.bold,
-        letterSpacing: 0.8,
+        fontWeight: FontWeight.w700,
       ),
     );
   }

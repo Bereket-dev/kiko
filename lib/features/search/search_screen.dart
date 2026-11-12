@@ -6,7 +6,12 @@ import 'package:intl/intl.dart';
 import '../../app/providers.dart';
 import '../../core/db/database.dart';
 import '../../core/models/lead_status.dart';
-import '../leads/status_chip.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_content_container.dart';
+import '../../core/widgets/app_empty_state.dart';
+import '../../core/widgets/app_error_state.dart';
+import '../../core/widgets/app_status_pill.dart';
 import 'lead_filter.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -72,7 +77,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   Widget build(BuildContext context) {
     final filter = ref.watch(searchFilterProvider);
     final resultsAsync = ref.watch(searchResultsProvider);
-    final theme = Theme.of(context);
     final hasFilters = filter.hasActiveFilters;
 
     return Scaffold(
@@ -90,81 +94,72 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         actions: [
           if (hasFilters)
             IconButton(
-              icon: const Icon(Icons.clear),
+              icon: const Icon(Icons.clear_rounded),
               tooltip: 'Clear all filters',
               onPressed: _clearFilters,
             ),
           IconButton(
-            icon: const Icon(Icons.download_outlined),
+            icon: const Icon(Icons.download_rounded),
             tooltip: 'Export results',
             onPressed: () => context.push('/export', extra: filter),
           ),
           IconButton(
             icon: Badge(
               isLabelVisible: _hasStructuralFilters(filter),
-              child: const Icon(Icons.tune_outlined),
+              child: const Icon(Icons.tune_rounded),
             ),
             tooltip: 'Filters',
             onPressed: _openFilterSheet,
           ),
         ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // ── Active filter chips ──────────────────────────────────────────
-          _FilterChipRow(
-            filter: filter,
-            onUpdate: (f) {
-              ref.read(searchFilterProvider.notifier).state =
-                  f.copyWith(keyword: _controller.text);
-            },
-          ),
-          // ── Results ──────────────────────────────────────────────────────
-          Expanded(
-            child: resultsAsync.when(
-              loading: () =>
-                  const Center(child: CircularProgressIndicator()),
-              error: (e, _) =>
-                  Center(child: Text('Error: $e')),
-              data: (leads) {
-                if (leads.isEmpty) {
-                  return Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.search_off,
-                            size: 56,
-                            color: theme.colorScheme.outlineVariant),
-                        const SizedBox(height: 12),
-                        Text(
-                          'No leads found',
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        if (hasFilters) ...[
-                          const SizedBox(height: 8),
-                          TextButton(
-                            onPressed: _clearFilters,
-                            child: const Text('Clear filters'),
-                          ),
-                        ],
-                      ],
-                    ),
-                  );
-                }
-
-                return ListView.separated(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  itemCount: leads.length,
-                  separatorBuilder: (_, _) =>
-                      const Divider(height: 1, indent: 72),
-                  itemBuilder: (context, i) =>
-                      _SearchResultTile(lead: leads[i]),
-                );
+      body: AppContentContainer(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // ── Active filter chips ──────────────────────────────────────────
+            _FilterChipRow(
+              filter: filter,
+              onUpdate: (f) {
+                ref.read(searchFilterProvider.notifier).state =
+                    f.copyWith(keyword: _controller.text);
               },
             ),
-          ),
-        ],
+            // ── Results ──────────────────────────────────────────────────────
+            Expanded(
+              child: resultsAsync.when(
+                loading: () =>
+                    const Center(child: CircularProgressIndicator()),
+                error: (e, _) => AppErrorState(
+                  error: e,
+                  onRetry: () => ref.invalidate(searchResultsProvider),
+                ),
+                data: (leads) {
+                  if (leads.isEmpty) {
+                    return AppEmptyState(
+                      icon: Icons.search_off_rounded,
+                      title: 'No leads found',
+                      message: hasFilters
+                          ? 'Try adjusting your search keyword or active filters.'
+                          : 'No leads exist yet.',
+                      primaryActionLabel: hasFilters ? 'Clear filters' : null,
+                      onPrimaryAction: hasFilters ? _clearFilters : null,
+                    );
+                  }
+
+                  return ListView.separated(
+                    padding: AppSpacing.screenPadding,
+                    itemCount: leads.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: AppSpacing.sm),
+                    itemBuilder: (context, i) =>
+                        _SearchResultTile(lead: leads[i]),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -192,25 +187,59 @@ class _SearchResultTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = LeadStatus.fromDb(lead.status);
-    return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: status.backgroundColor,
-        child: Text(
-          lead.name.isNotEmpty ? lead.name[0].toUpperCase() : '?',
-          style: TextStyle(
-            color: status.color,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
-      title: Text(lead.name,
-          style: const TextStyle(fontWeight: FontWeight.w500)),
-      subtitle: lead.businessType != null
-          ? Text(lead.businessType!,
-              maxLines: 1, overflow: TextOverflow.ellipsis)
-          : null,
-      trailing: StatusChip(status: status),
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return AppCard(
       onTap: () => context.push('/leads/${lead.id}'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            backgroundColor: status.backgroundColor,
+            child: Text(
+              lead.name.isNotEmpty ? lead.name[0].toUpperCase() : '?',
+              style: TextStyle(
+                color: status.color,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  lead.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (lead.businessType != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    lead.businessType!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          AppStatusPill(status: status),
+        ],
+      ),
     );
   }
 }
@@ -395,43 +424,51 @@ class _FilterSheetState extends State<_FilterSheet> {
       maxChildSize: 0.95,
       expand: false,
       builder: (ctx, scrollController) {
-        return Column(
-          children: [
-            // Handle
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.outlineVariant,
-                  borderRadius: BorderRadius.circular(2),
+        return AppContentContainer(
+          maxWidth: 540,
+          child: Column(
+            children: [
+              // Handle
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+                child: Container(
+                  width: 32,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.outlineVariant,
+                    borderRadius: AppRadii.borderPill,
+                  ),
                 ),
               ),
-            ),
-            // Header
-            Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Row(
-                children: [
-                  Text('Filters',
-                      style: theme.textTheme.titleLarge),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () =>
-                        setState(() => _filter = LeadFilter.empty),
-                    child: const Text('Clear all'),
-                  ),
-                ],
+              // Header
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.lg,
+                  vertical: AppSpacing.xs,
+                ),
+                child: Row(
+                  children: [
+                    Text(
+                      'Filters',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => _filter = LeadFilter.empty),
+                      child: const Text('Clear all'),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const Divider(height: 1),
-            // Body
-            Expanded(
-              child: ListView(
-                controller: scrollController,
-                padding: const EdgeInsets.all(16),
+              const Divider(height: 1),
+              // Body
+              Expanded(
+                child: ListView(
+                  controller: scrollController,
+                  padding: AppSpacing.screenPadding,
                 children: [
                   // Status
                   _sectionLabel(theme, 'Status'),
@@ -587,7 +624,7 @@ class _FilterSheetState extends State<_FilterSheet> {
             // Apply button
             SafeArea(
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(AppSpacing.md),
                 child: SizedBox(
                   width: double.infinity,
                   child: FilledButton(
@@ -599,10 +636,11 @@ class _FilterSheetState extends State<_FilterSheet> {
               ),
             ),
           ],
-        );
-      },
-    );
-  }
+        ),
+      );
+    },
+  );
+}
 
   Widget _sectionLabel(ThemeData theme, String text) {
     return Padding(

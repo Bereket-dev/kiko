@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 
 import '../../app/providers.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_content_container.dart';
 import 'import_export_models.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -67,52 +70,54 @@ class _ImportWizardScreenState
           ),
         ),
       ),
-      body: IndexedStack(
-        index: _step,
-        children: [
-          _StepPickFile(
-            filePath: _filePath,
-            error: _filePickError,
-            picking: _picking,
-            onPick: _pickFile,
-            onNext: _goToColumnMap,
-          ),
-          _StepColumnMap(
-            columnMap: _columnMap,
-            totalColumns: _totalColumns ?? 0,
-            detecting: _detecting,
-            onColumnChanged: (key, idx) =>
-                setState(() => _columnMap[key] = idx),
-            onBack: () => setState(() => _step = 0),
-            onNext: _parseRows,
-          ),
-          _StepPreview(
-            rows: _rows,
-            parsing: _parsing,
-            parseError: _parseError,
-            onBack: () => setState(() => _step = 1),
-            onNext: _goToConflicts,
-          ),
-          _StepConflicts(
-            rows: _rows,
-            actions: _actions,
-            applyAllPolicy: _applyAllPolicy,
-            applyAllSet: _applyAllSet,
-            onActionChanged: (rowIdx, action) =>
-                setState(() => _actions[rowIdx] = action),
-            onApplyAll: (policy) => setState(() {
-              _applyAllPolicy = policy;
-              _applyAllSet = true;
-            }),
-            onBack: () => setState(() => _step = 2),
-            onImport: _persist,
-            persisting: _persisting,
-          ),
-          _StepDone(
-            result: _result,
-            onClose: () => Navigator.of(context).pop(),
-          ),
-        ],
+      body: AppContentContainer(
+        child: IndexedStack(
+          index: _step,
+          children: [
+            _StepPickFile(
+              filePath: _filePath,
+              error: _filePickError,
+              picking: _picking,
+              onPick: _pickFile,
+              onNext: _goToColumnMap,
+            ),
+            _StepColumnMap(
+              columnMap: _columnMap,
+              totalColumns: _totalColumns ?? 0,
+              detecting: _detecting,
+              onColumnChanged: (key, idx) =>
+                  setState(() => _columnMap[key] = idx),
+              onBack: () => setState(() => _step = 0),
+              onNext: _parseRows,
+            ),
+            _StepPreview(
+              rows: _rows,
+              parsing: _parsing,
+              parseError: _parseError,
+              onBack: () => setState(() => _step = 1),
+              onNext: _goToConflicts,
+            ),
+            _StepConflicts(
+              rows: _rows,
+              actions: _actions,
+              applyAllPolicy: _applyAllPolicy,
+              applyAllSet: _applyAllSet,
+              onActionChanged: (rowIdx, action) =>
+                  setState(() => _actions[rowIdx] = action),
+              onApplyAll: (policy) => setState(() {
+                _applyAllPolicy = policy;
+                _applyAllSet = true;
+              }),
+              onBack: () => setState(() => _step = 2),
+              onImport: _persist,
+              persisting: _persisting,
+            ),
+            _StepDone(
+              result: _result,
+              onClose: () => Navigator.of(context).pop(),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -293,13 +298,14 @@ class _StepPickFile extends StatelessWidget {
           ),
 
           if (filePath != null) ...[
-            const SizedBox(height: 16),
-            Card(
+            const SizedBox(height: AppSpacing.md),
+            AppCard(
+              padding: const EdgeInsets.all(AppSpacing.sm),
               child: ListTile(
                 leading: const Icon(Icons.insert_drive_file_outlined),
                 title: Text(
                   filePath!.split('/').last,
-                  style: const TextStyle(fontWeight: FontWeight.w500),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 subtitle: Text(filePath!),
               ),
@@ -607,40 +613,38 @@ class _StepConflictsState extends State<_StepConflicts> {
 
           if (conflictRows.isNotEmpty) ...[
             // Apply-all policy
-            Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
-                  children: [
-                    Text('Apply to all remaining:',
-                        style: theme.textTheme.labelMedium),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children:
-                          ImportApplyAllPolicy.values
-                              .map(
-                                (p) => ChoiceChip(
-                                  label:
-                                      Text(_policyLabel(p)),
-                                  selected:
-                                      widget.applyAllPolicy ==
-                                              p &&
-                                          widget.applyAllSet,
-                                  onSelected: (v) {
-                                    if (v) {
-                                      widget.onApplyAll(p);
-                                    }
-                                  },
-                                ),
-                              )
-                              .toList(),
+            AppCard(
+              margin: const EdgeInsets.only(bottom: AppSpacing.md),
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Apply to all remaining:',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.xs,
+                    children: ImportApplyAllPolicy.values
+                        .map(
+                          (p) => ChoiceChip(
+                            label: Text(_policyLabel(p)),
+                            selected: widget.applyAllPolicy == p &&
+                                widget.applyAllSet,
+                            onSelected: (v) {
+                              if (v) {
+                                widget.onApplyAll(p);
+                              }
+                            },
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
               ),
             ),
 
@@ -651,56 +655,54 @@ class _StepConflictsState extends State<_StepConflicts> {
                   final row = conflictRows[i];
                   final action = widget.actions[row.rowIndex] ??
                       ImportConflictAction.keepExisting;
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment:
-                            CrossAxisAlignment.start,
-                        children: [
-                          Text(row.name,
-                              style: const TextStyle(
-                                  fontWeight:
-                                      FontWeight.w500)),
-                          if (row.phonesE164.isNotEmpty)
-                            Text(
-                              row.phonesE164.join(', '),
-                              style: const TextStyle(
-                                  fontSize: 12),
+                  return AppCard(
+                    margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          row.name,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        if (row.phonesE164.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            row.phonesE164.join(', '),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
                             ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            children: [
-                              ImportConflictAction.keepExisting,
-                              ImportConflictAction.mergeAll,
-                              ImportConflictAction.skip,
-                              ImportConflictAction.saveAsSeparate,
-                            ]
-                                .map((a) => ChoiceChip(
-                                      label: Text(
-                                          _actionLabel(a),
-                                          style:
-                                              const TextStyle(
-                                                  fontSize: 12)),
-                                      selected: action == a,
-                                      onSelected: (v) {
-                                        if (v) {
-                                          widget.onActionChanged(
-                                              row.rowIndex, a);
-                                        }
-                                      },
-                                      materialTapTargetSize:
-                                          MaterialTapTargetSize
-                                              .shrinkWrap,
-                                      visualDensity:
-                                          VisualDensity.compact,
-                                    ))
-                                .toList(),
                           ),
                         ],
-                      ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Wrap(
+                          spacing: AppSpacing.xs,
+                          runSpacing: AppSpacing.xs,
+                          children: [
+                            ImportConflictAction.keepExisting,
+                            ImportConflictAction.mergeAll,
+                            ImportConflictAction.skip,
+                            ImportConflictAction.saveAsSeparate,
+                          ]
+                              .map((a) => ChoiceChip(
+                                    label: Text(
+                                      _actionLabel(a),
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    selected: action == a,
+                                    onSelected: (v) {
+                                      if (v) {
+                                        widget.onActionChanged(
+                                            row.rowIndex, a);
+                                      }
+                                    },
+                                    materialTapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    visualDensity: VisualDensity.compact,
+                                  ))
+                              .toList(),
+                        ),
+                      ],
                     ),
                   );
                 },
