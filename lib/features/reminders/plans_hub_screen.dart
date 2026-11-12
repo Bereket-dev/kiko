@@ -7,6 +7,7 @@ import '../../core/db/database.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/date_display.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_content_container.dart';
 import '../../core/widgets/app_empty_state.dart';
 import '../../core/widgets/app_error_state.dart';
 import '../../l10n/app_localizations.dart';
@@ -38,69 +39,72 @@ class PlansHubScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: schedulesAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) => AppErrorState(
-          error: err,
-          onRetry: () => ref.invalidate(pendingCallPlanSchedulesProvider),
-        ),
-        data: (schedules) {
-          return remindersAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (err, _) => AppErrorState(
-              error: err,
-              onRetry: () => ref.invalidate(pendingRemindersProvider),
-            ),
-            data: (reminders) {
-              if (schedules.isEmpty && reminders.isEmpty) {
-                return AppEmptyState(
-                  icon: Icons.calendar_month_rounded,
-                  title: 'No upcoming plans or reminders',
-                  message: 'Schedule a call plan session or set follow-up reminders on your leads.',
-                  primaryActionLabel: 'Schedule Call Plan',
-                  onPrimaryAction: () => context.push('/call-plan/new'),
-                );
-              }
+      body: AppContentContainer(
+        child: schedulesAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (err, _) => AppErrorState(
+            error: err,
+            onRetry: () => ref.invalidate(pendingCallPlanSchedulesProvider),
+          ),
+          data: (schedules) {
+            return remindersAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (err, _) => AppErrorState(
+                error: err,
+                onRetry: () => ref.invalidate(pendingRemindersProvider),
+              ),
+              data: (reminders) {
+                if (schedules.isEmpty && reminders.isEmpty) {
+                  return AppEmptyState(
+                    icon: Icons.calendar_month_rounded,
+                    title: 'No upcoming plans or reminders',
+                    message:
+                        'Schedule a call plan session or set follow-up reminders on your leads.',
+                    primaryActionLabel: 'Schedule Call Plan',
+                    onPrimaryAction: () => context.push('/call-plan/new'),
+                  );
+                }
 
-              return ListView(
-                padding: AppSpacing.screenPadding,
-                children: [
-                  if (schedules.isNotEmpty) ...[
-                    Text(
-                      'Upcoming Call Plans',
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    ...schedules.map((schedule) => _ScheduleCard(
-                          schedule: schedule,
-                          calendarMode: settings.calendarDisplayMode,
-                          isAmharic: settings.language == 'am',
-                        )),
-                    const SizedBox(height: AppSpacing.lg),
+                return ListView(
+                  padding: AppSpacing.screenPadding,
+                  children: [
+                    if (schedules.isNotEmpty) ...[
+                      Text(
+                        'Upcoming Call Plans',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      ...schedules.map((schedule) => _ScheduleCard(
+                            schedule: schedule,
+                            calendarMode: settings.calendarDisplayMode,
+                            isAmharic: settings.language == 'am',
+                          )),
+                      const SizedBox(height: AppSpacing.lg),
+                    ],
+                    if (reminders.isNotEmpty) ...[
+                      Text(
+                        'Lead Reminders',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: Theme.of(context).colorScheme.secondary,
+                            ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      ...reminders.map((reminder) => _ReminderCard(
+                            reminder: reminder,
+                            calendarMode: settings.calendarDisplayMode,
+                            isAmharic: settings.language == 'am',
+                          )),
+                    ],
                   ],
-                  if (reminders.isNotEmpty) ...[
-                    Text(
-                      'Lead Reminders',
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: Theme.of(context).colorScheme.secondary,
-                          ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    ...reminders.map((reminder) => _ReminderCard(
-                          reminder: reminder,
-                          calendarMode: settings.calendarDisplayMode,
-                          isAmharic: settings.language == 'am',
-                        )),
-                  ],
-                ],
-              );
-            },
-          );
-        },
+                );
+              },
+            );
+          },
+        ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'fab_new_call_plan',

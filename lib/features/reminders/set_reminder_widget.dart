@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../core/db/database.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/app_content_container.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SetReminderWidget
@@ -38,6 +40,7 @@ Future<void> showSetReminderSheet({
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
     builder: (_) => ProviderScope(
+      // ignore: deprecated_member_use
       parent: ProviderScope.containerOf(context),
       child: _SetReminderSheet(
         leadId:   leadId,
@@ -181,115 +184,136 @@ class _SetReminderSheetState extends ConsumerState<_SetReminderSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme  = Theme.of(context);
-    final cs     = theme.colorScheme;
-    final media  = MediaQuery.of(context);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final media = MediaQuery.of(context);
 
     final dateLabel = MaterialLocalizations.of(context)
         .formatMediumDate(_selectedDate);
     final timeLabel = _selectedTime.format(context);
 
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 24, right: 24, top: 24,
-        bottom: media.viewInsets.bottom + 32,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // ── Header ────────────────────────────────────────────────────────
-          Row(
-            children: [
-              Expanded(
+    return AppContentContainer(
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: AppSpacing.lg,
+          right: AppSpacing.lg,
+          top: AppSpacing.md,
+          bottom: media.viewInsets.bottom + AppSpacing.xl,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Handle bar
+            Center(
+              child: Container(
+                width: 32,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: cs.outlineVariant,
+                  borderRadius: AppRadii.borderPill,
+                ),
+              ),
+            ),
+            // ── Header ────────────────────────────────────────────────────────
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.existing != null ? 'Edit Reminder' : 'Set Reminder',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                if (widget.existing != null)
+                  IconButton(
+                    icon: Icon(Icons.delete_outline_rounded, color: cs.error),
+                    tooltip: 'Remove reminder',
+                    onPressed: _saving ? null : _delete,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              widget.leadName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium
+                  ?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+
+            // ── Date + Time row ───────────────────────────────────────────────
+            Row(
+              children: [
+                Expanded(
+                  child: _PickerTile(
+                    icon: Icons.calendar_today_rounded,
+                    label: 'Date',
+                    value: dateLabel,
+                    onTap: _pickDate,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: _PickerTile(
+                    icon: Icons.access_time_rounded,
+                    label: 'Time',
+                    value: timeLabel,
+                    onTap: _pickTime,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+
+            // ── Notes field ───────────────────────────────────────────────────
+            TextField(
+              controller: _notesCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Notes (optional)',
+                hintText: 'What do you want to remember?',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.notes_rounded),
+              ),
+              minLines: 2,
+              maxLines: 4,
+              textCapitalization: TextCapitalization.sentences,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+
+            // ── Validation hint ───────────────────────────────────────────────
+            if (!_isInFuture)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.xs),
                 child: Text(
-                  widget.existing != null ? 'Edit Reminder' : 'Set Reminder',
-                  style: theme.textTheme.titleLarge,
+                  'Please choose a future date/time.',
+                  style: TextStyle(color: cs.error, fontSize: 12),
                 ),
               ),
-              if (widget.existing != null)
-                IconButton(
-                  icon: Icon(Icons.delete_outline, color: cs.error),
-                  tooltip: 'Remove reminder',
-                  onPressed: _saving ? null : _delete,
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            widget.leadName,
-            style: theme.textTheme.bodyMedium
-                ?.copyWith(color: cs.onSurfaceVariant),
-          ),
-          const SizedBox(height: 24),
+            const SizedBox(height: AppSpacing.md),
 
-          // ── Date + Time row ───────────────────────────────────────────────
-          Row(
-            children: [
-              Expanded(
-                child: _PickerTile(
-                  icon: Icons.calendar_today_outlined,
-                  label: 'Date',
-                  value: dateLabel,
-                  onTap: _pickDate,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _PickerTile(
-                  icon: Icons.access_time_outlined,
-                  label: 'Time',
-                  value: timeLabel,
-                  onTap: _pickTime,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          // ── Notes field ───────────────────────────────────────────────────
-          TextField(
-            controller: _notesCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Notes (optional)',
-              hintText: 'What do you want to remember?',
-              border: OutlineInputBorder(),
-              prefixIcon: Icon(Icons.notes_outlined),
-            ),
-            minLines: 2,
-            maxLines: 4,
-            textCapitalization: TextCapitalization.sentences,
-          ),
-          const SizedBox(height: 8),
-
-          // ── Validation hint ───────────────────────────────────────────────
-          if (!_isInFuture)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                'Please choose a future date/time.',
-                style: TextStyle(color: cs.error, fontSize: 12),
+            // ── Save button ───────────────────────────────────────────────────
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                icon: _saving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.alarm_add_rounded),
+                label: Text(widget.existing != null
+                    ? 'Update Reminder'
+                    : 'Set Reminder'),
+                onPressed: (_isInFuture && !_saving) ? _save : null,
               ),
             ),
-          const SizedBox(height: 8),
-
-          // ── Save button ───────────────────────────────────────────────────
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              icon: _saving
-                  ? const SizedBox(
-                      width: 16, height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.alarm_add_outlined),
-              label: Text(widget.existing != null
-                  ? 'Update Reminder'
-                  : 'Set Reminder'),
-              onPressed: (_isInFuture && !_saving) ? _save : null,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -318,27 +342,41 @@ class _PickerTile extends StatelessWidget {
     final cs = theme.colorScheme;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: AppRadii.borderMd,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
         decoration: BoxDecoration(
-          border: Border.all(color: cs.outline),
-          borderRadius: BorderRadius.circular(12),
+          color: cs.surfaceContainerLowest,
+          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6)),
+          borderRadius: AppRadii.borderMd,
         ),
         child: Row(
           children: [
-            Icon(icon, size: 18, color: cs.primary),
-            const SizedBox(width: 8),
+            Icon(icon, size: 20, color: cs.primary),
+            const SizedBox(width: AppSpacing.sm),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(label,
-                      style: theme.textTheme.labelSmall
-                          ?.copyWith(color: cs.onSurfaceVariant)),
-                  Text(value,
-                      style: theme.textTheme.bodyMedium
-                          ?.copyWith(fontWeight: FontWeight.w500)),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(fontWeight: FontWeight.w600),
+                  ),
                 ],
               ),
             ),

@@ -7,6 +7,12 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/providers.dart';
 import '../../core/db/database.dart';
 import '../../core/models/lead_status.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_content_container.dart';
+import '../../core/widgets/app_empty_state.dart';
+import '../../core/widgets/app_error_state.dart';
+import '../../core/widgets/app_status_pill.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CallPlanScreen
@@ -51,13 +57,24 @@ class _CallPlanScreenState extends ConsumerState<CallPlanScreen> {
           const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (e, _) => Scaffold(
         appBar: AppBar(title: const Text('Call Plan')),
-        body: Center(child: Text('Error: $e')),
+        body: AppContentContainer(
+          child: AppErrorState(
+            error: e,
+            onRetry: () => ref.invalidate(callPlanScheduleProvider(widget.scheduleId)),
+          ),
+        ),
       ),
       data: (schedule) {
         if (schedule == null) {
           return Scaffold(
             appBar: AppBar(title: const Text('Call Plan')),
-            body: const Center(child: Text('Schedule not found.')),
+            body: const AppContentContainer(
+              child: AppEmptyState(
+                icon: Icons.search_off_rounded,
+                title: 'Schedule not found',
+                message: 'This call plan schedule does not exist or was deleted.',
+              ),
+            ),
           );
         }
         return _CallPlanBody(
@@ -103,43 +120,55 @@ class _CallPlanBody extends ConsumerWidget {
         title: const Text('Call Plan'),
         actions: [
           TextButton.icon(
-            icon: const Icon(Icons.check_circle_outline),
+            icon: const Icon(Icons.check_circle_outline_rounded),
             label: const Text('Done'),
             onPressed: onDone,
           ),
         ],
       ),
-      body: leadsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Error loading leads: $e')),
-        data: (leads) {
-          final visible = leads
-              .where((l) => !snoozed.contains(l.id))
-              .toList();
+      body: AppContentContainer(
+        child: leadsAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => AppErrorState(
+            error: e,
+            onRetry: () => ref.invalidate(callPlanLeadsProvider(schedule)),
+          ),
+          data: (leads) {
+            final visible = leads
+                .where((l) => !snoozed.contains(l.id))
+                .toList();
 
-          if (visible.isEmpty) {
-            return _EmptyState(schedule: schedule);
-          }
+            if (visible.isEmpty) {
+              return AppEmptyState(
+                icon: Icons.phone_missed_rounded,
+                title: 'No leads to call',
+                message: 'All leads have been snoozed or marked done.',
+                primaryActionLabel: 'Choose Leads',
+                onPrimaryAction: () => context.push('/'),
+              );
+            }
 
-          return Column(
-            children: [
-              if (schedule.filterBusinessType != null)
-                _FilterBanner(type: schedule.filterBusinessType!),
-              Expanded(
-                child: ListView.separated(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  itemCount: visible.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (_, i) => _LeadCallTile(
-                    lead: visible[i],
-                    scheduleId: schedule.id,
-                    onSnooze: () => onSnooze(visible[i].id),
+            return Column(
+              children: [
+                if (schedule.filterBusinessType != null)
+                  _FilterBanner(type: schedule.filterBusinessType!),
+                Expanded(
+                  child: ListView.separated(
+                    padding: AppSpacing.screenPadding,
+                    itemCount: visible.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: AppSpacing.sm),
+                    itemBuilder: (_, i) => _LeadCallTile(
+                      lead: visible[i],
+                      scheduleId: schedule.id,
+                      onSnooze: () => onSnooze(visible[i].id),
+                    ),
                   ),
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -163,10 +192,11 @@ class _LeadCallTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final status = LeadStatus.fromDb(lead.status);
-    final theme  = Theme.of(context);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -176,69 +206,59 @@ class _LeadCallTile extends ConsumerWidget {
               Expanded(
                 child: Text(
                   lead.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleMedium
                       ?.copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: status.backgroundColor,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  status.label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: status.color,
-                  ),
-                ),
-              ),
+              const SizedBox(width: AppSpacing.sm),
+              AppStatusPill(status: status),
             ],
           ),
           if (lead.businessType != null) ...[
             const SizedBox(height: 2),
             Text(
               lead.businessType!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  ?.copyWith(color: cs.onSurfaceVariant),
             ),
           ],
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.md),
 
           // ── Action buttons ─────────────────────────────────────────────
-          Row(
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
             children: [
               // Call
               _ActionButton(
-                icon: Icons.call_outlined,
+                icon: Icons.call_rounded,
                 label: 'Call',
-                color: theme.colorScheme.primary,
+                color: cs.primary,
                 onTap: () => _call(context, ref),
               ),
-              const SizedBox(width: 8),
               // Snooze
               _ActionButton(
-                icon: Icons.snooze_outlined,
+                icon: Icons.snooze_rounded,
                 label: 'Snooze',
-                color: theme.colorScheme.secondary,
+                color: cs.secondary,
                 onTap: onSnooze,
               ),
-              const SizedBox(width: 8),
               // Done
               _ActionButton(
-                icon: Icons.check_outlined,
+                icon: Icons.check_rounded,
                 label: 'Done',
                 color: Colors.green.shade700,
                 onTap: () => _markDone(context, ref),
               ),
-              const SizedBox(width: 8),
               // Open
               _ActionButton(
-                icon: Icons.open_in_new_outlined,
+                icon: Icons.open_in_new_rounded,
                 label: 'Open',
-                color: theme.colorScheme.onSurfaceVariant,
+                color: cs.onSurfaceVariant,
                 onTap: () => context.push('/leads/${lead.id}'),
               ),
             ],
@@ -314,23 +334,27 @@ class _ActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: AppRadii.borderPill,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.xs + 2,
+        ),
         decoration: BoxDecoration(
-          border: Border.all(color: color.withValues(alpha: 0.4)),
-          borderRadius: BorderRadius.circular(8),
+          color: color.withValues(alpha: 0.08),
+          border: Border.all(color: color.withValues(alpha: 0.3)),
+          borderRadius: AppRadii.borderPill,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: color),
-            const SizedBox(width: 4),
+            Icon(icon, size: 16, color: color),
+            const SizedBox(width: AppSpacing.xs),
             Text(
               label,
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w600,
                 color: color,
               ),
             ),
@@ -355,70 +379,29 @@ class _FilterBanner extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      color: cs.secondaryContainer,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.sm,
+      ),
+      color: cs.secondaryContainer.withValues(alpha: 0.5),
       child: Row(
         children: [
-          Icon(Icons.filter_list_outlined,
+          Icon(Icons.filter_list_rounded,
               size: 16, color: cs.onSecondaryContainer),
-          const SizedBox(width: 8),
-          Text(
-            'Filtered by: $type',
-            style: TextStyle(
-              fontSize: 12,
-              color: cs.onSecondaryContainer,
-              fontWeight: FontWeight.w500,
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              'Filtered by: $type',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: cs.onSecondaryContainer,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _EmptyState
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.schedule});
-
-  final CallPlanSchedule schedule;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.phone_missed_outlined,
-              size: 64,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'No leads to call',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'All leads have been snoozed or marked done.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 24),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.people_outline),
-              label: const Text('Choose Leads'),
-              onPressed: () => context.push('/'),
-            ),
-          ],
-        ),
       ),
     );
   }
