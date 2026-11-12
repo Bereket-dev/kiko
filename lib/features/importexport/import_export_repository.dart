@@ -427,8 +427,9 @@ class ImportExportRepository {
       }
     }
 
-    // Spec: rebuild native lookup index after an import batch.
+    // Spec: rebuild native lookup index and full search index after an import batch.
     await _rebuildLookupIndex();
+    await _leads.rebuildAllSearchIndex();
 
     return ImportResult(
       created: created,

@@ -22,21 +22,24 @@ class CallEventsRepository {
     int durationSec = 0,
     String? notes,
   }) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final rowId = await _db.into(_db.callEvents).insert(
-          CallEventsCompanion.insert(
-            leadId: leadId,
-            e164: e164,
-            callType: callType,
-            startedAt: startedAtMs,
-            durationSec: Value(durationSec),
-            notes: Value(notes),
-            createdAt: now,
-          ),
-        );
-    return (_db.select(_db.callEvents)
-          ..where((t) => t.id.equals(rowId)))
-        .getSingle();
+    return _db.transaction(() async {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final rowId = await _db.into(_db.callEvents).insert(
+            CallEventsCompanion.insert(
+              leadId: leadId,
+              e164: e164,
+              callType: callType,
+              startedAt: startedAtMs,
+              durationSec: Value(durationSec),
+              notes: Value(notes),
+              createdAt: now,
+            ),
+          );
+      await _db.rebuildLeadFts(leadId);
+      return (_db.select(_db.callEvents)
+            ..where((t) => t.id.equals(rowId)))
+          .getSingle();
+    });
   }
 
   // ── Batch insert (drain pending events) ──────────────────────────────────
@@ -45,12 +48,17 @@ class CallEventsRepository {
       List<CallEventsCompanion> companions) async {
     final inserted = <CallEvent>[];
     await _db.transaction(() async {
+      final affectedLeadIds = <String>{};
       for (final c in companions) {
         final id = await _db.into(_db.callEvents).insert(c);
         final row = await (_db.select(_db.callEvents)
               ..where((t) => t.id.equals(id)))
             .getSingle();
         inserted.add(row);
+        affectedLeadIds.add(row.leadId);
+      }
+      for (final leadId in affectedLeadIds) {
+        await _db.rebuildLeadFts(leadId);
       }
     });
     return inserted;
@@ -112,17 +120,29 @@ class CallEventsRepository {
   // ── Update ────────────────────────────────────────────────────────────────
 
   Future<void> updateNotes(int callEventId, String notes) async {
-    await (_db.update(_db.callEvents)
-          ..where((t) => t.id.equals(callEventId)))
-        .write(CallEventsCompanion(notes: Value(notes)));
+    await _db.transaction(() async {
+      final call = await getCallEventById(callEventId);
+      await (_db.update(_db.callEvents)
+            ..where((t) => t.id.equals(callEventId)))
+          .write(CallEventsCompanion(notes: Value(notes)));
+      if (call != null) {
+        await _db.rebuildLeadFts(call.leadId);
+      }
+    });
   }
 
   // ── Delete ────────────────────────────────────────────────────────────────
 
   Future<void> deleteCallEvent(int callEventId) async {
-    await (_db.delete(_db.callEvents)
-          ..where((t) => t.id.equals(callEventId)))
-        .go();
+    await _db.transaction(() async {
+      final call = await getCallEventById(callEventId);
+      await (_db.delete(_db.callEvents)
+            ..where((t) => t.id.equals(callEventId)))
+          .go();
+      if (call != null) {
+        await _db.rebuildLeadFts(call.leadId);
+      }
+    });
   }
 
   // ── Recordings ────────────────────────────────────────────────────────────
@@ -189,6 +209,7 @@ class CallEventsRepository {
     int persisted = 0;
 
     await _db.transaction(() async {
+      final affectedLeadIds = <String>{};
       for (final event in events) {
         // 1. Look up the lead that owns this phone number.
         final phoneRows = await _db.customSelect(
@@ -223,6 +244,7 @@ class CallEventsRepository {
         }
 
         persisted++;
+        affectedLeadIds.add(leadId);
 
         // 3. Update lastContactAt on the lead.
         await (_db.update(_db.leads)
@@ -245,6 +267,10 @@ class CallEventsRepository {
             ),
           );
         }
+      }
+
+      for (final leadId in affectedLeadIds) {
+        await _db.rebuildLeadFts(leadId);
       }
     });
 

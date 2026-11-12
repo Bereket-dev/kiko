@@ -20,20 +20,23 @@ class RemindersRepository {
     required int dueAtMs,
     String? notes,
   }) async {
-    final alarmId = _uuid.v4();
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final rowId = await _db.into(_db.reminders).insert(
-          RemindersCompanion.insert(
-            leadId: leadId,
-            alarmId: alarmId,
-            dueAt: dueAtMs,
-            notes: Value(notes),
-            createdAt: now,
-          ),
-        );
-    return (_db.select(_db.reminders)
-          ..where((t) => t.id.equals(rowId)))
-        .getSingle();
+    return _db.transaction(() async {
+      final alarmId = _uuid.v4();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final rowId = await _db.into(_db.reminders).insert(
+            RemindersCompanion.insert(
+              leadId: leadId,
+              alarmId: alarmId,
+              dueAt: dueAtMs,
+              notes: Value(notes),
+              createdAt: now,
+            ),
+          );
+      await _db.rebuildLeadFts(leadId);
+      return (_db.select(_db.reminders)
+            ..where((t) => t.id.equals(rowId)))
+          .getSingle();
+    });
   }
 
   // ── Read ──────────────────────────────────────────────────────────────────
@@ -95,11 +98,29 @@ class RemindersRepository {
         .getSingle();
   }
 
+  Future<void> updateNotes(int reminderId, String? notes) async {
+    await _db.transaction(() async {
+      final rem = await getReminderById(reminderId);
+      await (_db.update(_db.reminders)
+            ..where((t) => t.id.equals(reminderId)))
+          .write(RemindersCompanion(notes: Value(notes)));
+      if (rem != null) {
+        await _db.rebuildLeadFts(rem.leadId);
+      }
+    });
+  }
+
   // ── Delete ────────────────────────────────────────────────────────────────
 
   Future<void> deleteReminder(int reminderId) async {
-    await (_db.delete(_db.reminders)
-          ..where((t) => t.id.equals(reminderId)))
-        .go();
+    await _db.transaction(() async {
+      final rem = await getReminderById(reminderId);
+      await (_db.delete(_db.reminders)
+            ..where((t) => t.id.equals(reminderId)))
+          .go();
+      if (rem != null) {
+        await _db.rebuildLeadFts(rem.leadId);
+      }
+    });
   }
 }

@@ -603,71 +603,60 @@ class LeadsRepository {
       variables.add(Variable.withString(filter.callDirection!.dbValue));
     }
 
-    List<String>? ftsOrderedIds;
     final keyword = filter.keyword.trim();
+    final sql = StringBuffer();
+
     if (keyword.isNotEmpty) {
-      ftsOrderedIds = await _ftsMatchIds(keyword);
-      if (ftsOrderedIds.isEmpty) return [];
-      final placeholders =
-          List.filled(ftsOrderedIds.length, '?').join(', ');
-      where.add('l.id IN ($placeholders)');
-      for (final id in ftsOrderedIds) {
-        variables.add(Variable.withString(id));
+      final sanitised = keyword.replaceAll('"', '""');
+      sql.write('''
+        SELECT l.* FROM leads l
+        JOIN lead_search ls ON l.id = ls.lead_id
+      ''');
+      where.add('lead_search MATCH ?');
+      variables.add(Variable.withString('"$sanitised"*'));
+
+      if (where.isNotEmpty) {
+        sql.write(' WHERE ${where.join(' AND ')}');
       }
+      sql.write(' ORDER BY ls.rank');
+
+      var rows = await _db
+          .customSelect(
+            sql.toString(),
+            variables: variables,
+            readsFrom: {_db.leads},
+          )
+          .get();
+
+      if (rows.isEmpty) {
+        // Fallback without prefix wildcard
+        variables.last = Variable.withString(sanitised);
+        rows = await _db
+            .customSelect(
+              sql.toString(),
+              variables: variables,
+              readsFrom: {_db.leads},
+            )
+            .get();
+      }
+
+      return rows.map((r) => _db.leads.map(r.data)).toList();
+    } else {
+      sql.write('SELECT l.* FROM leads l');
+      if (where.isNotEmpty) {
+        sql.write(' WHERE ${where.join(' AND ')}');
+      }
+      sql.write(' ORDER BY l.updated_at DESC');
+
+      final rows = await _db
+          .customSelect(
+            sql.toString(),
+            variables: variables,
+            readsFrom: {_db.leads},
+          )
+          .get();
+      return rows.map((r) => _db.leads.map(r.data)).toList();
     }
-
-    final sql = StringBuffer('SELECT l.id FROM leads l');
-    if (where.isNotEmpty) {
-      sql.write(' WHERE ${where.join(' AND ')}');
-    }
-    sql.write(' ORDER BY l.updated_at DESC');
-
-    final rows = await _db
-        .customSelect(sql.toString(), variables: variables)
-        .get();
-    final ids = rows
-        .map((r) => r.readNullable<String>('id'))
-        .whereType<String>()
-        .toList();
-    if (ids.isEmpty) return [];
-
-    final leads = await (_db.select(_db.leads)..where((t) => t.id.isIn(ids)))
-        .get();
-    final byId = {for (final l in leads) l.id: l};
-
-    // Preserve FTS rank when keyword used; otherwise keep updated_at order.
-    final order = ftsOrderedIds ?? ids;
-    return [
-      for (final id in order)
-        if (byId.containsKey(id)) byId[id]!,
-    ];
-  }
-
-  Future<List<String>> _ftsMatchIds(String query) async {
-    final sanitised = query.trim().replaceAll('"', '""');
-    // Prefer prefix match; fall back to plain token for Ethiopic scripts
-    // where the tokenizer may not treat characters as Latin word units.
-    final rows = await _db.customSelect(
-      'SELECT lead_id FROM lead_search WHERE lead_search MATCH ? ORDER BY rank',
-      variables: [Variable.withString('"$sanitised"*')],
-    ).get();
-
-    if (rows.isNotEmpty) {
-      return rows
-          .map((r) => r.readNullable<String>('lead_id'))
-          .whereType<String>()
-          .toList();
-    }
-
-    // Fallback without prefix wildcard (helps some Amharic token cases).
-    final fallback = await _db.customSelect(
-      'SELECT lead_id FROM lead_search WHERE lead_search MATCH ? ORDER BY rank',
-      variables: [Variable.withString(sanitised)],
-    ).get();
-    return fallback
-        .map((r) => r.readNullable<String>('lead_id'))
-        .whereType<String>()
-        .toList();
   }
 
   /// Returns every lead id that has a phone in [e164s], mapped e164 → leadId.
@@ -684,28 +673,15 @@ class LeadsRepository {
     };
   }
 
-  // ── Internal: FTS rebuild (must be called inside a transaction) ───────────
+  // ── FTS index management ───────────────────────────────────────────────────
+
+  /// Rebuilds FTS index for [leadId] including phones, sections, call notes, and reminder notes.
+  Future<void> rebuildLeadFts(String leadId) => _db.rebuildLeadFts(leadId);
+
+  /// Rebuilds entire search index across all leads in database.
+  Future<void> rebuildAllSearchIndex() => _db.rebuildAllSearchIndex();
 
   Future<void> _rebuildFts(String leadId) async {
-    final lead = await (_db.select(_db.leads)
-          ..where((t) => t.id.equals(leadId)))
-        .getSingleOrNull();
-    if (lead == null) return;
-
-    final phones = await (_db.select(_db.leadPhones)
-          ..where((t) => t.leadId.equals(leadId)))
-        .get();
-    final sections = await (_db.select(_db.leadSections)
-          ..where((t) => t.leadId.equals(leadId)))
-        .get();
-
-    await _db.rebuildFtsRow(
-      leadId: leadId,
-      name: lead.name,
-      businessType: lead.businessType,
-      notes: lead.notes,
-      phones: phones.map((p) => p.e164).toList(),
-      sections: sections.expand((s) => [s.title, s.body]).toList(),
-    );
+    await _db.rebuildLeadFts(leadId);
   }
 }

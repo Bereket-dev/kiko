@@ -425,20 +425,9 @@ class CloudBackupService {
               );
         }
 
-        await _db.rebuildFtsRow(
-          leadId: leadId,
-          name: leadMap['name'] as String,
-          businessType: leadMap['businessType'] as String?,
-          notes: leadMap['notes'] as String?,
-          phones: phones.map((p) => p['e164'] as String).toList(),
-          sections: sections
-              .expand((s) => [
-                    s['title'] as String,
-                    s['body'] as String,
-                  ])
-              .toList(),
-        );
+        await _db.rebuildLeadFts(leadId);
       }
+      await _db.rebuildAllSearchIndex();
     });
   }
 

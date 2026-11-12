@@ -35,7 +35,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -45,7 +45,11 @@ class AppDatabase extends _$AppDatabase {
           await _createPerformanceIndexes();
         },
         onUpgrade: (m, from, to) async {
-          // Future migrations go here.
+          if (from < 2) {
+            await customStatement('DROP TABLE IF EXISTS lead_search');
+            await _createFts5Table();
+            await rebuildAllSearchIndex();
+          }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
@@ -67,7 +71,9 @@ class AppDatabase extends _$AppDatabase {
         business_type,
         notes,
         phones,
-        sections
+        sections,
+        call_notes,
+        reminder_notes
       )
     ''');
   }
@@ -98,16 +104,95 @@ class AppDatabase extends _$AppDatabase {
     String? notes,
     required List<String> phones,
     required List<String> sections,
+    List<String> callNotes = const [],
+    List<String> reminderNotes = const [],
   }) async {
     await customStatement(
         'DELETE FROM lead_search WHERE lead_id = ?', [leadId]);
-    final phonesText = phones.join(' ');
+
+    final phoneTokens = <String>{};
+    for (final p in phones) {
+      phoneTokens.add(p);
+      final clean = p.replaceAll(RegExp(r'\s+'), '');
+      phoneTokens.add(clean);
+      if (clean.startsWith('+251')) {
+        final local = '0${clean.substring(4)}';
+        final short = clean.substring(4);
+        phoneTokens.add(local);
+        phoneTokens.add(short);
+      } else if (clean.startsWith('0')) {
+        final intl = '+251${clean.substring(1)}';
+        final short = clean.substring(1);
+        phoneTokens.add(intl);
+        phoneTokens.add(short);
+      }
+    }
+
+    final phonesText = phoneTokens.join(' ');
     final sectionsText = sections.join(' ');
+    final callNotesText =
+        callNotes.where((s) => s.trim().isNotEmpty).join(' ');
+    final reminderNotesText =
+        reminderNotes.where((s) => s.trim().isNotEmpty).join(' ');
+
     await customStatement(
-      'INSERT INTO lead_search(lead_id, name, business_type, notes, phones, sections) '
-      'VALUES (?, ?, ?, ?, ?, ?)',
-      [leadId, name, businessType ?? '', notes ?? '', phonesText, sectionsText],
+      'INSERT INTO lead_search(lead_id, name, business_type, notes, phones, sections, call_notes, reminder_notes) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        leadId,
+        name,
+        businessType ?? '',
+        notes ?? '',
+        phonesText,
+        sectionsText,
+        callNotesText,
+        reminderNotesText,
+      ],
     );
+  }
+
+  /// Rebuilds FTS index for a single lead, aggregating all its phones,
+  /// sections, call event notes, and reminder notes.
+  Future<void> rebuildLeadFts(String leadId) async {
+    final lead = await (select(leads)..where((t) => t.id.equals(leadId)))
+        .getSingleOrNull();
+    if (lead == null) {
+      await removeFtsRow(leadId);
+      return;
+    }
+
+    final phones = await (select(leadPhones)..where((t) => t.leadId.equals(leadId))).get();
+    final sections = await (select(leadSections)..where((t) => t.leadId.equals(leadId))).get();
+    final callEventsList = await (select(callEvents)..where((t) => t.leadId.equals(leadId))).get();
+    final remindersList = await (select(reminders)..where((t) => t.leadId.equals(leadId))).get();
+
+    await rebuildFtsRow(
+      leadId: leadId,
+      name: lead.name,
+      businessType: lead.businessType,
+      notes: lead.notes,
+      phones: phones.map((p) => p.e164).toList(),
+      sections: sections.expand((s) => [s.title, s.body]).toList(),
+      callNotes: callEventsList
+          .map((c) => c.notes)
+          .whereType<String>()
+          .where((s) => s.trim().isNotEmpty)
+          .toList(),
+      reminderNotes: remindersList
+          .map((r) => r.notes)
+          .whereType<String>()
+          .where((s) => s.trim().isNotEmpty)
+          .toList(),
+    );
+  }
+
+  /// Rebuilds search index across all leads in database.
+  Future<void> rebuildAllSearchIndex() async {
+    await customStatement('DELETE FROM lead_search');
+    final allLeads = await select(leads).get();
+    for (final lead in allLeads) {
+      await rebuildLeadFts(lead.id);
+    }
   }
 
   Future<void> removeFtsRow(String leadId) async {
