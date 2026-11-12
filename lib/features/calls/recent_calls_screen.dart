@@ -4,6 +4,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
 import '../../core/pigeon/api_shims.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../core/utils/date_display.dart';
+import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_content_container.dart';
+import '../../core/widgets/app_empty_state.dart';
+import '../../core/widgets/app_error_state.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // RecentCallsScreen
@@ -82,13 +88,15 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
         title: const Text('Recent Calls'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh_outlined),
+            icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Refresh',
             onPressed: _load,
           ),
         ],
       ),
-      body: _buildBody(context),
+      body: AppContentContainer(
+        child: _buildBody(context),
+      ),
     );
   }
 
@@ -97,39 +105,35 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_error != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.error_outline, size: 48, color: Colors.red),
-              const SizedBox(height: 12),
-              Text(_error!, textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-                onPressed: _load,
-              ),
-            ],
-          ),
-        ),
+      return AppErrorState(
+        error: _error!,
+        onRetry: _load,
       );
     }
     if (_entries == null || _entries!.isEmpty) {
-      return const Center(child: Text('No recent calls found.'));
+      return AppEmptyState(
+        icon: Icons.phone_missed_rounded,
+        title: 'No recent calls',
+        message: 'Calls from your device call log will appear here.',
+        primaryActionLabel: 'Refresh',
+        onPrimaryAction: _load,
+      );
     }
+
+    final settings = ref.watch(appSettingsProvider);
 
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView.separated(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.md,
+        ),
         itemCount: _entries!.length,
-        separatorBuilder: (_, _) =>
-            const Divider(height: 1, indent: 72),
+        separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
         itemBuilder: (context, i) => _CallTile(
           entry: _entries![i],
+          calendarMode: settings.calendarDisplayMode,
           onTap: () => _onTap(context, _entries![i]),
         ),
       ),
@@ -168,9 +172,14 @@ class _EnrichedEntry {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _CallTile extends StatelessWidget {
-  const _CallTile({required this.entry, required this.onTap});
+  const _CallTile({
+    required this.entry,
+    required this.calendarMode,
+    required this.onTap,
+  });
 
   final _EnrichedEntry entry;
+  final String calendarMode;
   final VoidCallback onTap;
 
   @override
@@ -179,49 +188,77 @@ class _CallTile extends StatelessWidget {
     final cs = theme.colorScheme;
     final raw = entry.raw;
 
-    return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: _directionColor(raw.callType, cs).withValues(alpha: 0.15),
-        child: Icon(
-          _directionIcon(raw.callType),
-          color: _directionColor(raw.callType, cs),
-          size: 22,
-        ),
-      ),
-      title: Text(
-        entry.leadName ?? entry.raw.displayName ?? raw.e164,
-        style: const TextStyle(fontWeight: FontWeight.w500),
-      ),
-      subtitle: Text(
-        [
-          if (entry.leadName != null || entry.raw.displayName != null) raw.e164,
-          _formatTimestamp(raw.startedAtMs),
-          if (raw.durationSec > 0) _formatDuration(raw.durationSec),
-        ].join(' · '),
-        style: theme.textTheme.bodySmall
-            ?.copyWith(color: cs.onSurfaceVariant),
-      ),
-      trailing: entry.isKnown
-          ? null
-          : IconButton(
-              icon: Icon(Icons.person_add_outlined, color: cs.primary),
+    final dirColor = _directionColor(raw.callType, cs);
+    final dirIcon = _directionIcon(raw.callType);
+
+    return AppCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: dirColor.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(dirIcon, color: dirColor, size: 22),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  entry.leadName ?? entry.raw.displayName ?? raw.e164,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  [
+                    if (entry.leadName != null || entry.raw.displayName != null)
+                      raw.e164,
+                    DateDisplay.formatMs(raw.startedAtMs, mode: calendarMode),
+                    if (raw.durationSec > 0) _formatDuration(raw.durationSec),
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!entry.isKnown) ...[
+            const SizedBox(width: AppSpacing.xs),
+            IconButton(
+              icon: Icon(Icons.person_add_rounded, color: cs.primary),
               tooltip: 'Add as lead',
               onPressed: onTap,
             ),
-      onTap: onTap,
+          ] else
+            Icon(Icons.chevron_right_rounded, color: cs.outlineVariant),
+        ],
+      ),
     );
   }
 
   IconData _directionIcon(String callType) {
     switch (callType) {
       case 'INCOMING':
-        return Icons.call_received_outlined;
+        return Icons.call_received_rounded;
       case 'OUTGOING':
-        return Icons.call_made_outlined;
+        return Icons.call_made_rounded;
       case 'MISSED':
-        return Icons.call_missed_outlined;
+        return Icons.call_missed_rounded;
       default:
-        return Icons.call_outlined;
+        return Icons.call_rounded;
     }
   }
 
@@ -235,23 +272,6 @@ class _CallTile extends StatelessWidget {
         return cs.error;
       default:
         return cs.outline;
-    }
-  }
-
-  String _formatTimestamp(int ms) {
-    final dt = DateTime.fromMillisecondsSinceEpoch(ms);
-    final now = DateTime.now();
-    final diff = now.difference(dt);
-
-    if (diff.inDays == 0) {
-      final h = dt.hour.toString().padLeft(2, '0');
-      final m = dt.minute.toString().padLeft(2, '0');
-      return '$h:$m';
-    } else if (diff.inDays < 7) {
-      const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-      return days[dt.weekday - 1];
-    } else {
-      return '${dt.day}/${dt.month}/${dt.year}';
     }
   }
 

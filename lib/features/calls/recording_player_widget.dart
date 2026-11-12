@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/app_card.dart';
+
 // ─────────────────────────────────────────────────────────────────────────────
 // RecordingPlayerWidget
 // ─────────────────────────────────────────────────────────────────────────────
@@ -99,75 +102,91 @@ class _RecordingPlayerWidgetState extends State<RecordingPlayerWidget> {
       );
     }
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          children: [
-            // Play button
-            IconButton.filled(
-              icon: _launching
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Icon(Icons.play_arrow_rounded),
-              onPressed: _launching ? null : _openExternal,
-              tooltip: 'Open in external player',
-              style: IconButton.styleFrom(
-                backgroundColor: cs.primary,
-                foregroundColor: cs.onPrimary,
-              ),
+    return AppCard(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      child: Row(
+        children: [
+          // Play button
+          IconButton.filled(
+            icon: _launching
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.play_arrow_rounded),
+            onPressed: _launching ? null : _openExternal,
+            tooltip: 'Open in external player',
+            style: IconButton.styleFrom(
+              backgroundColor: cs.primary,
+              foregroundColor: cs.onPrimary,
             ),
-            const SizedBox(width: 12),
+          ),
+          const SizedBox(width: AppSpacing.md),
 
-            // File info
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.displayName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(fontWeight: FontWeight.w500),
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      const Icon(Icons.access_time_outlined, size: 14),
-                      const SizedBox(width: 4),
-                      Text(
-                        _formatDuration(widget.durationMs),
-                        style: theme.textTheme.labelSmall
-                            ?.copyWith(color: cs.onSurfaceVariant),
-                      ),
-                      const SizedBox(width: 12),
-                      const Icon(Icons.open_in_new_outlined, size: 14),
-                      const SizedBox(width: 4),
-                      Text(
+          // File info
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  widget.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.access_time_outlined,
+                      size: 14,
+                      color: cs.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      _formatDuration(widget.durationMs),
+                      style: theme.textTheme.labelSmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Icon(
+                      Icons.open_in_new_outlined,
+                      size: 14,
+                      color: cs.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
                         'External player',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelSmall
                             ?.copyWith(color: cs.onSurfaceVariant),
                       ),
-                    ],
-                  ),
-                ],
-              ),
+                    ),
+                  ],
+                ),
+              ],
             ),
+          ),
 
-            // Remove action
-            if (widget.onRemove != null)
-              IconButton(
-                icon: Icon(Icons.link_off_outlined, color: cs.error),
-                tooltip: 'Remove link',
-                onPressed: widget.onRemove,
-              ),
-          ],
-        ),
+          // Remove action
+          if (widget.onRemove != null)
+            IconButton(
+              icon: Icon(Icons.link_off_outlined, color: cs.error),
+              tooltip: 'Remove link',
+              onPressed: widget.onRemove,
+            ),
+        ],
       ),
     );
   }
@@ -193,49 +212,49 @@ class _MissingRecordingCard extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
-    return Card(
+    return AppCard(
       color: cs.errorContainer.withValues(alpha: 0.3),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Icon(Icons.broken_image_outlined, color: cs.error),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    displayName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: cs.onErrorContainer,
-                      decoration: TextDecoration.lineThrough,
-                    ),
+      borderColor: cs.error.withValues(alpha: 0.3),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Row(
+        children: [
+          Icon(Icons.broken_image_outlined, color: cs.error),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onErrorContainer,
+                    decoration: TextDecoration.lineThrough,
                   ),
-                  Text(
-                    'File not found',
-                    style: theme.textTheme.labelSmall
-                        ?.copyWith(color: cs.error),
-                  ),
-                ],
-              ),
+                ),
+                Text(
+                  'File not found',
+                  style: theme.textTheme.labelSmall
+                      ?.copyWith(color: cs.error),
+                ),
+              ],
             ),
-            if (onReattach != null)
-              TextButton(
-                onPressed: onReattach,
-                child: const Text('Re-attach'),
-              ),
-            if (onRemove != null)
-              TextButton(
-                style:
-                    TextButton.styleFrom(foregroundColor: cs.error),
-                onPressed: onRemove,
-                child: const Text('Remove'),
-              ),
-          ],
-        ),
+          ),
+          if (onReattach != null)
+            TextButton(
+              onPressed: onReattach,
+              child: const Text('Re-attach'),
+            ),
+          if (onRemove != null)
+            TextButton(
+              style:
+                  TextButton.styleFrom(foregroundColor: cs.error),
+              onPressed: onRemove,
+              child: const Text('Remove'),
+            ),
+        ],
       ),
     );
   }
