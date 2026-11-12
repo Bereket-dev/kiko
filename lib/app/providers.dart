@@ -114,6 +114,12 @@ final leadImagesProvider =
   return ref.watch(leadsRepositoryProvider).getImagesForLead(leadId);
 });
 
+/// Call history stream for a lead.
+final leadCallsProvider =
+    StreamProvider.family<List<CallEvent>, String>((ref, leadId) {
+  return ref.watch(callEventsRepositoryProvider).watchCallsForLead(leadId);
+});
+
 /// Distinct non-null business types (trimmed, case-insensitive deduped).
 final businessTypesProvider = FutureProvider<List<String>>((ref) async {
   return ref.watch(leadsRepositoryProvider).getDistinctBusinessTypes();

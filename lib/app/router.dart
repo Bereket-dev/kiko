@@ -5,15 +5,17 @@ import '../features/calls/recent_calls_screen.dart';
 import '../features/cloud/backup_screen.dart';
 import '../features/cloud/devices_screen.dart';
 import '../features/cloud/onboarding_screen.dart';
+import '../features/home/main_shell_screen.dart';
 import '../features/importexport/export_screen.dart';
 import '../features/importexport/import_wizard_screen.dart';
-import '../features/leads/leads_list_screen.dart';
-import '../features/leads/lead_detail_screen.dart';
 import '../features/leads/add_edit_lead_screen.dart';
+import '../features/leads/lead_detail_screen.dart';
+import '../features/leads/leads_list_screen.dart';
 import '../features/leads/merge_lead_screen.dart';
 import '../features/leads/paste_preview_screen.dart';
 import '../features/reminders/call_plan_screen.dart';
 import '../features/reminders/create_call_plan_screen.dart';
+import '../features/reminders/plans_hub_screen.dart';
 import '../features/search/lead_filter.dart';
 import '../features/search/search_screen.dart';
 import '../features/security/pin_setup_screen.dart';
@@ -22,7 +24,7 @@ import '../features/settings/settings_screen.dart';
 
 /// A [GlobalKey] for the app's root Navigator.
 ///
-/// Used by [KikoApp] to push the first-launch PIN setup screen imperatively.
+/// Used by [KikoApp] to push first-launch PIN setup screen and overlays.
 final appNavigatorKey = GlobalKey<NavigatorState>();
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -41,110 +43,137 @@ class MergeRouteArgs {
 // ─────────────────────────────────────────────────────────────────────────────
 // App Router
 // ─────────────────────────────────────────────────────────────────────────────
-//
-// Routes (deep-linkable per spec):
-//   /                        → Leads list
-//   /leads/:id               → Lead detail
-//   /leads/add               → Add lead (optional ?phone= from native intent)
-//   /leads/:id/edit          → Edit lead
-//   /leads/paste             → Paste-to-preview screen
-//   /leads/add?phone=<e164>  → Add lead pre-filled with phone (from overlay)
-//   /leads/merge             → Merge lead screen (extra: MergeRouteArgs)
-//   /recent-calls            → Recent calls list (Phase 5)
-//   /permissions-wizard      → Step-by-step permissions wizard (Phase 5)
-//   /settings                → App settings (Phase 5)
-//   /call-plan/new           → Create a new call-plan schedule (Phase 6)
-//   /call-plan/:scheduleId   → Call plan session screen (Phase 6)
-//   /search                  → FTS5 search + filters (Phase 7)
-//   /export                  → Export screen (Phase 7) — extra: LeadFilter?
-//   /import                  → Import wizard (Phase 7)
-//   /pin-setup               → PIN setup/change screen (Phase 8)
-//   /onboarding              → Onboarding flow (Phase 9)
-//   /devices                 → Device management screen (Phase 9)
-//   /backup                  → Backup & restore screen (Phase 9)
-// ─────────────────────────────────────────────────────────────────────────────
 
 final appRouter = GoRouter(
   initialLocation: '/',
   debugLogDiagnostics: false,
   navigatorKey: appNavigatorKey,
   routes: [
-    GoRoute(
-      path: '/',
-      builder: (context, state) => const LeadsListScreen(),
-      routes: [
-        GoRoute(
-          path: 'leads/add',
-          builder: (_, state) {
-            final phone = state.uri.queryParameters['phone'];
-            return AddEditLeadScreen(prefillPhone: phone);
-          },
-        ),
-        GoRoute(
-          path: 'leads/paste',
-          builder: (context, state) => const PastePreviewScreen(),
-        ),
-        GoRoute(
-          path: 'leads/merge',
-          builder: (_, state) {
-            final args = state.extra as MergeRouteArgs?;
-            if (args == null) {
-              return Scaffold(
-                appBar: AppBar(title: const Text('Merge Lead')),
-                body: const Center(child: Text('Missing merge data.')),
-              );
-            }
-            return args.screen;
-          },
-        ),
-        GoRoute(
-          path: 'leads/:id',
-          builder: (_, state) {
-            final id = state.pathParameters['id']!;
-            return LeadDetailScreen(leadId: id);
-          },
+    // ── Main Shell with Bottom Navigation Bar ───────────────────────────────
+    StatefulShellRoute.indexedStack(
+      builder: (context, state, navigationShell) {
+        return MainShellScreen(navigationShell: navigationShell);
+      },
+      branches: [
+        // Tab 0: Leads List
+        StatefulShellBranch(
           routes: [
             GoRoute(
-              path: 'edit',
-              builder: (_, state) {
-                final id = state.pathParameters['id']!;
-                return AddEditLeadScreen(editLeadId: id);
-              },
+              path: '/',
+              builder: (context, state) => const LeadsListScreen(),
+            ),
+          ],
+        ),
+
+        // Tab 1: Recent Calls
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/recent-calls',
+              builder: (context, state) => const RecentCallsScreen(),
+            ),
+          ],
+        ),
+
+        // Tab 2: Call Plans & Reminders
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/plans',
+              builder: (context, state) => const PlansHubScreen(),
+            ),
+          ],
+        ),
+
+        // Tab 3: Settings
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/settings',
+              builder: (context, state) => const SettingsScreen(),
             ),
           ],
         ),
       ],
     ),
+
+    // ── Fullscreen Sub-routes (parentNavigatorKey: appNavigatorKey) ──────────
     GoRoute(
-      path: '/recent-calls',
-      builder: (_, _) => const RecentCallsScreen(),
+      path: '/leads/add',
+      parentNavigatorKey: appNavigatorKey,
+      builder: (_, state) {
+        final phone = state.uri.queryParameters['phone'];
+        return AddEditLeadScreen(prefillPhone: phone);
+      },
+    ),
+    GoRoute(
+      path: '/leads/paste',
+      parentNavigatorKey: appNavigatorKey,
+      builder: (context, state) => const PastePreviewScreen(),
+    ),
+    GoRoute(
+      path: '/leads/merge',
+      parentNavigatorKey: appNavigatorKey,
+      builder: (_, state) {
+        final args = state.extra as MergeRouteArgs?;
+        if (args == null) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Merge Lead')),
+            body: const Center(child: Text('Missing merge data.')),
+          );
+        }
+        return args.screen;
+      },
+    ),
+    GoRoute(
+      path: '/leads/:id',
+      parentNavigatorKey: appNavigatorKey,
+      builder: (_, state) {
+        final id = state.pathParameters['id']!;
+        return LeadDetailScreen(leadId: id);
+      },
+      routes: [
+        GoRoute(
+          path: 'edit',
+          parentNavigatorKey: appNavigatorKey,
+          builder: (_, state) {
+            final id = state.pathParameters['id']!;
+            return AddEditLeadScreen(editLeadId: id);
+          },
+        ),
+      ],
     ),
     GoRoute(
       path: '/permissions-wizard',
+      parentNavigatorKey: appNavigatorKey,
       builder: (_, _) => const PermissionsWizardScreen(),
     ),
     GoRoute(
-      path: '/settings',
-      builder: (_, _) => const SettingsScreen(),
-    ),
-    GoRoute(
       path: '/call-plan/new',
+      parentNavigatorKey: appNavigatorKey,
       builder: (_, _) => const CreateCallPlanScreen(),
     ),
     GoRoute(
       path: '/call-plan/:scheduleId',
+      parentNavigatorKey: appNavigatorKey,
       builder: (_, state) {
         final scheduleId = state.pathParameters['scheduleId']!;
         return CallPlanScreen(scheduleId: scheduleId);
       },
     ),
-    // ── Phase 7 routes ──────────────────────────────────────────────────────
+    // Redirect /call-plans to /plans
+    GoRoute(
+      path: '/call-plans',
+      redirect: (_, _) => '/plans',
+    ),
     GoRoute(
       path: '/search',
+      parentNavigatorKey: appNavigatorKey,
       builder: (_, _) => const SearchScreen(),
     ),
     GoRoute(
       path: '/export',
+      parentNavigatorKey: appNavigatorKey,
       builder: (_, state) {
         final filter = state.extra as LeadFilter?;
         return ExportScreen(activeFilter: filter);
@@ -152,11 +181,12 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: '/import',
+      parentNavigatorKey: appNavigatorKey,
       builder: (_, _) => const ImportWizardScreen(),
     ),
-    // ── Phase 8 routes ──────────────────────────────────────────────────────
     GoRoute(
       path: '/pin-setup',
+      parentNavigatorKey: appNavigatorKey,
       builder: (_, state) {
         final isChanging = state.uri.queryParameters['mode'] == 'change';
         return PinSetupScreen(
@@ -166,19 +196,21 @@ final appRouter = GoRouter(
         );
       },
     ),
-    // ── Phase 9 routes ──────────────────────────────────────────────────────
     GoRoute(
       path: '/onboarding',
+      parentNavigatorKey: appNavigatorKey,
       builder: (context, _) => OnboardingScreen(
         onComplete: () => context.go('/'),
       ),
     ),
     GoRoute(
       path: '/devices',
+      parentNavigatorKey: appNavigatorKey,
       builder: (_, _) => const DevicesScreen(),
     ),
     GoRoute(
       path: '/backup',
+      parentNavigatorKey: appNavigatorKey,
       builder: (_, _) => const BackupScreen(),
     ),
   ],

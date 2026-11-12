@@ -154,7 +154,13 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
                   child: CircularProgressIndicator(strokeWidth: 2)),
             )
           else
-            TextButton(onPressed: _save, child: const Text('Save')),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: FilledButton(
+                onPressed: _save,
+                child: const Text('Save'),
+              ),
+            ),
         ],
       ),
       body: Form(
@@ -167,20 +173,19 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
               controller: _nameCtrl,
               decoration: const InputDecoration(
                 labelText: 'Name *',
-                border: OutlineInputBorder(),
               ),
               textCapitalization: TextCapitalization.words,
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? 'Name is required' : null,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
 
             // Business type autocomplete
             _BusinessTypeField(
               controller: _businessTypeCtrl,
               businessTypesAsync: businessTypesAsync,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
 
             // Status picker
             InkWell(
@@ -189,22 +194,21 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
                     context, _draft.status);
                 if (picked != null) setState(() => _draft.status = picked);
               },
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(12),
               child: InputDecorator(
                 decoration: const InputDecoration(
                   labelText: 'Status',
-                  border: OutlineInputBorder(),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     StatusChip(status: _draft.status),
-                    const Icon(Icons.arrow_drop_down),
+                    const Icon(Icons.arrow_drop_down_rounded),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
 
             // Phones
             _PhonesField(
@@ -224,20 +228,19 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
                 });
               },
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
 
             // Notes
             TextFormField(
               controller: _notesCtrl,
               decoration: const InputDecoration(
                 labelText: 'Notes',
-                border: OutlineInputBorder(),
                 alignLabelWithHint: true,
               ),
               maxLines: 3,
               textCapitalization: TextCapitalization.sentences,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
 
             // Images
             _ImagesField(

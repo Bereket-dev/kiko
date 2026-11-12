@@ -196,23 +196,24 @@ class _PastePreviewScreenState extends ConsumerState<PastePreviewScreen> {
 
   Widget _buildPreview() {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     return Column(
       children: [
         Container(
           width: double.infinity,
-          color: theme.colorScheme.secondaryContainer,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          color: cs.secondaryContainer.withValues(alpha: 0.5),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(
             children: [
-              Icon(Icons.info_outline,
-                  size: 16,
-                  color: theme.colorScheme.onSecondaryContainer),
+              Icon(Icons.info_outline_rounded,
+                  size: 18,
+                  color: cs.onSecondaryContainer),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Review and edit before saving. Nothing stored yet.',
                   style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSecondaryContainer),
+                      color: cs.onSecondaryContainer),
                 ),
               ),
               TextButton(
@@ -231,22 +232,20 @@ class _PastePreviewScreenState extends ConsumerState<PastePreviewScreen> {
                 controller: _nameCtrl,
                 decoration: const InputDecoration(
                   labelText: 'Name',
-                  border: OutlineInputBorder(),
                 ),
                 textCapitalization: TextCapitalization.words,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
 
               // Business type
               TextField(
                 controller: _businessTypeCtrl,
                 decoration: const InputDecoration(
                   labelText: 'Business Type',
-                  border: OutlineInputBorder(),
                 ),
                 textCapitalization: TextCapitalization.words,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
 
               // Status
               InkWell(
@@ -255,22 +254,21 @@ class _PastePreviewScreenState extends ConsumerState<PastePreviewScreen> {
                       context, _status);
                   if (picked != null) setState(() => _status = picked);
                 },
-                borderRadius: BorderRadius.circular(4),
+                borderRadius: BorderRadius.circular(12),
                 child: InputDecorator(
                   decoration: const InputDecoration(
                     labelText: 'Status',
-                    border: OutlineInputBorder(),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       StatusChip(status: _status),
-                      const Icon(Icons.arrow_drop_down),
+                      const Icon(Icons.arrow_drop_down_rounded),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
 
               // Phones
               if (_phones.isNotEmpty) ...[
