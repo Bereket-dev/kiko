@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -36,17 +38,22 @@ class SearchScreen extends ConsumerStatefulWidget {
 
 class _SearchScreenState extends ConsumerState<SearchScreen> {
   final _controller = TextEditingController();
+  Timer? _debounce;
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
   void _onKeywordChanged(String value) {
-    final current = ref.read(searchFilterProvider);
-    ref.read(searchFilterProvider.notifier).state =
-        current.copyWith(keyword: value);
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 250), () {
+      final current = ref.read(searchFilterProvider);
+      ref.read(searchFilterProvider.notifier).state =
+          current.copyWith(keyword: value);
+    });
   }
 
   void _clearFilters() {

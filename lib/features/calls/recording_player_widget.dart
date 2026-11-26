@@ -102,7 +102,7 @@ class _RecordingPlayerWidgetState extends State<RecordingPlayerWidget> {
       );
     }
 
-    return AppCard(
+    return AppPinCard(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
         vertical: AppSpacing.sm,
@@ -212,9 +212,8 @@ class _MissingRecordingCard extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
-    return AppCard(
+    return AppPinCard(
       color: cs.errorContainer.withValues(alpha: 0.3),
-      borderColor: cs.error.withValues(alpha: 0.3),
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Row(
         children: [
