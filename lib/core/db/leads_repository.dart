@@ -8,6 +8,32 @@ import '../db/database.dart';
 import '../utils/lookup_index_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
+// LeadListExtras — primary phone + first image path for a lead list row
+//
+// Loaded in a single two-query batch (one for phones, one for images) so the
+// list screen never fires N per-row database calls.
+// ─────────────────────────────────────────────────────────────────────────────
+
+class LeadListExtras {
+  const LeadListExtras({
+    this.primaryPhone,
+    this.extraPhoneCount = 0,
+    this.firstImagePath,
+  });
+
+  /// E.164 of the primary (or first) phone, null when the lead has no phones.
+  final String? primaryPhone;
+
+  /// Number of additional phones beyond the primary.
+  final int extraPhoneCount;
+
+  /// Filesystem path of the first image (position 0), null when no images.
+  final String? firstImagePath;
+
+  static const LeadListExtras empty = LeadListExtras();
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // MergeSnapshot — captures lead state before a merge for undo
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -188,6 +214,77 @@ class LeadsRepository {
           ..where((t) => t.leadId.equals(leadId))
           ..orderBy([(t) => OrderingTerm.asc(t.position)]))
         .get();
+  }
+
+  /// Fetches primary phone + first image path for every id in [leadIds] using
+  /// two flat queries (not N per-row queries).
+  ///
+  /// Returns a map from lead id → [LeadListExtras]. Leads with no phones or
+  /// images still appear with [LeadListExtras.empty]-equivalent data so callers
+  /// can use a simple `map[id] ?? LeadListExtras.empty` pattern.
+  Future<Map<String, LeadListExtras>> getLeadListExtras(
+    List<String> leadIds,
+  ) async {
+    if (leadIds.isEmpty) return {};
+
+    final placeholders = List.filled(leadIds.length, '?').join(', ');
+    final idVars = [for (final id in leadIds) Variable.withString(id)];
+
+    // ── 1. All phones for the batch ────────────────────────────────────────
+    final phoneRows = await _db.customSelect(
+      'SELECT lead_id, e164, is_primary FROM lead_phones '
+      'WHERE lead_id IN ($placeholders)',
+      variables: idVars,
+    ).get();
+
+    // Group by lead_id: pick primary (or first) and count extras.
+    final phonesByLead = <String, List<({String e164, bool isPrimary})>>{};
+    for (final row in phoneRows) {
+      final leadId = row.read<String>('lead_id');
+      phonesByLead.putIfAbsent(leadId, () => []).add((
+        e164: row.read<String>('e164'),
+        isPrimary: row.read<bool>('is_primary'),
+      ));
+    }
+
+    // ── 2. First image (position = min) for each lead in batch ────────────
+    // Using GROUP BY + MIN(position) to stay in a single query.
+    final imageRows = await _db.customSelect(
+      'SELECT lead_id, file_path FROM lead_images '
+      'WHERE lead_id IN ($placeholders) '
+      'AND position = (SELECT MIN(position) FROM lead_images li2 '
+      '               WHERE li2.lead_id = lead_images.lead_id)',
+      variables: idVars,
+    ).get();
+
+    final imageByLead = <String, String>{
+      for (final row in imageRows)
+        row.read<String>('lead_id'): row.read<String>('file_path'),
+    };
+
+    // ── 3. Assemble result map ─────────────────────────────────────────────
+    final result = <String, LeadListExtras>{};
+    for (final id in leadIds) {
+      final phones = phonesByLead[id] ?? [];
+      String? primary;
+      int extras = 0;
+
+      if (phones.isNotEmpty) {
+        final p = phones.firstWhere(
+          (p) => p.isPrimary,
+          orElse: () => phones.first,
+        );
+        primary = p.e164;
+        extras = phones.length - 1;
+      }
+
+      result[id] = LeadListExtras(
+        primaryPhone: primary,
+        extraPhoneCount: extras,
+        firstImagePath: imageByLead[id],
+      );
+    }
+    return result;
   }
 
   // ── Update ────────────────────────────────────────────────────────────────

@@ -116,6 +116,18 @@ final leadImagesProvider =
   return ref.watch(leadsRepositoryProvider).getImagesForLead(leadId);
 });
 
+/// Batched list extras (primary phone + extra-phone count + first image path)
+/// for every lead id in [leadIds]. One provider instance covers the full
+/// visible list — no per-row database calls.
+///
+/// Usage: `ref.watch(leadListExtrasProvider(ids))`
+final leadListExtrasProvider =
+    FutureProvider.family<Map<String, LeadListExtras>, List<String>>(
+  (ref, leadIds) async {
+    return ref.watch(leadsRepositoryProvider).getLeadListExtras(leadIds);
+  },
+);
+
 /// Call history stream for a lead.
 final leadCallsProvider =
     StreamProvider.family<List<CallEvent>, String>((ref, leadId) {

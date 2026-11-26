@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/providers.dart';
 import '../../core/db/database.dart';
+import '../../core/db/leads_repository.dart';
 import '../../core/models/lead_status.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/widgets/app_bottom_sheet.dart';
@@ -13,15 +16,16 @@ import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_content_container.dart';
 import '../../core/widgets/app_empty_state.dart';
 import '../../core/widgets/app_error_state.dart';
-import '../../core/widgets/app_loading_state.dart';
 import '../../core/widgets/app_status_pill.dart';
 import '../../l10n/app_localizations.dart';
 import '../search/lead_filter.dart';
 import '../search/lead_filter_sheet.dart';
 import 'leads_list_controller.dart';
 
-/// Leads List Screen with persistent search bar, filter chips, bento-style cards,
-/// 48dp status pills, swipe actions with Undo, and quick Add/Paste FAB.
+// ─────────────────────────────────────────────────────────────────────────────
+// LeadsListScreen
+// ─────────────────────────────────────────────────────────────────────────────
+
 class LeadsListScreen extends ConsumerStatefulWidget {
   const LeadsListScreen({super.key});
 
@@ -59,11 +63,8 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
     super.dispose();
   }
 
-  void _onSearchChanged(String value) {
-    setState(() {
-      _searchQuery = value.trim();
-    });
-  }
+  void _onSearchChanged(String value) =>
+      setState(() => _searchQuery = value.trim());
 
   void _clearSearchAndFilters() {
     _searchController.clear();
@@ -77,80 +78,43 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
 
   Future<void> _openAdvancedFilterSheet() async {
     final result = await LeadFilterSheet.show(context, _advancedFilter);
-    if (result != null) {
-      setState(() {
-        _advancedFilter = result;
-      });
-    }
+    if (result != null) setState(() => _advancedFilter = result);
   }
 
   void _showAddLeadOptions() {
     AppBottomSheet.show<void>(
       context: context,
       builder: (ctx) => AppBottomSheet(
-        title: 'New Lead Action',
-        subtitle: 'Choose how to add or import your contact',
+        title: 'New Lead',
+        subtitle: 'Choose how to add a contact',
         scrollable: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              leading: Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: Theme.of(ctx).colorScheme.primaryContainer,
-                  borderRadius: AppRadii.borderMd,
-                ),
-                child: Icon(
-                  Icons.person_add_rounded,
-                  color: Theme.of(ctx).colorScheme.primary,
-                ),
-              ),
-              title: const Text('Add Lead Manually', style: TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: const Text('Type lead name, phones, and custom sections'),
+            _AddOptionTile(
+              icon: Icons.person_add_rounded,
+              title: 'Add Manually',
+              subtitle: 'Type name, phones, and notes',
               onTap: () {
                 Navigator.of(ctx).pop();
                 context.push('/leads/add');
               },
             ),
-            const SizedBox(height: AppSpacing.sm),
-            ListTile(
-              leading: Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: Theme.of(ctx).colorScheme.secondaryContainer,
-                  borderRadius: AppRadii.borderMd,
-                ),
-                child: Icon(
-                  Icons.content_paste_rounded,
-                  color: Theme.of(ctx).colorScheme.secondary,
-                ),
-              ),
-              title: const Text('Paste from Clipboard', style: TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: const Text('Auto-extract name, phone, and text from paste'),
+            const SizedBox(height: AppSpacing.xs),
+            _AddOptionTile(
+              icon: Icons.content_paste_rounded,
+              title: 'Paste from Clipboard',
+              subtitle: 'Auto-extract name, phone, and text',
               onTap: () {
                 Navigator.of(ctx).pop();
                 context.push('/leads/paste');
               },
             ),
-            const SizedBox(height: AppSpacing.sm),
-            ListTile(
-              leading: Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
-                  borderRadius: AppRadii.borderMd,
-                ),
-                child: Icon(
-                  Icons.upload_file_rounded,
-                  color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                ),
-              ),
-              title: const Text('Import from File', style: TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: const Text('Import CSV or Excel lead spreadsheets'),
+            const SizedBox(height: AppSpacing.xs),
+            _AddOptionTile(
+              icon: Icons.upload_file_rounded,
+              title: 'Import from File',
+              subtitle: 'Import CSV or Excel spreadsheets',
               onTap: () {
                 Navigator.of(ctx).pop();
                 context.push('/import');
@@ -193,13 +157,12 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
       ),
       body: AppContentContainer(
         child: leadsAsync.when(
-          loading: () => const AppLoadingState(message: 'Loading leads...'),
+          loading: () => const _SkeletonList(),
           error: (err, _) => AppErrorState(
             error: err,
             onRetry: () => ref.invalidate(watchLeadsProvider),
           ),
           data: (allLeads) {
-            // Distinct business types present in current data
             final businessTypes = allLeads
                 .map((l) => l.businessType?.trim())
                 .where((b) => b != null && b.isNotEmpty)
@@ -208,7 +171,7 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                 .toList()
               ..sort();
 
-            final bool hasAnyFilter = _searchQuery.isNotEmpty ||
+            final hasAnyFilter = _searchQuery.isNotEmpty ||
                 _selectedStatusFilter != null ||
                 _selectedBusinessType != null ||
                 _advancedFilter.hasActiveFilters;
@@ -220,74 +183,78 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                   : _advancedFilter.statuses,
             );
 
-            Widget buildLeadsList(List<Lead> leads) {
-              final visibleLeads = leads
+            Widget buildList(List<Lead> leads) {
+              final visible = leads
                   .where((l) => !_controller.isPendingDelete(l.id))
                   .toList();
-              return visibleLeads.isEmpty
-                  ? (allLeads.isEmpty
-                      ? AppEmptyState(
-                          icon: Icons.people_outline_rounded,
-                          title: 'No leads yet',
-                          message:
-                              'Add your first lead manually or paste contact info from your clipboard.',
-                          primaryActionLabel: 'Add Lead',
-                          onPrimaryAction: () => context.push('/leads/add'),
-                          secondaryActionLabel: 'Paste Lead',
-                          onSecondaryAction: () => context.push('/leads/paste'),
-                        )
-                      : AppEmptyState(
-                          icon: Icons.search_off_rounded,
-                          title: 'No matching leads',
-                          message:
-                              'No leads found matching your search or filters.',
-                          primaryActionLabel: 'Clear search & filters',
-                          onPrimaryAction: _clearSearchAndFilters,
-                        ))
-                  : RefreshIndicator(
-                      onRefresh: () async => ref.invalidate(watchLeadsProvider),
-                      child: ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppSpacing.lg,
-                          AppSpacing.xs,
-                          AppSpacing.lg,
-                          96, // bottom padding for FAB
-                        ),
-                        itemCount: visibleLeads.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: AppSpacing.sm),
-                        itemBuilder: (context, i) => _SwipeableLeadCard(
-                          lead: visibleLeads[i],
-                          controller: _controller,
-                        ),
-                      ),
+
+              if (visible.isEmpty) {
+                return allLeads.isEmpty
+                    ? _PinboardEmptyState(
+                        onAddLead: () => context.push('/leads/add'),
+                        onPasteLead: () => context.push('/leads/paste'),
+                      )
+                    : AppEmptyState(
+                        icon: Icons.search_off_rounded,
+                        title: 'No matching leads',
+                        message:
+                            'Try different search terms or clear filters.',
+                        primaryActionLabel: 'Clear filters',
+                        onPrimaryAction: _clearSearchAndFilters,
+                      );
+              }
+
+              final ids = visible.map((l) => l.id).toList();
+              // TODO(F8): stabilize the key — a new List<String> is allocated
+              // on every rebuild, so Riverpod treats each rebuild as a new
+              // family argument and may refetch unnecessarily. Fix: derive the
+              // key as a sorted, joined id string or use a dedicated notifier.
+              final extrasAsync = ref.watch(leadListExtrasProvider(ids));
+
+              return RefreshIndicator(
+                onRefresh: () async => ref.invalidate(watchLeadsProvider),
+                child: ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, 96),
+                  itemCount: visible.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: AppSpacing.pinCardGap),
+                  itemBuilder: (context, i) {
+                    final lead = visible[i];
+                    final extras = extrasAsync.whenOrNull(
+                              data: (m) => m[lead.id],
+                            ) ??
+                        LeadListExtras.empty;
+                    return _SwipeableLeadCard(
+                      lead: lead,
+                      extras: extras,
+                      controller: _controller,
                     );
+                  },
+                ),
+              );
             }
 
             return Column(
               children: [
-                // ── Persistent Search Bar at the Top ───────────────────────
+                // ── Search bar ─────────────────────────────────────────────
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.lg,
-                    AppSpacing.xs,
-                    AppSpacing.lg,
-                    AppSpacing.xs,
-                  ),
+                  padding: const EdgeInsets.fromLTRB(AppSpacing.lg,
+                      AppSpacing.xs, AppSpacing.lg, AppSpacing.xs),
                   child: Container(
                     decoration: BoxDecoration(
                       color: cs.surfaceContainerHigh,
                       borderRadius: AppRadii.borderPill,
                       border: Border.all(
-                        color: cs.outlineVariant.withValues(alpha: 0.5),
-                        width: 1,
-                      ),
+                          color: cs.outlineVariant.withValues(alpha: 0.5),
+                          width: 1),
                     ),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md),
                     child: Row(
                       children: [
-                        Icon(Icons.search_rounded, color: cs.onSurfaceVariant),
+                        Icon(Icons.search_rounded,
+                            color: cs.onSurfaceVariant),
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(
                           child: TextField(
@@ -298,16 +265,14 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                               hintText: l10n?.search != null
                                   ? '${l10n!.search}…'
                                   : 'Search leads…',
-                              hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                                color: cs.outline,
-                              ),
+                              hintStyle: theme.textTheme.bodyMedium
+                                  ?.copyWith(color: cs.outline),
                               border: InputBorder.none,
                               enabledBorder: InputBorder.none,
                               focusedBorder: InputBorder.none,
                               filled: false,
                               contentPadding: const EdgeInsets.symmetric(
-                                vertical: AppSpacing.md,
-                              ),
+                                  vertical: AppSpacing.md),
                             ),
                           ),
                         ),
@@ -322,7 +287,8 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                           ),
                         IconButton(
                           icon: Badge(
-                            isLabelVisible: _advancedFilter.hasActiveFilters,
+                            isLabelVisible:
+                                _advancedFilter.hasActiveFilters,
                             label: Text(
                               _advancedFilter.statuses.length.toString(),
                               style: const TextStyle(fontSize: 10),
@@ -342,87 +308,83 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                   ),
                 ),
 
-                // ── Filter Chips Bar ───────────────────────────────────────
+                // ── Filter chips ───────────────────────────────────────────
                 SizedBox(
                   height: 48,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.lg),
                     children: [
-                      // Status: All Chip
                       Padding(
-                        padding: const EdgeInsets.only(right: AppSpacing.sm),
+                        padding:
+                            const EdgeInsets.only(right: AppSpacing.sm),
                         child: FilterChip(
                           selected: _selectedStatusFilter == null,
                           label: Text('All (${allLeads.length})'),
-                          onSelected: (_) =>
-                              setState(() => _selectedStatusFilter = null),
+                          onSelected: (_) => setState(
+                              () => _selectedStatusFilter = null),
                         ),
                       ),
-                      // 6 Fixed Status Chips
                       ...LeadStatus.values.map((status) {
                         final count = allLeads
-                            .where((l) => LeadStatus.fromDb(l.status) == status)
+                            .where((l) =>
+                                LeadStatus.fromDb(l.status) == status)
                             .length;
                         return Padding(
-                          padding: const EdgeInsets.only(right: AppSpacing.sm),
+                          padding: const EdgeInsets.only(
+                              right: AppSpacing.sm),
                           child: FilterChip(
                             selected: _selectedStatusFilter == status,
                             label: Text('${status.label} ($count)'),
-                            onSelected: (selected) {
-                              setState(() {
+                            onSelected: (selected) => setState(() =>
                                 _selectedStatusFilter =
-                                    selected ? status : null;
-                              });
-                            },
+                                    selected ? status : null),
                           ),
                         );
                       }),
-                      // Business Type Chips (if any exist)
-                      if (businessTypes.isNotEmpty) ...[
-                        ...businessTypes.map((biz) {
-                          final selected = _selectedBusinessType == biz;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: AppSpacing.sm),
-                            child: FilterChip(
-                              selected: selected,
-                              avatar: const Icon(Icons.business_outlined,
-                                  size: 16),
-                              label: Text(biz),
-                              onSelected: (v) {
-                                setState(() {
-                                  _selectedBusinessType = v ? biz : null;
-                                });
-                              },
-                            ),
-                          );
-                        }),
-                      ],
-                      // Clear All Filters Chip (when any filter is active)
-                      if (hasAnyFilter) ...[
+                      ...businessTypes.map((biz) {
+                        final selected = _selectedBusinessType == biz;
+                        return Padding(
+                          padding: const EdgeInsets.only(
+                              right: AppSpacing.sm),
+                          child: FilterChip(
+                            selected: selected,
+                            avatar: const Icon(
+                                Icons.business_outlined,
+                                size: 16),
+                            label: Text(biz),
+                            onSelected: (v) => setState(() =>
+                                _selectedBusinessType = v ? biz : null),
+                          ),
+                        );
+                      }),
+                      if (hasAnyFilter)
                         Padding(
-                          padding: const EdgeInsets.only(right: AppSpacing.sm),
+                          padding: const EdgeInsets.only(
+                              right: AppSpacing.sm),
                           child: ActionChip(
-                            avatar: const Icon(Icons.filter_alt_off_rounded,
+                            avatar: const Icon(
+                                Icons.filter_alt_off_rounded,
                                 size: 16),
                             label: const Text('Clear All'),
                             onPressed: _clearSearchAndFilters,
                           ),
                         ),
-                      ],
                     ],
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xs),
 
-                // ── Leads List / Designed Empty States ─────────────────────
+                // ── Lead list ──────────────────────────────────────────────
                 Expanded(
                   child: !hasAnyFilter
-                      ? buildLeadsList(
+                      ? buildList(
                           _advancedFilter.includeArchived
                               ? allLeads
-                              : allLeads.where((l) => !l.archived).toList(),
+                              : allLeads
+                                  .where((l) => !l.archived)
+                                  .toList(),
                         )
                       : FutureBuilder<List<Lead>>(
                           future: ref
@@ -432,17 +394,17 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                             if (snapshot.connectionState ==
                                     ConnectionState.waiting &&
                                 !snapshot.hasData) {
-                              return const AppLoadingState(
-                                  message: 'Searching leads...');
+                              return const _SkeletonList();
                             }
                             var results = snapshot.data ?? [];
                             if (_selectedBusinessType != null) {
                               results = results
                                   .where((l) =>
-                                      l.businessType == _selectedBusinessType)
+                                      l.businessType ==
+                                      _selectedBusinessType)
                                   .toList();
                             }
-                            return buildLeadsList(results);
+                            return buildList(results);
                           },
                         ),
                 ),
@@ -463,30 +425,346 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// _avatarColors — 8 warm palette pairs (bg / fg) cycled by name hash.
-// Keeps the board colourful without importing an extra package.
+// _AddOptionTile
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _AddOptionTile extends StatelessWidget {
+  const _AddOptionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return ListTile(
+      leading: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: cs.primaryContainer,
+          borderRadius: AppRadii.borderMd,
+        ),
+        child: Icon(icon, color: cs.onPrimaryContainer),
+      ),
+      title: Text(title,
+          style: const TextStyle(fontWeight: FontWeight.w600)),
+      subtitle: Text(subtitle),
+      onTap: onTap,
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _PinboardEmptyState — first-run board with ghost pin illustration
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _PinboardEmptyState extends StatelessWidget {
+  const _PinboardEmptyState({
+    required this.onAddLead,
+    required this.onPasteLead,
+  });
+
+  final VoidCallback onAddLead;
+  final VoidCallback onPasteLead;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
+    final boardColor = isDark
+        ? AppPinboardColors.boardDark
+        : AppPinboardColors.boardLight;
+    final pinColor =
+        isDark ? AppPinboardColors.pinDark : AppPinboardColors.pinLight;
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Ghost pin-board illustration
+            SizedBox(
+              width: 180,
+              height: 110,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Positioned(
+                    top: 18,
+                    right: 0,
+                    child: _GhostPin(
+                        width: 140, height: 68, color: boardColor),
+                  ),
+                  Positioned(
+                    top: 10,
+                    left: 8,
+                    child: _GhostPin(
+                        width: 150, height: 68, color: pinColor),
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    child: _GhostPin(
+                      width: 160,
+                      height: 72,
+                      color: cs.primaryContainer,
+                      child: Center(
+                        child: Icon(
+                          Icons.people_outline_rounded,
+                          size: 32,
+                          color: cs.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            Text(
+              'Your board is empty',
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: cs.onSurface,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 300),
+              child: Text(
+                'Pin your first lead — type it in or paste contact info straight from your clipboard.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: AppSpacing.md,
+              runSpacing: AppSpacing.sm,
+              children: [
+                FilledButton.icon(
+                  onPressed: onPasteLead,
+                  icon: const Icon(Icons.content_paste_rounded),
+                  label: const Text('Paste Lead'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: onAddLead,
+                  icon: const Icon(Icons.person_add_rounded),
+                  label: const Text('Add Manually'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GhostPin extends StatelessWidget {
+  const _GhostPin({
+    required this.width,
+    required this.height,
+    required this.color,
+    this.child,
+  });
+
+  final double width;
+  final double height;
+  final Color color;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: AppRadii.pinCard,
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF000000).withValues(alpha: 0.06),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _SkeletonList — 4 animated skeleton pin cards while loading
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _SkeletonList extends StatelessWidget {
+  const _SkeletonList();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.separated(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, 96),
+      itemCount: 4,
+      separatorBuilder: (_, _) =>
+          const SizedBox(height: AppSpacing.pinCardGap),
+      itemBuilder: (_, _) => const _SkeletonPinCard(),
+    );
+  }
+}
+
+class _SkeletonPinCard extends StatefulWidget {
+  const _SkeletonPinCard();
+
+  @override
+  State<_SkeletonPinCard> createState() => _SkeletonPinCardState();
+}
+
+class _SkeletonPinCardState extends State<_SkeletonPinCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _anim;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    )..repeat(reverse: true);
+    _anim = CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return AnimatedBuilder(
+      animation: _anim,
+      builder: (context, _) {
+        final shimmer = Color.lerp(
+          cs.surfaceContainerHighest,
+          cs.surfaceContainerHigh,
+          _anim.value,
+        )!;
+
+        return AppPinCard(
+          enablePressScale: false,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Avatar bone
+              Container(
+                width: AppSpacing.pinAvatarMd,
+                height: AppSpacing.pinAvatarMd,
+                decoration:
+                    BoxDecoration(color: shimmer, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                            flex: 3,
+                            child: _Bone(height: 14, color: shimmer)),
+                        const SizedBox(width: AppSpacing.sm),
+                        _Bone(
+                            width: 60,
+                            height: 22,
+                            color: shimmer,
+                            radius: AppRadii.borderPill),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    _Bone(width: 100, height: 11, color: shimmer),
+                    const SizedBox(height: AppSpacing.sm),
+                    _Bone(width: 130, height: 11, color: shimmer),
+                    const SizedBox(height: AppSpacing.xs),
+                    _Bone(width: 90, height: 10, color: shimmer),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Bone extends StatelessWidget {
+  const _Bone({
+    required this.height,
+    required this.color,
+    this.width,
+    this.radius,
+  });
+
+  final double? width;
+  final double height;
+  final Color color;
+  final BorderRadius? radius;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: radius ?? AppRadii.borderSm,
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Avatar helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
 const _kAvatarPairs = <(Color, Color)>[
-  (Color(0xFFD8EFDF), Color(0xFF1B4332)), // forest green
-  (Color(0xFFFAE0D6), Color(0xFF6B2D14)), // terracotta
-  (Color(0xFFE3F2FD), Color(0xFF0D47A1)), // blue
-  (Color(0xFFF3E5F5), Color(0xFF4A148C)), // purple
-  (Color(0xFFE0F2F1), Color(0xFF00695C)), // teal
-  (Color(0xFFFFF8E1), Color(0xFF795548)), // amber-brown
-  (Color(0xFFECE8E3), Color(0xFF3E2723)), // warm grey
-  (Color(0xFFE8F5E9), Color(0xFF1B5E20)), // deep green
+  (Color(0xFFD8EFDF), Color(0xFF1B4332)),
+  (Color(0xFFFAE0D6), Color(0xFF6B2D14)),
+  (Color(0xFFE3F2FD), Color(0xFF0D47A1)),
+  (Color(0xFFF3E5F5), Color(0xFF4A148C)),
+  (Color(0xFFE0F2F1), Color(0xFF00695C)),
+  (Color(0xFFFFF8E1), Color(0xFF795548)),
+  (Color(0xFFECE8E3), Color(0xFF3E2723)),
+  (Color(0xFFE8F5E9), Color(0xFF1B5E20)),
 ];
 
-(Color bg, Color fg) _avatarColors(String name) {
+(Color, Color) _avatarColors(String name) {
   if (name.isEmpty) return _kAvatarPairs[0];
-  final idx = name.codeUnits.fold(0, (sum, c) => sum + c) % _kAvatarPairs.length;
-  final pair = _kAvatarPairs[idx];
-  return (pair.$1, pair.$2);
+  final idx =
+      name.codeUnits.fold(0, (sum, c) => sum + c) % _kAvatarPairs.length;
+  return _kAvatarPairs[idx];
 }
 
-/// Returns up to two initials: first letter of first word + first letter of
-/// last word (when at least two words exist).
 String _initials(String name) {
   final parts = name.trim().split(RegExp(r'\s+'));
   if (parts.isEmpty || parts.first.isEmpty) return '?';
@@ -494,54 +772,119 @@ String _initials(String name) {
   return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
 }
 
-/// Human-readable relative contact time for a lead list row.
-/// Returns null when [ms] is null so callers can omit the row entirely.
 String? _relativeContact(int? ms) {
   if (ms == null) return null;
-  final dt = DateTime.fromMillisecondsSinceEpoch(ms);
-  final now = DateTime.now();
-  final diff = now.difference(dt);
-
+  final diff = DateTime.now()
+      .difference(DateTime.fromMillisecondsSinceEpoch(ms));
   if (diff.inSeconds < 60) return 'Just now';
   if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
   if (diff.inHours < 24) return '${diff.inHours}h ago';
   if (diff.inDays == 1) return 'Yesterday';
-  if (diff.inDays < 7) return '${diff.inDays} days ago';
+  if (diff.inDays < 7) return '${diff.inDays}d ago';
   if (diff.inDays < 30) return '${(diff.inDays / 7).floor()}w ago';
   if (diff.inDays < 365) return '${(diff.inDays / 30).floor()}mo ago';
   return '${(diff.inDays / 365).floor()}y ago';
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// _LeadAvatar — photo if file exists, initials otherwise
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _LeadAvatar extends StatelessWidget {
+  const _LeadAvatar({
+    required this.name,
+    required this.imagePath,
+  });
+
+  final String name;
+  final String? imagePath;
+  static const double size = AppSpacing.pinAvatarMd;
+
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg) = _avatarColors(name);
+
+    if (imagePath != null) {
+      final file = File(imagePath!);
+      if (file.existsSync()) {
+        return ClipOval(
+          child: Image.file(
+            file,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, _) =>
+                _InitialsCircle(name: name, size: size, bg: bg, fg: fg),
+          ),
+        );
+      }
+    }
+
+    return _InitialsCircle(name: name, size: size, bg: bg, fg: fg);
+  }
+}
+
+class _InitialsCircle extends StatelessWidget {
+  const _InitialsCircle({
+    required this.name,
+    required this.size,
+    required this.bg,
+    required this.fg,
+  });
+
+  final String name;
+  final double size;
+  final Color bg;
+  final Color fg;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+      alignment: Alignment.center,
+      child: Text(
+        _initials(name),
+        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              color: fg,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.5,
+            ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // _SwipeableLeadCard
 //
-// Swipe right → call primary phone (no dismiss)
-// Swipe left  → deferred delete with Undo snackbar
-// Long-press / overflow menu → Call, Change status, Delete
+// Key changes from previous version:
+//   • Accepts LeadListExtras (batched) — no per-row leadPhonesProvider watch
+//   • Photo avatar via _LeadAvatar
+//   • PopupMenuButton removed — long-press sheet covers all actions
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _SwipeableLeadCard extends ConsumerWidget {
   const _SwipeableLeadCard({
     required this.lead,
+    required this.extras,
     required this.controller,
   });
 
   final Lead lead;
+  final LeadListExtras extras;
   final LeadsListController controller;
 
-  // ── Actions ───────────────────────────────────────────────────────────────
-
   Future<void> _callLead(BuildContext context, WidgetRef ref) async {
-    final phones = await ref.read(leadsRepositoryProvider).getPhonesForLead(lead.id);
-    if (phones.isNotEmpty) {
-      final primary = phones.firstWhere((p) => p.isPrimary, orElse: () => phones.first);
-      final uri = Uri(scheme: 'tel', path: primary.e164);
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri);
-      }
+    final phone = extras.primaryPhone;
+    if (phone != null) {
+      final uri = Uri(scheme: 'tel', path: phone);
+      if (await canLaunchUrl(uri)) await launchUrl(uri);
     } else if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No phone number recorded for this lead')),
+        const SnackBar(
+            content: Text('No phone number recorded for this lead')),
       );
     }
   }
@@ -549,7 +892,7 @@ class _SwipeableLeadCard extends ConsumerWidget {
   Future<void> _changeStatus(BuildContext context, WidgetRef ref) async {
     final current = LeadStatus.fromDb(lead.status);
     final next = await AppStatusPickerSheet.show(context, current);
-    if (next != null && next != current) {
+    if (next != null && next != current && context.mounted) {
       await ref.read(leadsRepositoryProvider).updateLead(
             lead.id,
             status: Value(next.dbValue),
@@ -557,25 +900,23 @@ class _SwipeableLeadCard extends ConsumerWidget {
     }
   }
 
-  Future<void> _confirmAndDelete(BuildContext context, WidgetRef ref) async {
+  Future<void> _confirmAndDelete(
+      BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Lead?'),
         content: Text(
-          'Delete "${lead.name}"?\n\n'
-          'This permanently removes call history, images, reminders, and '
-          'recording links — but not the recording files on disk.',
+          'Delete "${lead.name}"?\n\nThis permanently removes call history, '
+          'images, reminders, and recording links.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel')),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-            ),
+                backgroundColor: Theme.of(ctx).colorScheme.error),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Delete'),
           ),
@@ -606,20 +947,32 @@ class _SwipeableLeadCard extends ConsumerWidget {
             ListTile(
               leading: Icon(Icons.call_rounded, color: cs.primary),
               title: const Text('Call'),
-              subtitle: const Text('Dial primary number'),
-              onTap: () { Navigator.of(ctx).pop(); _callLead(context, ref); },
+              subtitle: Text(extras.primaryPhone ?? 'No number saved'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _callLead(context, ref);
+              },
             ),
             ListTile(
-              leading: Icon(Icons.swap_horiz_rounded, color: cs.secondary),
+              leading:
+                  Icon(Icons.swap_horiz_rounded, color: cs.secondary),
               title: const Text('Change status'),
               subtitle: Text('Current: ${status.label}'),
-              onTap: () { Navigator.of(ctx).pop(); _changeStatus(context, ref); },
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _changeStatus(context, ref);
+              },
             ),
             ListTile(
-              leading: Icon(Icons.delete_outline_rounded, color: cs.error),
-              title: Text('Delete', style: TextStyle(color: cs.error)),
-              subtitle: const Text('Delete with undo option'),
-              onTap: () { Navigator.of(ctx).pop(); _confirmAndDelete(context, ref); },
+              leading:
+                  Icon(Icons.delete_outline_rounded, color: cs.error),
+              title:
+                  Text('Delete', style: TextStyle(color: cs.error)),
+              subtitle: const Text('Removes lead with undo option'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _confirmAndDelete(context, ref);
+              },
             ),
           ],
         ),
@@ -627,16 +980,12 @@ class _SwipeableLeadCard extends ConsumerWidget {
     );
   }
 
-  // ── Build ─────────────────────────────────────────────────────────────────
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final status   = LeadStatus.fromDb(lead.status);
-    final theme    = Theme.of(context);
-    final cs       = theme.colorScheme;
-    final phonesAsync = ref.watch(leadPhonesProvider(lead.id));
+    final status = LeadStatus.fromDb(lead.status);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final contactLabel = _relativeContact(lead.lastContactAt);
-    final (avatarBg, avatarFg) = _avatarColors(lead.name);
 
     return Dismissible(
       key: ValueKey('lead_${lead.id}'),
@@ -644,9 +993,9 @@ class _SwipeableLeadCard extends ConsumerWidget {
       confirmDismiss: (direction) async {
         if (direction == DismissDirection.startToEnd) {
           await _callLead(context, ref);
-          return false; // swipe-to-call: no dismiss
+          return false;
         }
-        return true;    // swipe-to-delete: dismiss
+        return true;
       },
       onDismissed: (direction) {
         if (direction == DismissDirection.endToStart) {
@@ -657,7 +1006,6 @@ class _SwipeableLeadCard extends ConsumerWidget {
           );
         }
       },
-      // ── Swipe right: Call ────────────────────────────────────────────────
       background: Container(
         alignment: Alignment.centerLeft,
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
@@ -670,17 +1018,14 @@ class _SwipeableLeadCard extends ConsumerWidget {
           children: [
             Icon(Icons.call_rounded, color: cs.onPrimaryContainer),
             const SizedBox(width: AppSpacing.sm),
-            Text(
-              'Call',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: cs.onPrimaryContainer,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+            Text('Call',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: cs.onPrimaryContainer,
+                  fontWeight: FontWeight.w700,
+                )),
           ],
         ),
       ),
-      // ── Swipe left: Delete ───────────────────────────────────────────────
       secondaryBackground: Container(
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
@@ -692,19 +1037,17 @@ class _SwipeableLeadCard extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            Text(
-              'Delete',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: cs.onErrorContainer,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+            Text('Delete',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: cs.onErrorContainer,
+                  fontWeight: FontWeight.w700,
+                )),
             const SizedBox(width: AppSpacing.sm),
-            Icon(Icons.delete_outline_rounded, color: cs.onErrorContainer),
+            Icon(Icons.delete_outline_rounded,
+                color: cs.onErrorContainer),
           ],
         ),
       ),
-      // ── Pin card ─────────────────────────────────────────────────────────
       child: AppPinCard(
         onTap: () => context.push('/leads/${lead.id}'),
         onLongPress: () => _showContextSheet(context, ref),
@@ -715,23 +1058,10 @@ class _SwipeableLeadCard extends ConsumerWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Avatar (initials pin) ──────────────────────────────────────
-            Container(
-              width: AppSpacing.pinAvatarMd,
-              height: AppSpacing.pinAvatarMd,
-              decoration: BoxDecoration(
-                color: avatarBg,
-                shape: BoxShape.circle,
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                _initials(lead.name),
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: avatarFg,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.5,
-                ),
-              ),
+            // ── Avatar ────────────────────────────────────────────────────
+            _LeadAvatar(
+              name: lead.name,
+              imagePath: extras.firstImagePath,
             ),
             const SizedBox(width: AppSpacing.md),
 
@@ -741,7 +1071,7 @@ class _SwipeableLeadCard extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Row 1: name + overflow menu
+                  // Name + tappable status pill (no PopupMenuButton)
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
@@ -755,7 +1085,6 @@ class _SwipeableLeadCard extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      // Status pill — tappable, inline with name
                       const SizedBox(width: AppSpacing.xs),
                       Semantics(
                         button: true,
@@ -766,59 +1095,10 @@ class _SwipeableLeadCard extends ConsumerWidget {
                           onTap: () => _changeStatus(context, ref),
                         ),
                       ),
-                      // Overflow menu
-                      SizedBox(
-                        width: AppSpacing.minTouchTarget,
-                        height: AppSpacing.minTouchTarget,
-                        child: PopupMenuButton<String>(
-                          icon: Icon(
-                            Icons.more_vert_rounded,
-                            size: 18,
-                            color: cs.onSurfaceVariant,
-                          ),
-                          tooltip: 'More actions',
-                          padding: EdgeInsets.zero,
-                          onSelected: (action) async {
-                            switch (action) {
-                              case 'call':   await _callLead(context, ref);
-                              case 'status': await _changeStatus(context, ref);
-                              case 'delete': await _confirmAndDelete(context, ref);
-                            }
-                          },
-                          itemBuilder: (ctx) => [
-                            const PopupMenuItem(
-                              value: 'call',
-                              child: Row(children: [
-                                Icon(Icons.call_rounded, size: 18),
-                                SizedBox(width: 8),
-                                Text('Call'),
-                              ]),
-                            ),
-                            const PopupMenuItem(
-                              value: 'status',
-                              child: Row(children: [
-                                Icon(Icons.swap_horiz_rounded, size: 18),
-                                SizedBox(width: 8),
-                                Text('Change status'),
-                              ]),
-                            ),
-                            PopupMenuItem(
-                              value: 'delete',
-                              child: Row(children: [
-                                Icon(Icons.delete_outline_rounded,
-                                    size: 18, color: cs.error),
-                                const SizedBox(width: 8),
-                                Text('Delete',
-                                    style: TextStyle(color: cs.error)),
-                              ]),
-                            ),
-                          ],
-                        ),
-                      ),
                     ],
                   ),
 
-                  // Row 2: business type badge (when present)
+                  // Business type
                   if (lead.businessType != null &&
                       lead.businessType!.trim().isNotEmpty) ...[
                     const SizedBox(height: 2),
@@ -826,68 +1106,57 @@ class _SwipeableLeadCard extends ConsumerWidget {
                       lead.businessType!.trim(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
                     ),
                   ],
 
                   const SizedBox(height: AppSpacing.xs),
 
-                  // Row 3: phones (primary + +N badge)
-                  phonesAsync.when(
-                    data: (phones) {
-                      if (phones.isEmpty) return const SizedBox.shrink();
-                      final primary = phones.firstWhere(
-                        (p) => p.isPrimary,
-                        orElse: () => phones.first,
-                      );
-                      final extra = phones.length - 1;
-                      return Row(
-                        children: [
-                          Icon(Icons.phone_outlined,
-                              size: 13, color: cs.onSurfaceVariant),
-                          const SizedBox(width: 4),
-                          Flexible(
+                  // Primary phone + extra badge
+                  if (extras.primaryPhone != null)
+                    Row(
+                      children: [
+                        Icon(Icons.phone_outlined,
+                            size: 13, color: cs.onSurfaceVariant),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            extras.primaryPhone!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: cs.onSurface,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        if (extras.extraPhoneCount > 0) ...[
+                          const SizedBox(width: AppSpacing.xs),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: cs.surfaceContainerHighest,
+                              borderRadius: AppRadii.borderPill,
+                            ),
                             child: Text(
-                              primary.e164,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: cs.onSurface,
-                                fontWeight: FontWeight.w500,
+                              '+${extras.extraPhoneCount}',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: cs.onSurfaceVariant,
                               ),
                             ),
                           ),
-                          if (extra > 0) ...[
-                            const SizedBox(width: AppSpacing.xs),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 5, vertical: 1),
-                              decoration: BoxDecoration(
-                                color: cs.surfaceContainerHighest,
-                                borderRadius: AppRadii.borderPill,
-                              ),
-                              child: Text(
-                                '+$extra',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: cs.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                          ],
                         ],
-                      );
-                    },
-                    loading: () => const SizedBox.shrink(),
-                    error: (err, st) => const SizedBox.shrink(),
-                  ),
+                      ],
+                    ),
 
-                  // Row 4: last-contact time + notes preview (meta row)
+                  // Last-contact time + notes preview
                   if (contactLabel != null ||
-                      (lead.notes != null && lead.notes!.trim().isNotEmpty)) ...[
+                      (lead.notes != null &&
+                          lead.notes!.trim().isNotEmpty)) ...[
                     const SizedBox(height: AppSpacing.xs),
                     Row(
                       children: [
@@ -919,9 +1188,8 @@ class _SwipeableLeadCard extends ConsumerWidget {
                               lead.notes!.trim(),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: cs.outline,
-                              ),
+                              style: theme.textTheme.labelSmall
+                                  ?.copyWith(color: cs.outline),
                             ),
                           ),
                       ],

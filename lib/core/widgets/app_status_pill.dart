@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import '../models/lead_status.dart';
 import '../theme/app_tokens.dart';
 
-/// Pill-shaped Status Chip with Material 3 styling and light/dark theme adaptation
+// ─────────────────────────────────────────────────────────────────────────────
+// AppStatusPill — pill with pillMorph (220 ms) color animation on status change
+// ─────────────────────────────────────────────────────────────────────────────
+
 class AppStatusPill extends StatelessWidget {
   const AppStatusPill({
     super.key,
@@ -21,14 +24,13 @@ class AppStatusPill extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final colors = AppStatusColors.forStatus(status, isDark: isDark);
 
-    final horizontalPadding = compact ? AppSpacing.sm : AppSpacing.md;
-    final verticalPadding = compact ? AppSpacing.xs : AppSpacing.xs + 2;
+    final hPad = compact ? AppSpacing.sm : AppSpacing.md;
+    final vPad = compact ? AppSpacing.xs : (AppSpacing.xs + 2.0);
 
-    Widget pill = Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: horizontalPadding,
-        vertical: verticalPadding,
-      ),
+    Widget pill = AnimatedContainer(
+      duration: AppDurations.pillMorph,
+      curve: Curves.easeInOut,
+      padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
       decoration: BoxDecoration(
         color: colors.background,
         borderRadius: AppRadii.borderPill,
@@ -40,7 +42,9 @@ class AppStatusPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
+          AnimatedContainer(
+            duration: AppDurations.pillMorph,
+            curve: Curves.easeInOut,
             width: 7,
             height: 7,
             decoration: BoxDecoration(
@@ -50,25 +54,26 @@ class AppStatusPill extends StatelessWidget {
           ),
           const SizedBox(width: AppSpacing.xs + 2),
           Flexible(
-            child: Text(
-              status.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            child: AnimatedDefaultTextStyle(
+              duration: AppDurations.pillMorph,
+              curve: Curves.easeInOut,
               style: TextStyle(
                 color: colors.foreground,
                 fontWeight: FontWeight.w600,
                 fontSize: compact ? 11 : 12,
                 letterSpacing: 0.2,
               ),
+              child: Text(
+                status.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ),
           if (onTap != null) ...[
             const SizedBox(width: AppSpacing.xs),
-            Icon(
-              Icons.keyboard_arrow_down_rounded,
-              size: 14,
-              color: colors.foreground,
-            ),
+            Icon(Icons.keyboard_arrow_down_rounded,
+                size: 14, color: colors.foreground),
           ],
         ],
       ),
@@ -90,12 +95,16 @@ class AppStatusPill extends StatelessWidget {
 
     return Semantics(
       label: 'Lead status: ${status.label}',
+      button: onTap != null,
       child: pill,
     );
   }
 }
 
-/// Standard Status Picker Bottom Sheet
+// ─────────────────────────────────────────────────────────────────────────────
+// AppStatusPickerSheet
+// ─────────────────────────────────────────────────────────────────────────────
+
 class AppStatusPickerSheet extends StatelessWidget {
   const AppStatusPickerSheet({super.key, required this.currentStatus});
 
@@ -124,41 +133,34 @@ class AppStatusPickerSheet extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg,
-                vertical: AppSpacing.sm,
-              ),
-              child: Text(
-                'Change Status',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+                  horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
+              child: Text('Change Status',
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700)),
             ),
             const Divider(),
-            ...LeadStatus.values.map((status) {
-              final isSelected = status == currentStatus;
-              final colors = AppStatusColors.forStatus(status, isDark: isDark);
-
+            ...LeadStatus.values.map((s) {
+              final isSelected = s == currentStatus;
+              final c = AppStatusColors.forStatus(s, isDark: isDark);
               return ListTile(
                 leading: Container(
                   width: 24,
                   height: 24,
                   decoration: BoxDecoration(
-                    color: colors.background,
+                    color: c.background,
                     shape: BoxShape.circle,
-                    border: Border.all(color: colors.foreground, width: 2),
+                    border: Border.all(color: c.foreground, width: 2),
                   ),
                 ),
-                title: Text(
-                  status.label,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                  ),
-                ),
+                title: Text(s.label,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w500)),
                 trailing: isSelected
                     ? Icon(Icons.check_circle_rounded, color: cs.primary)
                     : null,
-                onTap: () => Navigator.of(context).pop(status),
+                onTap: () => Navigator.of(context).pop(s),
               );
             }),
           ],
