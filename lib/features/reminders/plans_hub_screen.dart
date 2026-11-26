@@ -12,9 +12,10 @@ import '../../core/widgets/app_empty_state.dart';
 import '../../core/widgets/app_error_state.dart';
 import '../../l10n/app_localizations.dart';
 
-/// Plans & Reminders Hub Screen
-///
-/// Overview of all pending Call Plan schedules and lead reminders.
+// ─────────────────────────────────────────────────────────────────────────────
+// PlansHubScreen
+// ─────────────────────────────────────────────────────────────────────────────
+
 class PlansHubScreen extends ConsumerWidget {
   const PlansHubScreen({super.key});
 
@@ -41,69 +42,63 @@ class PlansHubScreen extends ConsumerWidget {
       ),
       body: AppContentContainer(
         child: schedulesAsync.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const _PlansSkeletonList(),
           error: (err, _) => AppErrorState(
             error: err,
             onRetry: () => ref.invalidate(pendingCallPlanSchedulesProvider),
           ),
-          data: (schedules) {
-            return remindersAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (err, _) => AppErrorState(
-                error: err,
-                onRetry: () => ref.invalidate(pendingRemindersProvider),
-              ),
-              data: (reminders) {
-                if (schedules.isEmpty && reminders.isEmpty) {
-                  return AppEmptyState(
-                    icon: Icons.calendar_month_rounded,
-                    title: 'No upcoming plans or reminders',
-                    message:
-                        'Schedule a call plan session or set follow-up reminders on your leads.',
-                    primaryActionLabel: 'Schedule Call Plan',
-                    onPrimaryAction: () => context.push('/call-plan/new'),
-                  );
-                }
-
-                return ListView(
-                  padding: AppSpacing.screenPadding,
-                  children: [
-                    if (schedules.isNotEmpty) ...[
-                      Text(
-                        'Upcoming Call Plans',
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      ...schedules.map((schedule) => _ScheduleCard(
-                            schedule: schedule,
-                            calendarMode: settings.calendarDisplayMode,
-                            isAmharic: settings.language == 'am',
-                          )),
-                      const SizedBox(height: AppSpacing.lg),
-                    ],
-                    if (reminders.isNotEmpty) ...[
-                      Text(
-                        'Lead Reminders',
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: Theme.of(context).colorScheme.secondary,
-                            ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      ...reminders.map((reminder) => _ReminderCard(
-                            reminder: reminder,
-                            calendarMode: settings.calendarDisplayMode,
-                            isAmharic: settings.language == 'am',
-                          )),
-                    ],
-                  ],
+          data: (schedules) => remindersAsync.when(
+            loading: () => const _PlansSkeletonList(),
+            error: (err, _) => AppErrorState(
+              error: err,
+              onRetry: () => ref.invalidate(pendingRemindersProvider),
+            ),
+            data: (reminders) {
+              if (schedules.isEmpty && reminders.isEmpty) {
+                return AppEmptyState(
+                  icon: Icons.calendar_month_rounded,
+                  title: 'No upcoming plans',
+                  message:
+                      'Schedule a call plan session or set a follow-up reminder on any lead.',
+                  primaryActionLabel: 'Schedule Call Plan',
+                  onPrimaryAction: () => context.push('/call-plan/new'),
                 );
-              },
-            );
-          },
+              }
+
+              return ListView(
+                padding: AppSpacing.screenPadding,
+                children: [
+                  if (schedules.isNotEmpty) ...[
+                    _SectionHeader(label: 'Upcoming Call Plans'),
+                    const SizedBox(height: AppSpacing.sm),
+                    ...schedules.map((s) => Padding(
+                          padding: const EdgeInsets.only(
+                              bottom: AppSpacing.pinCardGap),
+                          child: _ScheduleCard(
+                            schedule: s,
+                            calendarMode: settings.calendarDisplayMode,
+                            isAmharic: settings.language == 'am',
+                          ),
+                        )),
+                    const SizedBox(height: AppSpacing.md),
+                  ],
+                  if (reminders.isNotEmpty) ...[
+                    _SectionHeader(label: 'Lead Reminders'),
+                    const SizedBox(height: AppSpacing.sm),
+                    ...reminders.map((r) => Padding(
+                          padding: const EdgeInsets.only(
+                              bottom: AppSpacing.pinCardGap),
+                          child: _ReminderCard(
+                            reminder: r,
+                            calendarMode: settings.calendarDisplayMode,
+                            isAmharic: settings.language == 'am',
+                          ),
+                        )),
+                  ],
+                ],
+              );
+            },
+          ),
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -115,6 +110,130 @@ class PlansHubScreen extends ConsumerWidget {
     );
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _SectionHeader — quiet onSurfaceVariant label (not primary/secondary)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Text(
+      label,
+      style: theme.textTheme.labelMedium?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.4,
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _PlansSkeletonList
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _PlansSkeletonList extends StatelessWidget {
+  const _PlansSkeletonList();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: AppSpacing.screenPadding,
+      children: const [
+        _PlanSkeletonTile(),
+        SizedBox(height: AppSpacing.pinCardGap),
+        _PlanSkeletonTile(),
+        SizedBox(height: AppSpacing.pinCardGap),
+        _PlanSkeletonTile(),
+      ],
+    );
+  }
+}
+
+class _PlanSkeletonTile extends StatefulWidget {
+  const _PlanSkeletonTile();
+
+  @override
+  State<_PlanSkeletonTile> createState() => _PlanSkeletonTileState();
+}
+
+class _PlanSkeletonTileState extends State<_PlanSkeletonTile>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _anim;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 1200))
+      ..repeat(reverse: true);
+    _anim = CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return AnimatedBuilder(
+      animation: _anim,
+      builder: (context, _) {
+        final shimmer = Color.lerp(
+            cs.surfaceContainerHighest, cs.surfaceContainerHigh, _anim.value)!;
+        return AppPinCard(
+          enablePressScale: false,
+          child: Row(
+            children: [
+              Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                      color: shimmer,
+                      borderRadius: AppRadii.borderMd)),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                        height: 13,
+                        width: 150,
+                        decoration: BoxDecoration(
+                            color: shimmer,
+                            borderRadius: AppRadii.borderSm)),
+                    const SizedBox(height: AppSpacing.xs),
+                    Container(
+                        height: 11,
+                        width: 90,
+                        decoration: BoxDecoration(
+                            color: shimmer,
+                            borderRadius: AppRadii.borderSm)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _ScheduleCard
+// ─────────────────────────────────────────────────────────────────────────────
 
 class _ScheduleCard extends StatelessWidget {
   const _ScheduleCard({
@@ -137,80 +256,75 @@ class _ScheduleCard extends StatelessWidget {
       amharic: isAmharic,
     );
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.md),
-      child: AppCard(
-        onTap: () => context.push('/call-plan/${schedule.id}'),
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: cs.primaryContainer,
-                borderRadius: AppRadii.borderMd,
-              ),
-              child: Icon(
-                Icons.phone_in_talk_rounded,
-                color: cs.onPrimaryContainer,
-              ),
+    return AppPinCard(
+      onTap: () => context.push('/call-plan/${schedule.id}'),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: cs.primaryContainer,
+              borderRadius: AppRadii.borderMd,
             ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    dateStr,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Row(
-                    children: [
-                      if (schedule.filterBusinessType != null) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.sm,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerHigh,
-                            borderRadius: AppRadii.borderPill,
-                          ),
-                          child: Text(
-                            schedule.filterBusinessType!,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
+            child: Icon(Icons.phone_in_talk_rounded,
+                color: cs.onPrimaryContainer),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  dateStr,
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Row(
+                  children: [
+                    if (schedule.filterBusinessType != null) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: cs.surfaceContainerHigh,
+                          borderRadius: AppRadii.borderPill,
                         ),
-                        const SizedBox(width: AppSpacing.sm),
-                      ],
-                      if (schedule.notes != null && schedule.notes!.isNotEmpty)
-                        Expanded(
-                          child: Text(
-                            schedule.notes!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
+                        child: Text(
+                          schedule.filterBusinessType!,
+                          style: theme.textTheme.labelSmall
+                              ?.copyWith(color: cs.onSurfaceVariant),
                         ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
                     ],
-                  ),
-                ],
-              ),
+                    if (schedule.notes != null &&
+                        schedule.notes!.isNotEmpty)
+                      Expanded(
+                        child: Text(
+                          schedule.notes!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
             ),
-            Icon(Icons.chevron_right_rounded, color: cs.outline),
-          ],
-        ),
+          ),
+          Icon(Icons.chevron_right_rounded, color: cs.outline),
+        ],
       ),
     );
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _ReminderCard
+// ─────────────────────────────────────────────────────────────────────────────
 
 class _ReminderCard extends ConsumerWidget {
   const _ReminderCard({
@@ -234,64 +348,64 @@ class _ReminderCard extends ConsumerWidget {
       amharic: isAmharic,
     );
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.md),
-      child: AppCard(
-        onTap: () => context.push('/leads/${reminder.leadId}'),
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: cs.secondaryContainer,
-                borderRadius: AppRadii.borderMd,
-              ),
-              child: Icon(
-                Icons.alarm_rounded,
-                color: cs.onSecondaryContainer,
-              ),
+    return AppPinCard(
+      onTap: () => context.push('/leads/${reminder.leadId}'),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: cs.secondaryContainer,
+              borderRadius: AppRadii.borderMd,
             ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  leadAsync.when(
-                    data: (lead) => Text(
-                      lead?.name ?? 'Unknown Lead',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    loading: () => const Text('Loading...'),
-                    error: (_, _) => const Text('Lead'),
+            child: Icon(Icons.alarm_rounded, color: cs.onSecondaryContainer),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                leadAsync.when(
+                  data: (lead) => Text(
+                    lead?.name ?? 'Unknown Lead',
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w600),
                   ),
-                  const SizedBox(height: AppSpacing.xs),
+                  loading: () => Container(
+                    height: 13,
+                    width: 120,
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerHighest,
+                      borderRadius: AppRadii.borderSm,
+                    ),
+                  ),
+                  error: (_, _) => const Text('Lead'),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  dateStr,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                if (reminder.notes != null &&
+                    reminder.notes!.isNotEmpty) ...[
+                  const SizedBox(height: 2),
                   Text(
-                    dateStr,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: cs.secondary,
-                      fontWeight: FontWeight.w500,
-                    ),
+                    reminder.notes!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: cs.onSurfaceVariant),
                   ),
-                  if (reminder.notes != null && reminder.notes!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      reminder.notes!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
                 ],
-              ),
+              ],
             ),
-            Icon(Icons.chevron_right_rounded, color: cs.outline),
-          ],
-        ),
+          ),
+          Icon(Icons.chevron_right_rounded, color: cs.outline),
+        ],
       ),
     );
   }

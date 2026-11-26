@@ -30,13 +30,8 @@ class AddEditLeadScreen extends ConsumerStatefulWidget {
     this.initialDraft,
   });
 
-  /// null → Add mode; non-null → Edit mode.
   final String? editLeadId;
-
-  /// Pre-fill first phone (from native overlay intent).
   final String? prefillPhone;
-
-  /// Pre-filled draft from paste preview.
   final LeadDraft? initialDraft;
 
   bool get isEdit => editLeadId != null;
@@ -153,14 +148,12 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
 
   Future<bool> _onWillPop() async {
     if (!_hasUnsavedChanges) return true;
-
     final discard = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Discard changes?'),
         content: const Text(
-          'You have unsaved changes. Are you sure you want to discard them?',
-        ),
+            'You have unsaved changes. Are you sure you want to discard them?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -168,15 +161,13 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-            ),
+                backgroundColor: Theme.of(ctx).colorScheme.error),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Discard'),
           ),
         ],
       ),
     );
-
     return discard == true;
   }
 
@@ -222,134 +213,139 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
                 AppSpacing.lg,
                 AppSpacing.md,
                 AppSpacing.lg,
-                100, // Bottom padding so sticky bar never obscures form fields
+                100,
               ),
               children: [
-                // ── Lead Name ───────────────────────────────────────────────
-                TextFormField(
-                  controller: _nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Name *',
-                    hintText: 'e.g. Bethlehem Tilahun',
-                    prefixIcon: Icon(Icons.person_outline_rounded),
+                // ── Identity ────────────────────────────────────────────────
+                AppSectionCard(
+                  header: 'Identity',
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextFormField(
+                        controller: _nameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Name *',
+                          hintText: 'e.g. Bethlehem Tilahun',
+                          prefixIcon: Icon(Icons.person_outline_rounded),
+                        ),
+                        textCapitalization: TextCapitalization.words,
+                        validator: (v) =>
+                            (v == null || v.trim().isEmpty)
+                                ? 'Name is required'
+                                : null,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      _BusinessTypeField(
+                        controller: _businessTypeCtrl,
+                        businessTypesAsync: businessTypesAsync,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      // Status: pill-forward row, no InputDecorator chrome
+                      _StatusRow(
+                        status: _draft.status,
+                        onTap: () async {
+                          final picked = await AppStatusPickerSheet.show(
+                              context, _draft.status);
+                          if (picked != null && picked != _draft.status) {
+                            setState(() {
+                              _draft.status = picked;
+                              _markDirty();
+                            });
+                          }
+                        },
+                      ),
+                    ],
                   ),
-                  textCapitalization: TextCapitalization.words,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Name is required'
-                      : null,
                 ),
-                const SizedBox(height: AppSpacing.md),
+                const SizedBox(height: AppSpacing.pinCardGap),
 
-                // ── Business Type Autocomplete ──────────────────────────────
-                _BusinessTypeField(
-                  controller: _businessTypeCtrl,
-                  businessTypesAsync: businessTypesAsync,
-                ),
-                const SizedBox(height: AppSpacing.md),
-
-                // ── Status Picker (Direct sheet selection) ──────────────────
-                InkWell(
-                  onTap: () async {
-                    final picked = await AppStatusPickerSheet.show(
-                      context,
-                      _draft.status,
-                    );
-                    if (picked != null && picked != _draft.status) {
+                // ── Phones ──────────────────────────────────────────────────
+                AppSectionCard(
+                  header: 'Phones',
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: _PhonesField(
+                    phones: _draft.phones,
+                    controllers: _phoneCtrlList,
+                    onAdd: () {
                       setState(() {
-                        _draft.status = picked;
+                        _draft.phones.add(PhoneEntry(raw: ''));
+                        final ctrl = TextEditingController();
+                        ctrl.addListener(_markDirty);
+                        _phoneCtrlList.add(ctrl);
                         _markDirty();
                       });
-                    }
-                  },
-                  borderRadius: AppRadii.borderMd,
-                  child: InputDecorator(
+                    },
+                    onMakePrimary: (index) {
+                      setState(() {
+                        for (var i = 0; i < _draft.phones.length; i++) {
+                          _draft.phones[i].isPrimary = (i == index);
+                        }
+                        _markDirty();
+                      });
+                    },
+                    onRemove: (index) {
+                      if (_draft.phones.length <= 1) return;
+                      setState(() {
+                        final wasPrimary = _draft.phones[index].isPrimary;
+                        _draft.phones.removeAt(index);
+                        _phoneCtrlList[index].dispose();
+                        _phoneCtrlList.removeAt(index);
+                        if (wasPrimary && _draft.phones.isNotEmpty) {
+                          _draft.phones.first.isPrimary = true;
+                        }
+                        _markDirty();
+                      });
+                    },
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.pinCardGap),
+
+                // ── Notes ───────────────────────────────────────────────────
+                AppSectionCard(
+                  header: 'Notes',
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: TextFormField(
+                    controller: _notesCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Status',
-                      prefixIcon: Icon(Icons.swap_horiz_rounded),
+                      hintText: 'Customer preferences, quotes, follow-up notes…',
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      filled: false,
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        AppStatusPill(status: _draft.status, compact: true),
-                        const Icon(Icons.keyboard_arrow_down_rounded),
-                      ],
-                    ),
+                    maxLines: 3,
+                    textCapitalization: TextCapitalization.sentences,
                   ),
                 ),
-                const SizedBox(height: AppSpacing.lg),
+                const SizedBox(height: AppSpacing.pinCardGap),
 
-                // ── Phones Field (survives 320dp, Primary chip + 1 overflow menu)
-                _PhonesField(
-                  phones: _draft.phones,
-                  controllers: _phoneCtrlList,
-                  onAdd: () {
-                    setState(() {
-                      _draft.phones.add(PhoneEntry(raw: ''));
-                      final ctrl = TextEditingController();
-                      ctrl.addListener(_markDirty);
-                      _phoneCtrlList.add(ctrl);
-                      _markDirty();
-                    });
-                  },
-                  onMakePrimary: (index) {
-                    setState(() {
-                      for (var i = 0; i < _draft.phones.length; i++) {
-                        _draft.phones[i].isPrimary = (i == index);
-                      }
-                      _markDirty();
-                    });
-                  },
-                  onRemove: (index) {
-                    if (_draft.phones.length <= 1) return;
-                    setState(() {
-                      final wasPrimary = _draft.phones[index].isPrimary;
-                      _draft.phones.removeAt(index);
-                      _phoneCtrlList[index].dispose();
-                      _phoneCtrlList.removeAt(index);
-                      if (wasPrimary && _draft.phones.isNotEmpty) {
-                        _draft.phones.first.isPrimary = true;
-                      }
-                      _markDirty();
-                    });
-                  },
-                ),
-                const SizedBox(height: AppSpacing.lg),
-
-                // ── Lead Notes ──────────────────────────────────────────────
-                TextFormField(
-                  controller: _notesCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Notes',
-                    hintText: 'Customer preferences, quotes, follow-up notes…',
-                    prefixIcon: Icon(Icons.notes_rounded),
-                    alignLabelWithHint: true,
+                // ── Photos ──────────────────────────────────────────────────
+                AppSectionCard(
+                  header: 'Photos',
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: _ImagesField(
+                    existingPaths: _draft.existingImagePaths,
+                    newImages: _newImages,
+                    onPick: _pickImage,
+                    onRemoveExisting: (i) {
+                      setState(() {
+                        _draft.existingImagePaths.removeAt(i);
+                        _markDirty();
+                      });
+                    },
+                    onRemoveNew: (i) {
+                      setState(() {
+                        _newImages.removeAt(i);
+                        _markDirty();
+                      });
+                    },
                   ),
-                  maxLines: 3,
-                  textCapitalization: TextCapitalization.sentences,
                 ),
-                const SizedBox(height: AppSpacing.lg),
+                const SizedBox(height: AppSpacing.pinCardGap),
 
-                // ── Images (up to 3 images with thumbnails + remove buttons)
-                _ImagesField(
-                  existingPaths: _draft.existingImagePaths,
-                  newImages: _newImages,
-                  onPick: _pickImage,
-                  onRemoveExisting: (i) {
-                    setState(() {
-                      _draft.existingImagePaths.removeAt(i);
-                      _markDirty();
-                    });
-                  },
-                  onRemoveNew: (i) {
-                    setState(() {
-                      _newImages.removeAt(i);
-                      _markDirty();
-                    });
-                  },
-                ),
-                const SizedBox(height: AppSpacing.lg),
-
-                // ── Custom Sections (Edited inline, NO nested dialogs) ───────
+                // ── Custom sections ─────────────────────────────────────────
                 _InlineSectionsField(
                   sections: _draft.sections,
                   onAdd: () {
@@ -377,7 +373,7 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
             ),
           ),
 
-          // ── Sticky Bottom Save Bar (Stays visible above keyboard) ──────────
+          // ── Sticky Save Bar ─────────────────────────────────────────────
           bottomNavigationBar: SafeArea(
             child: Container(
               padding: const EdgeInsets.symmetric(
@@ -385,11 +381,11 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
                 vertical: AppSpacing.sm,
               ),
               decoration: BoxDecoration(
-                color: cs.surface,
+                color: cs.surfaceContainerLowest,
                 border: Border(
                   top: BorderSide(
-                    color: cs.outlineVariant.withValues(alpha: 0.5),
-                    width: 1,
+                    color: cs.outlineVariant.withValues(alpha: 0.4),
+                    width: 0.5,
                   ),
                 ),
               ),
@@ -402,9 +398,7 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
                           width: 20,
                           height: 20,
                           child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
+                              strokeWidth: 2, color: Colors.white),
                         )
                       : Text(widget.isEdit ? 'Save Changes' : 'Save Lead'),
                 ),
@@ -415,8 +409,6 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
       ),
     );
   }
-
-  // ── Image picking ─────────────────────────────────────────────────────────
 
   Future<void> _pickImage() async {
     final total = _draft.existingImagePaths.length + _newImages.length;
@@ -435,19 +427,13 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
     }
   }
 
-  // ── Save ──────────────────────────────────────────────────────────────────
-
   Future<void> _save() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    // Sync phone controllers → draft.
     for (var i = 0; i < _phoneCtrlList.length; i++) {
-      if (i < _draft.phones.length) {
-        _draft.phones[i].raw = _phoneCtrlList[i].text;
-      }
+      if (i < _draft.phones.length) _draft.phones[i].raw = _phoneCtrlList[i].text;
     }
 
-    // Validate phone formats.
     bool phoneError = false;
     for (final ph in _draft.phones) {
       if (ph.raw.trim().isEmpty) continue;
@@ -469,9 +455,8 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
       await _doSave();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error saving: $e')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Error saving: $e')));
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -490,11 +475,8 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
     final notes =
         _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim();
 
-    // Sync + normalize phones.
     for (var i = 0; i < _phoneCtrlList.length; i++) {
-      if (i < _draft.phones.length) {
-        _draft.phones[i].raw = _phoneCtrlList[i].text;
-      }
+      if (i < _draft.phones.length) _draft.phones[i].raw = _phoneCtrlList[i].text;
     }
     final validPhones = _draft.phones
         .where((p) => p.raw.trim().isNotEmpty)
@@ -504,7 +486,6 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
         })
         .toList();
 
-    // Ensure at least one phone is primary if phones are present
     if (validPhones.isNotEmpty && !validPhones.any((p) => p.isPrimary)) {
       validPhones[0] = (
         e164: validPhones[0].e164,
@@ -518,7 +499,6 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
         .map((s) => (title: s.title.trim(), body: s.body.trim()))
         .toList();
 
-    // ── Duplicate detection (Add mode only; Edit mode skips own phones) ──
     final e164s = validPhones.map((p) => p.e164).toList();
     final duplicates = await repo.findDuplicatesByPhones(
       e164s,
@@ -531,9 +511,8 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
         final phones = await repo.getPhonesForLead(dup.id);
         allExistingE164s.addAll(phones.map((p) => p.e164));
       }
-      final draftE164s = e164s.toSet();
       final canSaveAsSeparate =
-          draftE164s.intersection(allExistingE164s).isEmpty;
+          e164s.toSet().intersection(allExistingE164s).isEmpty;
 
       if (!mounted) return;
       final result = await DuplicateDetectionDialog.show(
@@ -546,26 +525,20 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
       switch (result.action) {
         case DuplicateAction.cancel:
           return;
-
         case DuplicateAction.keepExisting:
           if (mounted) context.pop();
           return;
-
         case DuplicateAction.saveAsSeparate:
           break;
-
         case DuplicateAction.reviewAndMerge:
           final targetId = result.chosenTargetLeadId!;
           final targetLead = await repo.getLeadById(targetId);
           if (targetLead == null || !mounted) return;
-
           final existingPhones = await repo.getPhonesForLead(targetId);
           final existingSections = await repo.getSectionsForLead(targetId);
-
           _draft.name = name;
           _draft.businessType = businessType;
           _draft.notes = notes;
-
           if (!mounted) return;
           await Navigator.of(context).push(
             MaterialPageRoute<void>(
@@ -583,9 +556,7 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
       }
     }
 
-    // ── No conflict (or user chose Save as separate) → persist normally ──
     final source = widget.initialDraft != null ? 'PASTE' : 'MANUAL';
-
     String leadId;
     if (widget.isEdit) {
       final saved = await repo.updateLead(
@@ -611,7 +582,6 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
       leadId = saved.id;
     }
 
-    // Process new images (compress + store).
     final existingCount = _draft.existingImagePaths.length;
     for (final (i, file) in _newImages.indexed) {
       try {
@@ -626,7 +596,6 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
       }
     }
 
-    // Upsert native lookup index.
     final lead = await repo.getLeadById(leadId);
     final phones = await repo.getPhonesForLead(leadId);
     if (lead != null) {
@@ -639,7 +608,49 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Sub-widgets
+// _StatusRow — pill-forward status selector, no InputDecorator chrome
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _StatusRow extends StatelessWidget {
+  const _StatusRow({required this.status, required this.onTap});
+
+  final LeadStatus status;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: AppRadii.borderMd,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+        child: Row(
+          children: [
+            Icon(Icons.swap_horiz_rounded,
+                size: 20, color: cs.onSurfaceVariant),
+            const SizedBox(width: AppSpacing.sm),
+            Text(
+              'Status',
+              style: theme.textTheme.bodyMedium
+                  ?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            const Spacer(),
+            AppStatusPill(status: status, compact: true),
+            const SizedBox(width: AppSpacing.xs),
+            Icon(Icons.keyboard_arrow_down_rounded,
+                size: 18, color: cs.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _BusinessTypeField
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _BusinessTypeField extends StatelessWidget {
@@ -680,8 +691,10 @@ class _BusinessTypeField extends StatelessWidget {
   }
 }
 
-/// Phone rows that survive 320dp width:
-/// Field + "Primary" chip + ONE overflow menu (Make primary, Remove).
+// ─────────────────────────────────────────────────────────────────────────────
+// _PhonesField — compact rows, primary forest-tinted, overflow menu kept
+// ─────────────────────────────────────────────────────────────────────────────
+
 class _PhonesField extends StatelessWidget {
   const _PhonesField({
     required this.phones,
@@ -705,39 +718,24 @@ class _PhonesField extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Text(
-              'Phones',
-              style: theme.textTheme.titleSmall
-                  ?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const Spacer(),
-            TextButton.icon(
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Add Phone'),
-              onPressed: onAdd,
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.xs),
         ...phones.asMap().entries.map((e) {
           final i = e.key;
           final ph = e.value;
-          final isPrimary = ph.isPrimary || (i == 0 && !phones.any((p) => p.isPrimary));
+          final isPrimary =
+              ph.isPrimary || (i == 0 && !phones.any((p) => p.isPrimary));
 
           return Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: Container(
               decoration: BoxDecoration(
                 color: isPrimary
-                    ? cs.primaryContainer.withValues(alpha: 0.25)
+                    ? AppPinboardColors.accentForestLight.withValues(alpha: 0.5)
                     : cs.surfaceContainerLowest,
                 borderRadius: AppRadii.borderMd,
                 border: Border.all(
                   color: isPrimary
-                      ? cs.primary.withValues(alpha: 0.6)
-                      : cs.outlineVariant.withValues(alpha: 0.6),
+                      ? AppPinboardColors.accentForest.withValues(alpha: 0.5)
+                      : cs.outlineVariant.withValues(alpha: 0.5),
                   width: isPrimary ? 1.5 : 1,
                 ),
               ),
@@ -749,14 +747,15 @@ class _PhonesField extends StatelessWidget {
                 children: [
                   Icon(
                     isPrimary ? Icons.star_rounded : Icons.phone_outlined,
-                    size: 20,
-                    color: isPrimary ? cs.primary : cs.outline,
+                    size: 18,
+                    color: isPrimary
+                        ? AppPinboardColors.accentForest
+                        : cs.outline,
                   ),
                   const SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: TextField(
-                      controller:
-                          i < controllers.length ? controllers[i] : null,
+                      controller: i < controllers.length ? controllers[i] : null,
                       decoration: InputDecoration(
                         labelText: isPrimary ? 'Primary Phone *' : 'Phone ${i + 1}',
                         border: InputBorder.none,
@@ -764,8 +763,7 @@ class _PhonesField extends StatelessWidget {
                         focusedBorder: InputBorder.none,
                         filled: false,
                         contentPadding: const EdgeInsets.symmetric(
-                          vertical: AppSpacing.xs,
-                        ),
+                            vertical: AppSpacing.xs),
                         errorText: ph.errorText,
                       ),
                       keyboardType: TextInputType.phone,
@@ -774,11 +772,9 @@ class _PhonesField extends StatelessWidget {
                   if (isPrimary)
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
+                          horizontal: 7, vertical: 2),
                       decoration: BoxDecoration(
-                        color: cs.primary,
+                        color: AppPinboardColors.accentForest,
                         borderRadius: AppRadii.borderPill,
                       ),
                       child: Text(
@@ -786,12 +782,12 @@ class _PhonesField extends StatelessWidget {
                         style: theme.textTheme.labelSmall?.copyWith(
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
-                          color: cs.onPrimary,
+                          color: Colors.white,
                         ),
                       ),
                     ),
                   PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_vert_rounded, size: 20),
+                    icon: const Icon(Icons.more_vert_rounded, size: 18),
                     padding: EdgeInsets.zero,
                     constraints:
                         const BoxConstraints(minWidth: 40, minHeight: 40),
@@ -804,25 +800,22 @@ class _PhonesField extends StatelessWidget {
                       if (!isPrimary)
                         const PopupMenuItem(
                           value: 'primary',
-                          child: Row(
-                            children: [
-                              Icon(Icons.star_outline_rounded, size: 18),
-                              SizedBox(width: 8),
-                              Text('Make primary'),
-                            ],
-                          ),
+                          child: Row(children: [
+                            Icon(Icons.star_outline_rounded, size: 18),
+                            SizedBox(width: 8),
+                            Text('Make primary'),
+                          ]),
                         ),
                       if (phones.length > 1)
                         PopupMenuItem(
                           value: 'remove',
-                          child: Row(
-                            children: [
-                              Icon(Icons.delete_outline_rounded,
-                                  size: 18, color: cs.error),
-                              const SizedBox(width: 8),
-                              Text('Remove', style: TextStyle(color: cs.error)),
-                            ],
-                          ),
+                          child: Row(children: [
+                            Icon(Icons.delete_outline_rounded,
+                                size: 18, color: cs.error),
+                            const SizedBox(width: 8),
+                            Text('Remove',
+                                style: TextStyle(color: cs.error)),
+                          ]),
                         ),
                     ],
                   ),
@@ -831,12 +824,23 @@ class _PhonesField extends StatelessWidget {
             ),
           );
         }),
+        TextButton.icon(
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('Add Phone'),
+          onPressed: onAdd,
+          style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.xs, vertical: 0)),
+        ),
       ],
     );
   }
 }
 
-/// Up to 3 images with clean thumbnails and remove buttons.
+// ─────────────────────────────────────────────────────────────────────────────
+// _ImagesField — horizontal pin thumbnails, 96dp, xl radius, dashed add tile
+// ─────────────────────────────────────────────────────────────────────────────
+
 class _ImagesField extends StatelessWidget {
   const _ImagesField({
     required this.existingPaths,
@@ -854,71 +858,78 @@ class _ImagesField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    final cs = Theme.of(context).colorScheme;
     final total = existingPaths.length + newImages.length;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Text(
-              'Images',
-              style: theme.textTheme.titleSmall
-                  ?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(width: AppSpacing.xs),
-            Text(
-              '($total/3)',
-              style: theme.textTheme.labelSmall?.copyWith(color: cs.outline),
-            ),
-            const Spacer(),
-            if (total < 3)
-              TextButton.icon(
-                icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
-                label: const Text('Add Image'),
-                onPressed: onPick,
+    return SizedBox(
+      height: 100,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          ...existingPaths.asMap().entries.map((e) => _PinThumb(
+                child: Image.file(
+                  File(e.value),
+                  width: 96,
+                  height: 96,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, _) =>
+                      const Icon(Icons.broken_image_rounded),
+                ),
+                onRemove: () => onRemoveExisting(e.key),
+              )),
+          ...newImages.asMap().entries.map((e) => _PinThumb(
+                child: Image.file(
+                  e.value,
+                  width: 96,
+                  height: 96,
+                  fit: BoxFit.cover,
+                ),
+                onRemove: () => onRemoveNew(e.key),
+              )),
+          if (total < 3)
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.sm),
+              child: GestureDetector(
+                onTap: onPick,
+                child: Container(
+                  width: 96,
+                  height: 96,
+                  decoration: BoxDecoration(
+                    borderRadius: AppRadii.borderXl,
+                    border: Border.all(
+                      color: cs.outlineVariant,
+                      width: 1.5,
+                      // dashed-ish via strokeAlign is not standard; use solid thin
+                    ),
+                    color: cs.surfaceContainerLowest,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.add_photo_alternate_outlined,
+                          color: cs.onSurfaceVariant, size: 28),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Add',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: cs.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        if (total > 0)
-          SizedBox(
-            height: 96,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                ...existingPaths.asMap().entries.map((e) => _ImageThumbCard(
-                      child: Image.file(
-                        File(e.value),
-                        width: 96,
-                        height: 96,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) =>
-                            const Icon(Icons.broken_image_rounded),
-                      ),
-                      onRemove: () => onRemoveExisting(e.key),
-                    )),
-                ...newImages.asMap().entries.map((e) => _ImageThumbCard(
-                      child: Image.file(
-                        e.value,
-                        width: 96,
-                        height: 96,
-                        fit: BoxFit.cover,
-                      ),
-                      onRemove: () => onRemoveNew(e.key),
-                    )),
-              ],
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-class _ImageThumbCard extends StatelessWidget {
-  const _ImageThumbCard({required this.child, required this.onRemove});
+class _PinThumb extends StatelessWidget {
+  const _PinThumb({required this.child, required this.onRemove});
 
   final Widget child;
   final VoidCallback onRemove;
@@ -930,8 +941,8 @@ class _ImageThumbCard extends StatelessWidget {
       child: Stack(
         children: [
           ClipRRect(
-            borderRadius: AppRadii.borderMd,
-            child: child,
+            borderRadius: AppRadii.borderXl,
+            child: SizedBox(width: 96, height: 96, child: child),
           ),
           Positioned(
             top: 4,
@@ -939,16 +950,13 @@ class _ImageThumbCard extends StatelessWidget {
             child: GestureDetector(
               onTap: onRemove,
               child: Container(
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.7),
+                decoration: const BoxDecoration(
+                  color: Color(0xCC000000),
                   shape: BoxShape.circle,
                 ),
                 padding: const EdgeInsets.all(4),
-                child: const Icon(
-                  Icons.close_rounded,
-                  color: Colors.white,
-                  size: 16,
-                ),
+                child: const Icon(Icons.close_rounded,
+                    color: Colors.white, size: 14),
               ),
             ),
           ),
@@ -958,7 +966,10 @@ class _ImageThumbCard extends StatelessWidget {
   }
 }
 
-/// Custom sections edited inline directly in the form (NO nested dialogs).
+// ─────────────────────────────────────────────────────────────────────────────
+// _InlineSectionsField — each section in a tonal AppSectionCard, no dialogs
+// ─────────────────────────────────────────────────────────────────────────────
+
 class _InlineSectionsField extends StatelessWidget {
   const _InlineSectionsField({
     required this.sections,
@@ -970,8 +981,8 @@ class _InlineSectionsField extends StatelessWidget {
 
   final List<SectionEntry> sections;
   final VoidCallback onAdd;
-  final void Function(int index, String text) onTitleChanged;
-  final void Function(int index, String text) onBodyChanged;
+  final void Function(int, String) onTitleChanged;
+  final void Function(int, String) onBodyChanged;
   final ValueChanged<int> onRemove;
 
   @override
@@ -979,86 +990,93 @@ class _InlineSectionsField extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Text(
-              'Custom Sections',
-              style: theme.textTheme.titleSmall
-                  ?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const Spacer(),
-            TextButton.icon(
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Add Section'),
-              onPressed: onAdd,
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        if (sections.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-            child: Text(
-              'No custom sections yet. Add tax numbers, shipping addresses, or contracts.',
-              style: theme.textTheme.bodySmall?.copyWith(color: cs.outline),
-            ),
-          )
-        else
-          ...sections.asMap().entries.map((e) {
-            final i = e.key;
-            final s = e.value;
-
-            return Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.md),
-              child: AppCard(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.folder_open_rounded,
-                            size: 18, color: cs.primary),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: TextFormField(
-                            initialValue: s.title,
-                            decoration: const InputDecoration(
-                              labelText: 'Section Title',
-                              hintText: 'e.g. VAT / TIN or Delivery Address',
-                              isDense: true,
-                            ),
-                            onChanged: (text) => onTitleChanged(i, text),
-                          ),
-                        ),
-                        IconButton(
-                          icon: Icon(Icons.delete_outline_rounded,
-                              color: cs.error, size: 20),
-                          tooltip: 'Remove section',
-                          onPressed: () => onRemove(i),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    TextFormField(
-                      initialValue: s.body,
-                      maxLines: 3,
-                      decoration: const InputDecoration(
-                        labelText: 'Content',
-                        hintText: 'Enter section content here…',
-                        alignLabelWithHint: true,
-                      ),
-                      onChanged: (text) => onBodyChanged(i, text),
-                    ),
-                  ],
-                ),
+    return AppSectionCard(
+      header: 'Custom Sections',
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (sections.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+              child: Text(
+                'No sections yet. Add tax numbers, shipping addresses, or contracts.',
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: cs.onSurfaceVariant),
               ),
-            );
-          }),
-      ],
+            )
+          else
+            ...sections.asMap().entries.map((e) {
+              final i = e.key;
+              final s = e.value;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerLowest,
+                    borderRadius: AppRadii.borderMd,
+                    border: Border.all(
+                      color: cs.outlineVariant.withValues(alpha: 0.5),
+                      width: 1,
+                    ),
+                  ),
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.folder_open_rounded,
+                              size: 16, color: cs.onSurfaceVariant),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: TextFormField(
+                              initialValue: s.title,
+                              decoration: const InputDecoration(
+                                labelText: 'Section Title',
+                                hintText: 'e.g. VAT / TIN',
+                                isDense: true,
+                              ),
+                              onChanged: (text) => onTitleChanged(i, text),
+                            ),
+                          ),
+                          IconButton(
+                            icon: Icon(Icons.delete_outline_rounded,
+                                color: cs.error, size: 18),
+                            tooltip: 'Remove section',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                                minWidth: 36, minHeight: 36),
+                            onPressed: () => onRemove(i),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      TextFormField(
+                        initialValue: s.body,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          labelText: 'Content',
+                          hintText: 'Enter section content here…',
+                          alignLabelWithHint: true,
+                        ),
+                        onChanged: (text) => onBodyChanged(i, text),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          TextButton.icon(
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Add Section'),
+            onPressed: onAdd,
+            style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xs, vertical: 0)),
+          ),
+        ],
+      ),
     );
   }
 }

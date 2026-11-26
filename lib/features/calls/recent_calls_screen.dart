@@ -14,11 +14,6 @@ import '../../core/widgets/app_error_state.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // RecentCallsScreen
 // ─────────────────────────────────────────────────────────────────────────────
-//
-// Loads the system call log (via CallLogApiClient), cross-references known leads,
-// and lets the user navigate to a lead detail or add an unknown caller as a
-// new lead.
-// ─────────────────────────────────────────────────────────────────────────────
 
 class RecentCallsScreen extends ConsumerStatefulWidget {
   const RecentCallsScreen({super.key});
@@ -29,7 +24,7 @@ class RecentCallsScreen extends ConsumerStatefulWidget {
 
 class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
   static const _limit = 100;
-  static const _sinceMs = 0; // all time
+  static const _sinceMs = 0;
 
   List<_EnrichedEntry>? _entries;
   bool _loading = false;
@@ -50,33 +45,20 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
     try {
       final callApi = CallLogApiClient();
       final leadsRepo = ref.read(leadsRepositoryProvider);
-
       final raw = await callApi.getRecentCalls(_sinceMs, _limit);
-
-      // Cross-reference with known leads.
       final enriched = <_EnrichedEntry>[];
       for (final entry in raw.whereType<CallLogEntry>()) {
-        final dupes = await leadsRepo.findDuplicatesByPhones([entry.e164]);
+        final dupes =
+            await leadsRepo.findDuplicatesByPhones([entry.e164]);
         enriched.add(_EnrichedEntry(
           raw: entry,
           leadId: dupes.isNotEmpty ? dupes.first.id : null,
           leadName: dupes.isNotEmpty ? dupes.first.name : null,
         ));
       }
-
-      if (mounted) {
-        setState(() {
-          _entries = enriched;
-          _loading = false;
-        });
-      }
+      if (mounted) setState(() { _entries = enriched; _loading = false; });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = e.toString();
-          _loading = false;
-        });
-      }
+      if (mounted) setState(() { _error = e.toString(); _loading = false; });
     }
   }
 
@@ -93,27 +75,20 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
           ),
         ],
       ),
-      body: AppContentContainer(
-        child: _buildBody(context),
-      ),
+      body: AppContentContainer(child: _buildBody(context)),
     );
   }
 
   Widget _buildBody(BuildContext context) {
-    if (_loading && _entries == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
+    if (_loading && _entries == null) return const _CallsSkeletonList();
     if (_error != null) {
-      return AppErrorState(
-        error: _error!,
-        onRetry: _load,
-      );
+      return AppErrorState(error: _error!, onRetry: _load);
     }
     if (_entries == null || _entries!.isEmpty) {
       return AppEmptyState(
         icon: Icons.phone_missed_rounded,
         title: 'No recent calls',
-        message: 'Calls from your device call log will appear here.',
+        message: 'Calls from your device log will appear here.',
         primaryActionLabel: 'Refresh',
         onPrimaryAction: _load,
       );
@@ -124,16 +99,17 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView.separated(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg,
-          vertical: AppSpacing.md,
-        ),
+        padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg, AppSpacing.md, AppSpacing.lg, 24),
         itemCount: _entries!.length,
-        separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
+        separatorBuilder: (_, _) =>
+            const SizedBox(height: AppSpacing.pinCardGap),
         itemBuilder: (context, i) => _CallTile(
           entry: _entries![i],
           calendarMode: settings.calendarDisplayMode,
           onTap: () => _onTap(context, _entries![i]),
+          onAddLead: () => context
+              .push('/leads/add?phone=${Uri.encodeComponent(_entries![i].raw.e164)}'),
         ),
       ),
     );
@@ -143,7 +119,8 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
     if (entry.leadId != null) {
       context.push('/leads/${entry.leadId}');
     } else {
-      context.push('/leads/add?phone=${Uri.encodeComponent(entry.raw.e164)}');
+      context.push(
+          '/leads/add?phone=${Uri.encodeComponent(entry.raw.e164)}');
     }
   }
 }
@@ -153,17 +130,109 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _EnrichedEntry {
-  const _EnrichedEntry({
-    required this.raw,
-    this.leadId,
-    this.leadName,
-  });
+  const _EnrichedEntry({required this.raw, this.leadId, this.leadName});
 
   final CallLogEntry raw;
   final String? leadId;
   final String? leadName;
 
   bool get isKnown => leadId != null;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _CallsSkeletonList
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _CallsSkeletonList extends StatelessWidget {
+  const _CallsSkeletonList();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.separated(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg, AppSpacing.md, AppSpacing.lg, 24),
+      itemCount: 5,
+      separatorBuilder: (_, _) =>
+          const SizedBox(height: AppSpacing.pinCardGap),
+      itemBuilder: (_, _) => const _CallSkeletonTile(),
+    );
+  }
+}
+
+class _CallSkeletonTile extends StatefulWidget {
+  const _CallSkeletonTile();
+
+  @override
+  State<_CallSkeletonTile> createState() => _CallSkeletonTileState();
+}
+
+class _CallSkeletonTileState extends State<_CallSkeletonTile>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _anim;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    )..repeat(reverse: true);
+    _anim = CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return AnimatedBuilder(
+      animation: _anim,
+      builder: (context, _) {
+        final shimmer = Color.lerp(
+            cs.surfaceContainerHighest, cs.surfaceContainerHigh, _anim.value)!;
+        return AppPinCard(
+          enablePressScale: false,
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Row(
+            children: [
+              Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                      color: shimmer, shape: BoxShape.circle)),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                        height: 13,
+                        width: 160,
+                        decoration: BoxDecoration(
+                            color: shimmer,
+                            borderRadius: AppRadii.borderSm)),
+                    const SizedBox(height: AppSpacing.xs),
+                    Container(
+                        height: 11,
+                        width: 110,
+                        decoration: BoxDecoration(
+                            color: shimmer,
+                            borderRadius: AppRadii.borderSm)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -175,26 +244,28 @@ class _CallTile extends StatelessWidget {
     required this.entry,
     required this.calendarMode,
     required this.onTap,
+    required this.onAddLead,
   });
 
   final _EnrichedEntry entry;
   final String calendarMode;
   final VoidCallback onTap;
+  final VoidCallback onAddLead;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final raw = entry.raw;
+    final dirColor = _dirColor(raw.callType, cs);
+    final dirIcon = _dirIcon(raw.callType);
 
-    final dirColor = _directionColor(raw.callType, cs);
-    final dirIcon = _directionIcon(raw.callType);
-
-    return AppCard(
+    return AppPinCard(
       onTap: onTap,
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Row(
         children: [
+          // Direction icon circle
           Container(
             width: 44,
             height: 44,
@@ -205,6 +276,8 @@ class _CallTile extends StatelessWidget {
             child: Icon(dirIcon, color: dirColor, size: 22),
           ),
           const SizedBox(width: AppSpacing.md),
+
+          // Name + meta
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -214,7 +287,9 @@ class _CallTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
+                    // Known lead gets a slightly stronger color
+                    color: entry.isKnown ? cs.onSurface : cs.onSurfaceVariant,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -222,57 +297,53 @@ class _CallTile extends StatelessWidget {
                   [
                     if (entry.leadName != null || entry.raw.name != null)
                       raw.e164,
-                    DateDisplay.formatMs(raw.timestampMs, mode: calendarMode),
+                    DateDisplay.formatMs(raw.timestampMs,
+                        mode: calendarMode),
                     if (raw.durationSec > 0) _formatDuration(raw.durationSec),
                   ].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: cs.onSurfaceVariant),
                 ),
               ],
             ),
           ),
-          if (!entry.isKnown) ...[
-            const SizedBox(width: AppSpacing.xs),
-            IconButton(
-              icon: Icon(Icons.person_add_rounded, color: cs.primary),
-              tooltip: 'Add as lead',
-              onPressed: onTap,
-            ),
-          ] else
+
+          const SizedBox(width: AppSpacing.sm),
+
+          // Known → chevron. Unknown → prominent "Add" button
+          if (!entry.isKnown)
+            FilledButton.tonal(
+              onPressed: onAddLead,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 36),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md, vertical: 0),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('Add', style: TextStyle(fontSize: 13)),
+            )
+          else
             Icon(Icons.chevron_right_rounded, color: cs.outlineVariant),
         ],
       ),
     );
   }
 
-  IconData _directionIcon(String callType) {
-    switch (callType) {
-      case 'INCOMING':
-        return Icons.call_received_rounded;
-      case 'OUTGOING':
-        return Icons.call_made_rounded;
-      case 'MISSED':
-        return Icons.call_missed_rounded;
-      default:
-        return Icons.call_rounded;
-    }
-  }
+  IconData _dirIcon(String callType) => switch (callType) {
+        'INCOMING' => Icons.call_received_rounded,
+        'OUTGOING' => Icons.call_made_rounded,
+        'MISSED' => Icons.call_missed_rounded,
+        _ => Icons.call_rounded,
+      };
 
-  Color _directionColor(String callType, ColorScheme cs) {
-    switch (callType) {
-      case 'INCOMING':
-        return cs.primary;
-      case 'OUTGOING':
-        return cs.tertiary;
-      case 'MISSED':
-        return cs.error;
-      default:
-        return cs.outline;
-    }
-  }
+  Color _dirColor(String callType, ColorScheme cs) => switch (callType) {
+        'INCOMING' => cs.primary,
+        'OUTGOING' => cs.tertiary,
+        'MISSED' => cs.error,
+        _ => cs.outline,
+      };
 
   String _formatDuration(int sec) {
     if (sec < 60) return '${sec}s';
