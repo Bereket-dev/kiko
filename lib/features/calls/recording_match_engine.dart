@@ -1,14 +1,14 @@
-import '../../core/pigeon/api_shims.dart';
 import '../../core/db/database.dart';
+import '../../core/pigeon/recording_files_api.g.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // RecordingMatchEngine
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// Scores a [RecordingFileShim] against a [CallEvent] using three signals:
+// Scores a [RecordingFile] against a [CallEvent] using three signals:
 //
 //   Signal                              Weight
-//   ────────────────────────────────────────────
+//   ──────────────────────────────────────��─────
 //   Timestamp within 5 minutes          0.40
 //   Duration within 15 seconds          0.40
 //   Display name contains last 9 digits 0.20
@@ -27,7 +27,7 @@ class RecordingMatchResult {
     required this.score,
   });
 
-  final RecordingFileShim file;
+  final RecordingFile file;
 
   /// 0.0 – 1.0 composite score.
   final double score;
@@ -47,14 +47,12 @@ class RecordingMatchEngine {
   static const int _durationToleranceSec = 15;
 
   /// Scores a single [file] against a [callEvent].
-  RecordingMatchResult score(RecordingFileShim file, CallEvent callEvent) {
+  RecordingMatchResult score(RecordingFile file, CallEvent callEvent) {
     double s = 0.0;
 
     // ── Timestamp signal ───────────────────────────────────────────────────
-    final diffMs =
-        (file.startedAtMs - callEvent.startedAt).abs();
+    final diffMs = (file.lastModifiedMs - callEvent.startedAt).abs();
     if (diffMs <= _timestampTolerance.inMilliseconds) {
-      // Linear decay: full score at 0ms, 0 at tolerance boundary.
       final ratio = 1.0 - (diffMs / _timestampTolerance.inMilliseconds);
       s += _timestampWeight * ratio;
     }
@@ -83,10 +81,11 @@ class RecordingMatchEngine {
   ///
   /// Returns null if no file scores at or above the possible-match threshold.
   RecordingMatchResult? findBestMatch(
-      List<RecordingFileShim> files, CallEvent callEvent) {
+      List<RecordingFile?> files, CallEvent callEvent) {
     if (files.isEmpty) return null;
 
     final results = files
+        .whereType<RecordingFile>()
         .map((f) => score(f, callEvent))
         .where((r) => r.isPossibleMatch)
         .toList()

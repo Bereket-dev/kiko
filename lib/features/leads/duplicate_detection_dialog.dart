@@ -4,6 +4,7 @@ import '../../core/db/database.dart';
 import '../../core/models/lead_status.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/widgets/app_status_pill.dart';
+import '../../l10n/app_localizations.dart';
 import 'lead_draft.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -43,18 +44,18 @@ class DuplicateDetectionResult {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// DuplicateDetectionDialog
+// DuplicateDetectionDialog (Scrollable Bottom Sheet)
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// Shown when at least one phone in the draft matches an existing lead.
-// Presents a list of conflicting leads so the user can choose how to proceed.
-//
-// Usage:
-//   final result = await DuplicateDetectionDialog.show(
-//     context,
-//     draft: draft,
-//     duplicates: duplicateLeads,
-//   );
+// Spec requirement (Phase 5):
+// - Becomes a scrollable bottom sheet.
+// - Clear sentence: "This number already belongs to <Name>"
+// - Stacked full-width buttons:
+//   1. Review and merge (primary)
+//   2. Keep existing
+//   3. Save as separate lead (only when existing logic allows it)
+//   4. Cancel
+// - Must not clip at 2.0x text scale.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class DuplicateDetectionDialog extends StatefulWidget {
@@ -65,27 +66,21 @@ class DuplicateDetectionDialog extends StatefulWidget {
     required this.canSaveAsSeparate,
   });
 
-  /// The draft being saved.
   final LeadDraft draft;
-
-  /// Existing leads that share at least one phone with the draft.
   final List<Lead> duplicates;
-
-  /// True when all conflicting phones have been removed from the draft,
-  /// so "Save as separate" is a valid option.
   final bool canSaveAsSeparate;
 
-  /// Shows the dialog and returns the user's choice (never null — Cancel is
-  /// returned if the dialog is dismissed by tapping outside).
   static Future<DuplicateDetectionResult> show(
     BuildContext context, {
     required LeadDraft draft,
     required List<Lead> duplicates,
     required bool canSaveAsSeparate,
   }) async {
-    final result = await showDialog<DuplicateDetectionResult>(
+    final result = await showModalBottomSheet<DuplicateDetectionResult>(
       context: context,
-      barrierDismissible: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
       builder: (_) => DuplicateDetectionDialog(
         draft: draft,
         duplicates: duplicates,
@@ -102,48 +97,126 @@ class DuplicateDetectionDialog extends StatefulWidget {
 }
 
 class _DuplicateDetectionDialogState extends State<DuplicateDetectionDialog> {
-  /// When there are multiple duplicates the user picks one to merge into.
   int _selectedIndex = 0;
 
-  Lead get _selectedLead => widget.duplicates[_selectedIndex];
+  Lead get _selectedLead => widget.duplicates.isNotEmpty
+      ? widget.duplicates[_selectedIndex.clamp(0, widget.duplicates.length - 1)]
+      : widget.duplicates.first;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final cs = theme.colorScheme;
+    final l10n = Localizations.of<AppLocalizations>(context, AppLocalizations);
 
-    return AlertDialog(
-      icon: Icon(Icons.merge_type_rounded, color: colorScheme.secondary, size: 28),
-      title: const Text('Duplicate phone detected'),
-      shape: RoundedRectangleBorder(borderRadius: AppRadii.borderXl),
-      content: SizedBox(
-        width: double.maxFinite,
+    final firstDuplicateName =
+        widget.duplicates.isNotEmpty ? widget.duplicates.first.name : '';
+
+    final conflictSentence = widget.duplicates.length == 1
+        ? (l10n?.numberBelongsTo(firstDuplicateName) ??
+            'This number already belongs to $firstDuplicateName')
+        : (l10n?.multipleNumbersBelong(widget.duplicates.length) ??
+            '${widget.duplicates.length} leads share this phone number');
+
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.15),
+            blurRadius: 16,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
         child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.lg,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                widget.duplicates.length == 1
-                    ? 'A lead with the same phone number already exists.'
-                    : '${widget.duplicates.length} leads share the same phone number.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
+              // Top drag handle
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: AppSpacing.md),
+                  decoration: BoxDecoration(
+                    color: cs.outlineVariant.withValues(alpha: 0.8),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+
+              // Title Header
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: cs.secondaryContainer.withValues(alpha: 0.5),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.merge_type_rounded,
+                      color: cs.secondary,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Text(
+                      l10n?.duplicatePhoneDetected ?? 'Duplicate phone detected',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+
+              // Clear sentence describing conflict
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+                  borderRadius: AppRadii.borderMd,
+                  border: Border.all(
+                    color: cs.outlineVariant.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Text(
+                  conflictSentence,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurface,
+                  ),
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
 
-              // Conflicting-lead list (radio when >1)
+              // List of conflicting leads (single lead card or radio tiles)
               if (widget.duplicates.length == 1)
-                _LeadCard(lead: widget.duplicates.first._asSummary, theme: theme)
+                _LeadCard(
+                  lead: widget.duplicates.first._asSummary,
+                  theme: theme,
+                )
               else ...[
                 Text(
-                  'Select which lead to merge into:',
+                  'Select existing lead to merge into:',
                   style: theme.textTheme.labelMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(height: AppSpacing.sm),
+                const SizedBox(height: AppSpacing.xs),
                 RadioGroup<int>(
                   groupValue: _selectedIndex,
                   onChanged: (v) {
@@ -153,21 +226,42 @@ class _DuplicateDetectionDialogState extends State<DuplicateDetectionDialog> {
                     children: widget.duplicates.asMap().entries.map((e) {
                       final i = e.key;
                       final lead = e.value;
-                      return RadioListTile<int>(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        value: i,
-                        title: Text(
-                          lead.name,
-                          style: theme.textTheme.bodyMedium
-                              ?.copyWith(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: lead.businessType != null
-                            ? Text(lead.businessType!,
-                                style: theme.textTheme.bodySmall)
-                            : null,
-                        secondary: AppStatusPill(
-                          status: LeadStatus.fromDb(lead.status),
+                      final isSelected = _selectedIndex == i;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                        child: Material(
+                          color: isSelected
+                              ? cs.primaryContainer.withValues(alpha: 0.35)
+                              : cs.surfaceContainerLowest,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: AppRadii.borderMd,
+                            side: BorderSide(
+                              color: isSelected
+                                  ? cs.primary
+                                  : cs.outlineVariant.withValues(alpha: 0.4),
+                              width: isSelected ? 2 : 1,
+                            ),
+                          ),
+                          child: RadioListTile<int>(
+                            value: i,
+                            title: Text(
+                              lead.name,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: lead.businessType != null
+                                ? Text(
+                                    lead.businessType!,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                  )
+                                : null,
+                            secondary: AppStatusPill(
+                              status: LeadStatus.fromDb(lead.status),
+                            ),
+                          ),
                         ),
                       );
                     }).toList(),
@@ -175,13 +269,14 @@ class _DuplicateDetectionDialogState extends State<DuplicateDetectionDialog> {
                 ),
               ],
 
-              const SizedBox(height: AppSpacing.lg),
+              const SizedBox(height: AppSpacing.md),
 
-              // Draft summary
+              // Draft Summary Card
               Text(
                 'Your draft:',
                 style: theme.textTheme.labelMedium?.copyWith(
                   fontWeight: FontWeight.w600,
+                  color: cs.onSurfaceVariant,
                 ),
               ),
               const SizedBox(height: AppSpacing.xs),
@@ -190,56 +285,72 @@ class _DuplicateDetectionDialogState extends State<DuplicateDetectionDialog> {
                 theme: theme,
                 isDraft: true,
               ),
+
+              const SizedBox(height: AppSpacing.lg),
+
+              // ── Stacked Full-Width Buttons ──────────────────────────────────
+              // 1. Review & merge (primary)
+              FilledButton.icon(
+                icon: const Icon(Icons.merge_type_rounded, size: 20),
+                label: Text(l10n?.reviewAndMerge ?? 'Review & merge'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                ),
+                onPressed: () => Navigator.of(context).pop(
+                  DuplicateDetectionResult(
+                    action: DuplicateAction.reviewAndMerge,
+                    chosenTargetLeadId: _selectedLead.id,
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+
+              // 2. Keep existing (outlined)
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                ),
+                onPressed: () => Navigator.of(context).pop(
+                  const DuplicateDetectionResult(
+                    action: DuplicateAction.keepExisting,
+                  ),
+                ),
+                child: Text(l10n?.keepExisting ?? 'Keep existing'),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+
+              // 3. Save as separate lead (only when logic allows)
+              if (widget.canSaveAsSeparate) ...[
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                  onPressed: () => Navigator.of(context).pop(
+                    const DuplicateDetectionResult(
+                      action: DuplicateAction.saveAsSeparate,
+                    ),
+                  ),
+                  child: Text(l10n?.saveAsSeparateLead ?? 'Save as separate'),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+
+              // 4. Cancel
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size.fromHeight(44),
+                ),
+                onPressed: () => Navigator.of(context).pop(
+                  const DuplicateDetectionResult(
+                    action: DuplicateAction.cancel,
+                  ),
+                ),
+                child: Text(l10n?.cancel ?? 'Cancel'),
+              ),
             ],
           ),
         ),
       ),
-      actionsPadding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        0,
-        AppSpacing.lg,
-        AppSpacing.md,
-      ),
-      actions: [
-        // Cancel — go back to editor
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(
-            const DuplicateDetectionResult(action: DuplicateAction.cancel),
-          ),
-          child: const Text('Cancel'),
-        ),
-
-        // Keep existing — discard draft
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(
-            const DuplicateDetectionResult(
-                action: DuplicateAction.keepExisting),
-          ),
-          child: const Text('Keep existing'),
-        ),
-
-        // Save as separate — only if phones no longer conflict
-        if (widget.canSaveAsSeparate)
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(
-              const DuplicateDetectionResult(
-                  action: DuplicateAction.saveAsSeparate),
-            ),
-            child: const Text('Save as separate'),
-          ),
-
-        // Review & merge — primary action
-        FilledButton.icon(
-          icon: const Icon(Icons.merge_type_rounded, size: 18),
-          label: const Text('Review & merge'),
-          onPressed: () => Navigator.of(context).pop(
-            DuplicateDetectionResult(
-              action: DuplicateAction.reviewAndMerge,
-              chosenTargetLeadId: _selectedLead.id,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
@@ -328,18 +439,12 @@ class _LeadCard extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Helpers: abstract summary + draft adapter
-// ─────────────────────────────────────────────────────────────────────────────
-
-/// Minimal summary interface consumed by [_LeadCard].
 abstract class _LeadSummary {
   String get name;
   String? get businessType;
   LeadStatus? get status;
 }
 
-/// Wraps a [Lead] (DB row) as a [_LeadSummary].
 extension on Lead {
   _LeadSummary get _asSummary => _DbLeadSummary(this);
 }
@@ -355,7 +460,6 @@ class _DbLeadSummary implements _LeadSummary {
   LeadStatus? get status => LeadStatus.fromDb(_lead.status);
 }
 
-/// Wraps a [LeadDraft] as a [_LeadSummary].
 class _DraftSummaryLead implements _LeadSummary {
   const _DraftSummaryLead(this._draft);
   final LeadDraft _draft;
@@ -365,5 +469,5 @@ class _DraftSummaryLead implements _LeadSummary {
   String? get businessType =>
       (_draft.businessType?.isEmpty ?? true) ? null : _draft.businessType;
   @override
-  LeadStatus? get status => null; // draft has no committed status badge
+  LeadStatus? get status => null;
 }

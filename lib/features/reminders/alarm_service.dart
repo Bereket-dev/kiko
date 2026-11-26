@@ -1,31 +1,26 @@
-import '../../core/pigeon/api_shims.dart';
+import '../../core/pigeon/alarms_api.g.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AlarmService
 // ─────────────────────────────────────────────────────────────────────────────
 //
 // Thin layer between the reminder / call-plan business logic and the native
-// AlarmManager via AlarmsApiShim.
+// AlarmManager via the Pigeon-generated AlarmsApiClient.
 //
-// Callers never import AlarmsApiShim directly — they use AlarmService so the
-// shim swap point remains internal.
+// Tests pass a mock [AlarmsApiClient] via the constructor.
+// Production code uses the default no-arg constructor which creates a real
+// client bound to the default binary messenger.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class AlarmService {
-  AlarmService({AlarmsApiShim? shim})
-      : _shim = shim ?? AlarmsApiShim.instance;
+  AlarmService({AlarmsApiClient? client})
+      : _client = client ?? AlarmsApiClient();
 
-  final AlarmsApiShim _shim;
+  final AlarmsApiClient _client;
 
   // ── Reminder alarms ───────────────────────────────────────────────────────
 
   /// Schedule a native alarm for a lead reminder.
-  ///
-  /// [alarmId]    UUID stored in the Reminders table.
-  /// [leadId]     Lead UUID — used to build the deep-link route.
-  /// [dueAtMs]    UTC epoch ms when the alarm should fire.
-  /// [leadName]   Shown in the notification title.
-  /// [notes]      Optional notes shown in the notification body.
   Future<void> scheduleReminder({
     required String alarmId,
     required String leadId,
@@ -33,52 +28,45 @@ class AlarmService {
     required String leadName,
     String? notes,
   }) {
-    return _shim.scheduleAlarm(
-      ScheduledAlarmShim(
+    return _client.scheduleAlarm(
+      ScheduledAlarm(
         alarmId:    alarmId,
         triggerAtMs: dueAtMs,
         routeUri:   '/leads/$leadId',
         title:      'Reminder: $leadName',
         body:       notes?.isNotEmpty == true ? notes! : 'Tap to open lead.',
-        isCallPlan: false,
       ),
     );
   }
 
   /// Cancel the native alarm for a reminder.
-  Future<void> cancelReminder(String alarmId) => _shim.cancelAlarm(alarmId);
+  Future<void> cancelReminder(String alarmId) => _client.cancelAlarm(alarmId);
 
   // ── Call-plan alarms ──────────────────────────────────────────────────────
 
   /// Schedule a native alarm for a call-plan session.
-  ///
-  /// [alarmId]      UUID stored in CallPlanSchedules.alarmId.
-  /// [scheduleId]   CallPlanSchedule UUID — used to build the deep-link route.
-  /// [triggerAtMs]  UTC epoch ms when the alarm should fire.
-  /// [notes]        Optional notes shown in the notification body.
   Future<void> scheduleCallPlan({
     required String alarmId,
     required String scheduleId,
     required int triggerAtMs,
     String? notes,
   }) {
-    return _shim.scheduleAlarm(
-      ScheduledAlarmShim(
+    return _client.scheduleAlarm(
+      ScheduledAlarm(
         alarmId:    alarmId,
         triggerAtMs: triggerAtMs,
         routeUri:   '/call-plan/$scheduleId',
         title:      'Call Plan',
         body:       notes?.isNotEmpty == true ? notes! : 'Time to make your calls.',
-        isCallPlan: true,
       ),
     );
   }
 
   /// Cancel the native alarm for a call-plan schedule.
-  Future<void> cancelCallPlan(String alarmId) => _shim.cancelAlarm(alarmId);
+  Future<void> cancelCallPlan(String alarmId) => _client.cancelAlarm(alarmId);
 
   // ── Bulk ops ──────────────────────────────────────────────────────────────
 
   /// Cancel every Kiko alarm (used only in factory-reset / data-wipe flows).
-  Future<void> cancelAll() => _shim.cancelAllAlarms();
+  Future<void> cancelAll() => _client.cancelAllAlarms();
 }

@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/pigeon/api_shims.dart';
+import '../../core/pigeon/permissions_api.g.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // OEM battery guidance
@@ -256,32 +256,26 @@ class _PermissionsWizardScreenState
   }
 
   Future<void> _requestPermission(_PermissionId id) async {
-    final api = PermissionsApiShim.instance;
-    final permissionKey = _permissionKey(id);
+    final api = PermissionsApiClient();
 
-    if (id == _PermissionId.batteryExemption) {
-      // Battery exemption opens settings; no boolean return.
-      await api.openAppSettings();
-      return;
-    }
-
-    await api.requestPermission(permissionKey);
-  }
-
-  String _permissionKey(_PermissionId id) {
     switch (id) {
       case _PermissionId.callScreening:
-        return 'call_screening';
+        await api.requestCallScreeningRole();
       case _PermissionId.overlay:
-        return 'overlay';
+        await api.requestOverlayPermission();
       case _PermissionId.callLog:
-        return 'call_log';
+        await api.requestCallLogPermission();
       case _PermissionId.phoneState:
-        return 'phone_state';
+        // READ_PHONE_STATE is implicitly granted with call screening role;
+        // fall through to battery exemption handler.
+        await api.requestBatteryOptimizationExemption();
       case _PermissionId.notifications:
-        return 'notifications';
+        // POST_NOTIFICATIONS uses standard runtime permission;
+        // the system will show the dialog on first request automatically.
+        // Nothing needed here beyond the advance() call.
+        break;
       case _PermissionId.batteryExemption:
-        return 'battery_exemption';
+        await api.requestBatteryOptimizationExemption();
     }
   }
 

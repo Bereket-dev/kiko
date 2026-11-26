@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
-import '../../core/pigeon/api_shims.dart';
+import '../../core/pigeon/settings_sync.g.dart';
 import '../security/app_lock_wrapper.dart';
 import '../security/pin_setup_screen.dart';
 
@@ -53,10 +53,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     setState(() => _syncing = true);
     try {
       final settings = ref.read(appSettingsProvider);
-      await SettingsSyncApiShim.instance.syncOverlaySettings(
-        masterEnabled: settings.overlayMasterEnabled,
-        showHistory: settings.overlayShowHistory,
-        askUnknown: settings.askUnknown,
+      await SettingsSyncApiClient().syncOverlaySettings(
+        OverlaySettings(
+          masterEnabled: settings.overlayMasterEnabled,
+          showHistory: settings.overlayShowHistory,
+          askUnknown: settings.askUnknown,
+        ),
       );
     } catch (e) {
       if (mounted) {

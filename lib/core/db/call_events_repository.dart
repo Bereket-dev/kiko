@@ -1,7 +1,8 @@
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 
 import '../db/database.dart';
-import '../pigeon/api_shims.dart';
+import '../pigeon/pending_events.g.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CallEventsRepository
@@ -11,6 +12,10 @@ class CallEventsRepository {
   CallEventsRepository(this._db);
 
   final AppDatabase _db;
+
+  /// Protected accessor for subclasses (e.g. test fakes).
+  @protected
+  AppDatabase get db => _db;
 
   // ── Create ────────────────────────────────────────────────────────────────
 
@@ -189,12 +194,12 @@ class CallEventsRepository {
   /// Drains the native pending-events queue into the Drift DB in one
   /// transaction.
   ///
-  /// 1. Calls [PendingEventsApiShim.drainPendingEvents()] — uses a no-op
-  ///    in-memory list until Pigeon codegen runs.
+  /// 1. Calls [PendingEventsApiClient.drainPendingEvents()] via the real
+  ///    Pigeon channel to the Kotlin PendingEventQueue.
   /// 2. For each event: look up leadId by e164; if found, inserts a
   ///    [CallEvent] row, updates [Lead.lastContactAt], and optionally updates
-  ///    [Lead.status] when [PendingCallEventShim.statusCode] is set.
-  /// 3. Calls [PendingEventsApiShim.clearPendingEvents()] only after
+  ///    [Lead.status] when [PendingCallEvent.statusCode] is set.
+  /// 3. Calls [PendingEventsApiClient.clearPendingEvents()] only after
   ///    the transaction commits successfully.
   /// 4. Returns the count of events actually persisted.
   ///
@@ -202,8 +207,9 @@ class CallEventsRepository {
   /// (leadId, startedAt) — any [SqlException] for a duplicate row is caught and
   /// the loop continues.
   Future<int> drainAndPersistPending() async {
-    final events =
-        await PendingEventsApiShim.instance.drainPendingEvents();
+    final client = PendingEventsApiClient();
+    final rawEvents = await client.drainPendingEvents();
+    final events = rawEvents.whereType<PendingCallEvent>().toList();
     if (events.isEmpty) return 0;
 
     int persisted = 0;
@@ -276,7 +282,7 @@ class CallEventsRepository {
 
     // 5. Clear the native queue only after a successful commit.
     if (persisted > 0) {
-      await PendingEventsApiShim.instance.clearPendingEvents();
+      await client.clearPendingEvents();
     }
 
     return persisted;

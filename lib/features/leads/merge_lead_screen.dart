@@ -10,42 +10,23 @@ import '../../core/widgets/adaptive_merge_row.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_content_container.dart';
 import '../../core/widgets/app_status_pill.dart';
+import '../../l10n/app_localizations.dart';
 import 'lead_draft.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MergeLeadScreen
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// Shown after the user picks "Review & merge" in DuplicateDetectionDialog.
-//
-// Route: /leads/merge?targetId=<uuid>  (extra args passed via GoRouter extra)
-//
-// Layout
-//   ┌──────────────────────────────────────────┐
-//   │  AppBar: Merge Lead  [Merge] action button│
-//   ├──────────────────────────────────────────┤
-//   │  Section: Name                           │
-//   │    [Existing]  ←radio→  [Draft]          │
-//   ├──────────────────────────────────────────┤
-//   │  Section: Business Type                  │
-//   │    [Existing]  ←radio→  [Draft]          │
-//   ├──────────────────────────────────────────┤
-//   │  Section: Status                         │
-//   │    [Existing]  ←radio→  [Draft]          │
-//   ├──────────────────────────────────────────┤
-//   │  Section: Notes                          │
-//   │    [Existing]  ←radio→  [Draft]          │
-//   ├──────────────────────────────────────────┤
-//   │  Section: Phones (union checkboxes)      │
-//   │    [✓ +251...] existing                  │
-//   │    [✓ +251...] draft (new)               │
-//   ├──────────────────────────────────────────┤
-//   │  Section: Sections (reorderable list)    │
-//   │    kept = ✓; draggable handle            │
-//   └──────────────────────────────────────────┘
-//
-// Quick-action bottom bar:
-//   [Keep all existing]  [Take all from draft]  [Merge all]
+// Spec requirement (Phase 5):
+// - AdaptiveMergeRow (stacked on narrow screens or large text).
+// - Quick actions at top in a Wrap: Keep existing, Replace with new, Merge all.
+// - Groups: Name, Company, Business type, Status, Phones (checkbox list with
+//   Existing/New badge), Sections (cards with badges, keep toggle, inline edit,
+//   move up/down, merge two, add section).
+// - "Result preview" card showing the merged lead as it will be saved, updating live.
+// - Selected choices shown with filled container plus check icon, not by color alone.
+// - Sticky bottom bar "Save merged lead" with short summary ("3 phones, 4 sections").
+// - Retains existing undo snackbar behavior.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class MergeLeadScreen extends ConsumerStatefulWidget {
@@ -55,7 +36,7 @@ class MergeLeadScreen extends ConsumerStatefulWidget {
     required this.existingPhones,
     required this.existingSections,
     required this.draft,
-    required this.draftPhones,   // normalized e164 phones from the draft
+    required this.draftPhones,
     required this.draftSections,
   });
 
@@ -70,21 +51,17 @@ class MergeLeadScreen extends ConsumerStatefulWidget {
   ConsumerState<MergeLeadScreen> createState() => _MergeLeadScreenState();
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// State
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
-  // ── Field pickers (true = use draft; false = keep existing) ──────────────
+  // Field pickers (true = use draft; false = keep existing)
   bool _useDraftName = false;
   bool _useDraftBusinessType = false;
   bool _useDraftStatus = false;
   bool _useDraftNotes = false;
 
-  // ── Phone union: Set of e164s the user wants to keep ─────────────────────
+  // Phone union: Set of e164s the user wants to keep
   late Set<String> _keepPhones;
 
-  // ── Merged sections list (reorderable, each entry has a keep flag) ────────
+  // Merged sections list (each entry has title, body, keep flag, source)
   late List<_MergedSection> _mergedSections;
 
   bool _saving = false;
@@ -97,7 +74,6 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
   }
 
   void _initPhones() {
-    // Start with all phones checked (union).
     final all = <String>{};
     for (final p in widget.existingPhones) {
       all.add(p.e164);
@@ -109,7 +85,6 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
   }
 
   void _initSections() {
-    // Existing sections first, then draft-only sections appended.
     final sections = <_MergedSection>[];
 
     for (final s in widget.existingSections) {
@@ -121,7 +96,6 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
       ));
     }
 
-    // Find draft sections that don't exactly match any existing one.
     for (final ds in widget.draftSections) {
       final isDuplicate = widget.existingSections.any(
         (es) =>
@@ -156,7 +130,7 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
     });
   }
 
-  void _takeAllFromDraft() {
+  void _replaceWithNew() {
     setState(() {
       _useDraftName = true;
       _useDraftBusinessType = true;
@@ -171,14 +145,12 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
 
   void _mergeAll() {
     setState(() {
-      _useDraftName =
-          widget.draft.name.trim().isNotEmpty;
+      _useDraftName = widget.draft.name.trim().isNotEmpty;
       _useDraftBusinessType =
           (widget.draft.businessType?.trim().isNotEmpty ?? false);
       _useDraftStatus = true;
-      _useDraftNotes =
-          (widget.draft.notes?.trim().isNotEmpty ?? false);
-      // Union all phones.
+      _useDraftNotes = (widget.draft.notes?.trim().isNotEmpty ?? false);
+
       final all = <String>{};
       for (final p in widget.existingPhones) {
         all.add(p.e164);
@@ -187,7 +159,7 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
         all.add(p.e164);
       }
       _keepPhones = all;
-      // Keep all sections.
+
       for (final s in _mergedSections) {
         s.keep = true;
       }
@@ -199,7 +171,6 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
   List<({String e164, String? label, bool isPrimary})> _buildMergedPhones() {
     final result = <({String e164, String? label, bool isPrimary})>[];
 
-    // Existing phones first (preserves order).
     for (final p in widget.existingPhones) {
       if (_keepPhones.contains(p.e164)) {
         result.add((
@@ -210,7 +181,6 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
       }
     }
 
-    // Draft-only phones appended.
     final existingE164s = widget.existingPhones.map((p) => p.e164).toSet();
     for (final p in widget.draftPhones) {
       if (!existingE164s.contains(p.e164) && _keepPhones.contains(p.e164)) {
@@ -218,7 +188,6 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
       }
     }
 
-    // Ensure exactly one primary.
     if (result.isNotEmpty && !result.any((p) => p.isPrimary)) {
       final first = result.first;
       result[0] = (e164: first.e164, label: first.label, isPrimary: true);
@@ -234,6 +203,150 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
         .toList();
   }
 
+  // ── Section operations ─────────────────────────────────────────────────────
+
+  void _moveSectionUp(int index) {
+    if (index <= 0) return;
+    setState(() {
+      final item = _mergedSections.removeAt(index);
+      _mergedSections.insert(index - 1, item);
+    });
+  }
+
+  void _moveSectionDown(int index) {
+    if (index >= _mergedSections.length - 1) return;
+    setState(() {
+      final item = _mergedSections.removeAt(index);
+      _mergedSections.insert(index + 1, item);
+    });
+  }
+
+  void _mergeSectionWithNext(int index) {
+    if (index >= _mergedSections.length - 1) return;
+    setState(() {
+      final curr = _mergedSections[index];
+      final next = _mergedSections.removeAt(index + 1);
+
+      final combinedTitle = curr.title.isNotEmpty && next.title.isNotEmpty
+          ? '${curr.title} & ${next.title}'
+          : (curr.title.isNotEmpty ? curr.title : next.title);
+
+      final combinedBody = [curr.body, next.body]
+          .where((b) => b.trim().isNotEmpty)
+          .join('\n\n');
+
+      curr.title = combinedTitle;
+      curr.body = combinedBody;
+      curr.keep = true;
+    });
+  }
+
+  Future<void> _editSection(int index) async {
+    final s = _mergedSections[index];
+    final titleCtrl = TextEditingController(text: s.title);
+    final bodyCtrl = TextEditingController(text: s.body);
+
+    final updated = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Edit Section'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: titleCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Section Title',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            TextField(
+              controller: bodyCtrl,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Section Details',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+
+    if (updated == true) {
+      setState(() {
+        s.title = titleCtrl.text.trim();
+        s.body = bodyCtrl.text.trim();
+      });
+    }
+  }
+
+  Future<void> _addSection() async {
+    final titleCtrl = TextEditingController();
+    final bodyCtrl = TextEditingController();
+
+    final added = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add Section'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: titleCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Section Title',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            TextField(
+              controller: bodyCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Section Details',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+
+    if (added == true &&
+        (titleCtrl.text.trim().isNotEmpty || bodyCtrl.text.trim().isNotEmpty)) {
+      setState(() {
+        _mergedSections.add(_MergedSection(
+          title: titleCtrl.text.trim(),
+          body: bodyCtrl.text.trim(),
+          source: _SectionSource.draft,
+          keep: true,
+        ));
+      });
+    }
+  }
+
   // ── Save ──────────────────────────────────────────────────────────────────
 
   Future<void> _save() async {
@@ -244,18 +357,13 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
       final lookupService = ref.read(lookupIndexServiceProvider);
       final targetId = widget.targetLead.id;
 
-      final name = _useDraftName
-          ? widget.draft.name.trim()
-          : null;
+      final name = _useDraftName ? widget.draft.name.trim() : null;
       final businessType = _useDraftBusinessType
           ? (widget.draft.businessType?.trim() ?? '')
           : null;
-      final status = _useDraftStatus
-          ? widget.draft.status.dbValue
-          : null;
-      final notes = _useDraftNotes
-          ? (widget.draft.notes?.trim() ?? '')
-          : null;
+      final status = _useDraftStatus ? widget.draft.status.dbValue : null;
+      final notes =
+          _useDraftNotes ? (widget.draft.notes?.trim() ?? '') : null;
 
       final snapshot = await repo.mergeLead(
         targetLeadId: targetId,
@@ -267,32 +375,34 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
         mergedSections: _buildMergedSections(),
       );
 
-      // Upsert lookup index.
       final updatedLead = await repo.getLeadById(targetId);
       final updatedPhones = await repo.getPhonesForLead(targetId);
       if (updatedLead != null) {
         await lookupService.upsertLead(
-            lead: updatedLead, phones: updatedPhones);
+          lead: updatedLead,
+          phones: updatedPhones,
+        );
       }
 
       if (!mounted) return;
 
-      // Pop back to list and show undo snackbar.
       context.go('/');
 
+      final l10n = Localizations.of<AppLocalizations>(context, AppLocalizations);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('Leads merged'),
+          content: Text(l10n?.leadsMerged ?? 'Leads merged'),
           action: SnackBarAction(
-            label: 'Undo',
+            label: l10n?.undo ?? 'Undo',
             onPressed: () async {
               await repo.undoMerge(snapshot);
-              // Re-sync lookup.
               final restoredLead = await repo.getLeadById(targetId);
               final restoredPhones = await repo.getPhonesForLead(targetId);
               if (restoredLead != null) {
                 await lookupService.upsertLead(
-                    lead: restoredLead, phones: restoredPhones);
+                  lead: restoredLead,
+                  phones: restoredPhones,
+                );
               }
             },
           ),
@@ -315,12 +425,14 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = Localizations.of<AppLocalizations>(context, AppLocalizations);
+
     final existing = widget.targetLead;
     final draft = widget.draft;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Merge Lead'),
+        title: Text(l10n?.mergeLead ?? 'Merge Lead'),
         actions: [
           if (_saving)
             const Padding(
@@ -345,23 +457,37 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
       ),
       body: AppContentContainer(
         child: ListView(
-          padding: AppSpacing.screenPadding,
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.md,
+            AppSpacing.md,
+            110, // Generous padding for sticky bottom bar
+          ),
           children: [
-            // ── Quick actions ────────────────────────────────────────────────
+            // ── Live Result Preview Card ─────────────────────────────────────
+            _buildResultPreviewCard(
+              context: context,
+              theme: theme,
+              l10n: l10n,
+            ),
+            const SizedBox(height: AppSpacing.md),
+
+            // ── Quick actions bar ────────────────────────────────────────────
             _QuickActionsBar(
               onKeepExisting: _keepAllExisting,
-              onTakeDraft: _takeAllFromDraft,
+              onReplaceWithNew: _replaceWithNew,
               onMergeAll: _mergeAll,
+              l10n: l10n,
             ),
             const SizedBox(height: AppSpacing.md),
 
             // ── Column headers ───────────────────────────────────────────────
-            _ColumnHeaders(theme: theme),
+            _ColumnHeaders(theme: theme, l10n: l10n),
             const Divider(),
 
-            // ── Name ─────────────────────────────────────────────────────────
+            // ── Group: Name ──────────────────────────────────────────────────
             AdaptiveMergeRow(
-              label: 'Name',
+              label: l10n?.nameLabel ?? 'Name',
               existingWidget: Text(
                 existing.name,
                 style: theme.textTheme.bodyMedium?.copyWith(
@@ -380,9 +506,9 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
               onToggle: (v) => setState(() => _useDraftName = v),
             ),
 
-            // ── Business Type ─────────────────────────────────────────────────
+            // ── Group: Business Type / Company ───────────────────────────────
             AdaptiveMergeRow(
-              label: 'Business Type',
+              label: l10n?.businessTypeLabel ?? 'Business Type',
               existingWidget: Text(
                 existing.businessType?.isEmpty ?? true
                     ? '—'
@@ -403,9 +529,9 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
               onToggle: (v) => setState(() => _useDraftBusinessType = v),
             ),
 
-            // ── Status ────────────────────────────────────────────────────────
+            // ── Group: Status ────────────────────────────────────────────────
             AdaptiveMergeRow(
-              label: 'Status',
+              label: l10n?.statusLabel ?? 'Status',
               existingWidget: Center(
                 child: AppStatusPill(
                   status: LeadStatus.fromDb(existing.status),
@@ -420,9 +546,9 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
               onToggle: (v) => setState(() => _useDraftStatus = v),
             ),
 
-            // ── Notes ─────────────────────────────────────────────────────────
+            // ── Group: Notes ─────────────────────────────────────────────────
             AdaptiveMergeRow(
-              label: 'Notes',
+              label: l10n?.notesLabel ?? 'Notes',
               existingWidget: Text(
                 existing.notes?.isEmpty ?? true ? '—' : existing.notes!,
                 maxLines: 4,
@@ -445,11 +571,12 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
             const SizedBox(height: AppSpacing.md),
             const Divider(),
 
-            // ── Phones ────────────────────────────────────────────────────────
+            // ── Group: Phones (checkbox list with badges & check icon) ───────
             _PhoneUnionSection(
               existingPhones: widget.existingPhones,
               draftPhones: widget.draftPhones,
               keepPhones: _keepPhones,
+              l10n: l10n,
               onToggle: (e164, keep) {
                 setState(() {
                   if (keep) {
@@ -464,9 +591,10 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
             const SizedBox(height: AppSpacing.md),
             const Divider(),
 
-            // ── Sections ──────────────────────────────────────────────────────
+            // ── Group: Sections (cards with badges, reorder, merge, edit) ─────
             _SectionsMergePanel(
               sections: _mergedSections,
+              l10n: l10n,
               onReorder: (oldIndex, newIndex) {
                 setState(() {
                   final item = _mergedSections.removeAt(oldIndex);
@@ -476,9 +604,197 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
               onToggleKeep: (index, keep) {
                 setState(() => _mergedSections[index].keep = keep);
               },
+              onMoveUp: _moveSectionUp,
+              onMoveDown: _moveSectionDown,
+              onMergeTwo: _mergeSectionWithNext,
+              onEdit: _editSection,
+              onAdd: _addSection,
             ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: _buildStickyBottomBar(context, theme, l10n),
+    );
+  }
 
-            const SizedBox(height: 80),
+  // ── Result Preview Card ───────────────────────────────────────────────────
+
+  Widget _buildResultPreviewCard({
+    required BuildContext context,
+    required ThemeData theme,
+    required AppLocalizations? l10n,
+  }) {
+    final cs = theme.colorScheme;
+    final mergedName =
+        _useDraftName ? widget.draft.name.trim() : widget.targetLead.name;
+    final mergedBusinessType = _useDraftBusinessType
+        ? (widget.draft.businessType?.trim() ?? '')
+        : (widget.targetLead.businessType ?? '');
+    final mergedStatus = _useDraftStatus
+        ? widget.draft.status
+        : LeadStatus.fromDb(widget.targetLead.status);
+    final mergedPhones = _buildMergedPhones();
+    final mergedSections = _buildMergedSections();
+
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.preview_rounded, size: 20, color: cs.primary),
+              const SizedBox(width: AppSpacing.xs),
+              Text(
+                l10n?.resultPreview ?? 'Result preview',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: cs.primaryContainer,
+                  borderRadius: AppRadii.borderPill,
+                ),
+                child: Text(
+                  'LIVE',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: cs.onPrimaryContainer,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: cs.primaryContainer,
+                child: Text(
+                  mergedName.isNotEmpty ? mergedName[0].toUpperCase() : '?',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: cs.onPrimaryContainer,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      mergedName.isEmpty ? '(no name)' : mergedName,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    if (mergedBusinessType.isNotEmpty)
+                      Text(
+                        mergedBusinessType,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              AppStatusPill(status: mergedStatus),
+            ],
+          ),
+          if (mergedPhones.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
+              children: mergedPhones.map((p) {
+                return Chip(
+                  avatar: Icon(
+                    p.isPrimary ? Icons.star_rounded : Icons.phone_outlined,
+                    size: 14,
+                    color: p.isPrimary ? cs.primary : null,
+                  ),
+                  label: Text(p.e164),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  labelStyle: theme.textTheme.labelSmall,
+                );
+              }).toList(),
+            ),
+          ],
+          if (mergedSections.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '${mergedSections.length} sections: ${mergedSections.map((s) => s.title.isEmpty ? '(untitled)' : s.title).join(', ')}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: cs.onSurfaceVariant,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ── Sticky Bottom Bar ─────────────────────────────────────────────────────
+
+  Widget _buildStickyBottomBar(
+    BuildContext context,
+    ThemeData theme,
+    AppLocalizations? l10n,
+  ) {
+    final cs = theme.colorScheme;
+    final activePhones = _buildMergedPhones();
+    final activeSections = _buildMergedSections();
+
+    return SafeArea(
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
+        decoration: BoxDecoration(
+          color: cs.surface,
+          border: Border(
+            top: BorderSide(
+              color: cs.outlineVariant.withValues(alpha: 0.4),
+            ),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Text(
+                l10n?.mergedSummary(
+                      activePhones.length,
+                      activeSections.length,
+                    ) ??
+                    '${activePhones.length} phones, ${activeSections.length} sections',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            FilledButton.icon(
+              icon: const Icon(Icons.merge_type_rounded, size: 20),
+              label: Text(l10n?.saveMergedLead ?? 'Save merged lead'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              onPressed: _saving ? null : _save,
+            ),
           ],
         ),
       ),
@@ -493,13 +809,15 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
 class _QuickActionsBar extends StatelessWidget {
   const _QuickActionsBar({
     required this.onKeepExisting,
-    required this.onTakeDraft,
+    required this.onReplaceWithNew,
     required this.onMergeAll,
+    required this.l10n,
   });
 
   final VoidCallback onKeepExisting;
-  final VoidCallback onTakeDraft;
+  final VoidCallback onReplaceWithNew;
   final VoidCallback onMergeAll;
+  final AppLocalizations? l10n;
 
   @override
   Widget build(BuildContext context) {
@@ -511,25 +829,29 @@ class _QuickActionsBar extends StatelessWidget {
       children: [
         ActionChip(
           avatar: const Icon(Icons.history_outlined, size: 16),
-          label: const Text('Keep existing'),
+          label: Text(l10n?.keepExisting ?? 'Keep existing'),
           onPressed: onKeepExisting,
           visualDensity: VisualDensity.compact,
         ),
         ActionChip(
           avatar: const Icon(Icons.edit_note_outlined, size: 16),
-          label: const Text('Take from draft'),
-          onPressed: onTakeDraft,
+          label: Text(l10n?.replaceWithNew ?? 'Take from draft'),
+          onPressed: onReplaceWithNew,
           visualDensity: VisualDensity.compact,
         ),
         ActionChip(
           avatar: Icon(Icons.merge_type_rounded,
               size: 16, color: cs.secondary),
-          label: Text('Merge all',
-              style: TextStyle(color: cs.secondary, fontWeight: FontWeight.w600)),
+          label: Text(
+            l10n?.mergeAll ?? 'Merge all',
+            style: TextStyle(
+              color: cs.secondary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
           onPressed: onMergeAll,
           visualDensity: VisualDensity.compact,
-          backgroundColor:
-              cs.secondaryContainer.withValues(alpha: 0.4),
+          backgroundColor: cs.secondaryContainer.withValues(alpha: 0.4),
         ),
       ],
     );
@@ -541,8 +863,9 @@ class _QuickActionsBar extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _ColumnHeaders extends StatelessWidget {
-  const _ColumnHeaders({required this.theme});
+  const _ColumnHeaders({required this.theme, required this.l10n});
   final ThemeData theme;
+  final AppLocalizations? l10n;
 
   @override
   Widget build(BuildContext context) {
@@ -554,7 +877,7 @@ class _ColumnHeaders extends StatelessWidget {
           Expanded(
             child: Center(
               child: Text(
-                'Existing',
+                l10n?.existingBadge ?? 'Existing',
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: theme.colorScheme.primary,
                   fontWeight: FontWeight.bold,
@@ -566,7 +889,7 @@ class _ColumnHeaders extends StatelessWidget {
           Expanded(
             child: Center(
               child: Text(
-                'Draft',
+                l10n?.draftBadge ?? 'Draft',
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: theme.colorScheme.secondary,
                   fontWeight: FontWeight.bold,
@@ -590,12 +913,14 @@ class _PhoneUnionSection extends StatelessWidget {
     required this.draftPhones,
     required this.keepPhones,
     required this.onToggle,
+    required this.l10n,
   });
 
   final List<LeadPhone> existingPhones;
   final List<({String e164, String? label, bool isPrimary})> draftPhones;
   final Set<String> keepPhones;
   final void Function(String e164, bool keep) onToggle;
+  final AppLocalizations? l10n;
 
   @override
   Widget build(BuildContext context) {
@@ -617,7 +942,7 @@ class _PhoneUnionSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Phones',
+          l10n?.phonesLabel ?? 'Phones',
           style: theme.textTheme.titleSmall
               ?.copyWith(fontWeight: FontWeight.bold),
         ),
@@ -630,45 +955,92 @@ class _PhoneUnionSection extends StatelessWidget {
         const SizedBox(height: AppSpacing.sm),
         ...allPhones.map((p) {
           final isKept = keepPhones.contains(p.e164);
-          return CheckboxListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            value: isKept,
-            onChanged: (v) => onToggle(p.e164, v ?? false),
-            title: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    p.e164,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontFamily: 'monospace',
-                      fontWeight: FontWeight.w600,
-                      decoration: isKept ? null : TextDecoration.lineThrough,
-                    ),
+          return Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+            child: InkWell(
+              onTap: () => onToggle(p.e164, !isKept),
+              borderRadius: AppRadii.borderMd,
+              child: AnimatedContainer(
+                duration: AppDurations.quick,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.xs + 2,
+                ),
+                decoration: BoxDecoration(
+                  color: isKept
+                      ? (p.isExisting
+                          ? cs.primaryContainer.withValues(alpha: 0.35)
+                          : cs.secondaryContainer.withValues(alpha: 0.35))
+                      : cs.surfaceContainerLowest,
+                  borderRadius: AppRadii.borderMd,
+                  border: Border.all(
+                    color: isKept
+                        ? (p.isExisting ? cs.primary : cs.secondary)
+                        : cs.outlineVariant.withValues(alpha: 0.4),
+                    width: isKept ? 2 : 1,
                   ),
                 ),
-                if (p.label != null && p.label!.isNotEmpty) ...[
-                  const SizedBox(width: AppSpacing.xs),
-                  Chip(
-                    label: Text(p.label!),
-                    padding: EdgeInsets.zero,
-                    visualDensity: VisualDensity.compact,
-                    labelStyle: theme.textTheme.labelSmall,
-                  ),
-                ],
-              ],
-            ),
-            subtitle: Text(
-              p.isExisting ? 'Existing' : 'From draft',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: p.isExisting ? cs.primary : cs.secondary,
-                fontWeight: FontWeight.w600,
+                child: Row(
+                  children: [
+                    Icon(
+                      isKept
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      size: 20,
+                      color: isKept
+                          ? (p.isExisting ? cs.primary : cs.secondary)
+                          : cs.outline,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            p.e164,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w600,
+                              decoration:
+                                  isKept ? null : TextDecoration.lineThrough,
+                            ),
+                          ),
+                          if (p.label != null && p.label!.isNotEmpty)
+                            Text(
+                              p.label!,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    // Badge: Existing or New
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: (p.isExisting ? cs.primary : cs.secondary)
+                            .withValues(alpha: 0.15),
+                        borderRadius: AppRadii.borderPill,
+                      ),
+                      child: Text(
+                        p.isExisting
+                            ? (l10n?.existingBadge ?? 'Existing')
+                            : (l10n?.newBadge ?? 'New'),
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: p.isExisting ? cs.primary : cs.secondary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            secondary: Icon(
-              p.isExisting ? Icons.history_outlined : Icons.edit_note_outlined,
-              size: 20,
-              color: p.isExisting ? cs.primary : cs.secondary,
             ),
           );
         }),
@@ -686,7 +1058,7 @@ class _PhoneUnionSection extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// _SectionsMergePanel — reorderable list with keep toggles
+// _SectionsMergePanel
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _SectionsMergePanel extends StatelessWidget {
@@ -694,11 +1066,23 @@ class _SectionsMergePanel extends StatelessWidget {
     required this.sections,
     required this.onReorder,
     required this.onToggleKeep,
+    required this.onMoveUp,
+    required this.onMoveDown,
+    required this.onMergeTwo,
+    required this.onEdit,
+    required this.onAdd,
+    required this.l10n,
   });
 
   final List<_MergedSection> sections;
   final ReorderCallback onReorder;
   final void Function(int index, bool keep) onToggleKeep;
+  final void Function(int index) onMoveUp;
+  final void Function(int index) onMoveDown;
+  final void Function(int index) onMergeTwo;
+  final void Function(int index) onEdit;
+  final VoidCallback onAdd;
+  final AppLocalizations? l10n;
 
   @override
   Widget build(BuildContext context) {
@@ -708,14 +1092,24 @@ class _SectionsMergePanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Sections',
-          style: theme.textTheme.titleSmall
-              ?.copyWith(fontWeight: FontWeight.bold),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              l10n?.sectionsLabel ?? 'Sections',
+              style: theme.textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            TextButton.icon(
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: Text(l10n?.addSection ?? 'Add section'),
+              onPressed: onAdd,
+            ),
+          ],
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          'Toggle to include/exclude. Drag to reorder.',
+          'Toggle to keep, reorder, edit, or merge sections.',
           style: theme.textTheme.bodySmall
               ?.copyWith(color: cs.onSurfaceVariant),
         ),
@@ -726,67 +1120,92 @@ class _SectionsMergePanel extends StatelessWidget {
             style: theme.textTheme.bodySmall?.copyWith(color: cs.outline),
           )
         else
-          ReorderableListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: sections.length,
-            onReorderItem: (oldIndex, newIndex) =>
-                onReorder(oldIndex, newIndex),
-            proxyDecorator: (child, index, animation) => Material(
-              elevation: 4,
-              borderRadius: AppRadii.borderMd,
-              child: child,
-            ),
-            itemBuilder: (context, index) {
-              final s = sections[index];
-              return _SectionMergeTile(
-                key: ValueKey(s.stableKey),
-                section: s,
-                onToggle: (v) => onToggleKeep(index, v),
-              );
-            },
-          ),
+          ...sections.asMap().entries.map((entry) {
+            final i = entry.key;
+            final s = entry.value;
+            return _SectionMergeCard(
+              key: ValueKey(s.stableKey),
+              index: i,
+              section: s,
+              totalSections: sections.length,
+              l10n: l10n,
+              onToggle: (v) => onToggleKeep(i, v),
+              onMoveUp: () => onMoveUp(i),
+              onMoveDown: () => onMoveDown(i),
+              onMergeTwo: () => onMergeTwo(i),
+              onEdit: () => onEdit(i),
+            );
+          }),
       ],
     );
   }
 }
 
-class _SectionMergeTile extends StatelessWidget {
-  const _SectionMergeTile({
+class _SectionMergeCard extends StatelessWidget {
+  const _SectionMergeCard({
     super.key,
+    required this.index,
     required this.section,
+    required this.totalSections,
+    required this.l10n,
     required this.onToggle,
+    required this.onMoveUp,
+    required this.onMoveDown,
+    required this.onMergeTwo,
+    required this.onEdit,
   });
 
+  final int index;
   final _MergedSection section;
+  final int totalSections;
+  final AppLocalizations? l10n;
   final ValueChanged<bool> onToggle;
+  final VoidCallback onMoveUp;
+  final VoidCallback onMoveDown;
+  final VoidCallback onMergeTwo;
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
-    final sourceColor = section.source == _SectionSource.existing
-        ? cs.primary
-        : cs.secondary;
-    final sourceLabel = section.source == _SectionSource.existing
-        ? 'Existing'
-        : 'From draft';
+    final isExisting = section.source == _SectionSource.existing;
+    final sourceColor = isExisting ? cs.primary : cs.secondary;
+    final sourceLabel = isExisting
+        ? (l10n?.existingBadge ?? 'Existing')
+        : (l10n?.newBadge ?? 'New');
 
-    return Opacity(
-      opacity: section.keep ? 1.0 : 0.45,
-      child: AppCard(
-        margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: AnimatedContainer(
+        duration: AppDurations.quick,
         padding: const EdgeInsets.all(AppSpacing.sm),
-        child: Row(
+        decoration: BoxDecoration(
+          color: section.keep
+              ? sourceColor.withValues(alpha: 0.08)
+              : cs.surfaceContainerLowest,
+          borderRadius: AppRadii.borderMd,
+          border: Border.all(
+            color: section.keep
+                ? sourceColor
+                : cs.outlineVariant.withValues(alpha: 0.4),
+            width: section.keep ? 1.5 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Icon(Icons.drag_handle_rounded),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
+            Row(
+              children: [
+                // Selection indicator checkbox + filled icon
+                Checkbox(
+                  value: section.keep,
+                  onChanged: (v) => onToggle(v ?? true),
+                  visualDensity: VisualDensity.compact,
+                ),
+                Expanded(
+                  child: Text(
                     section.title.isEmpty ? '(untitled)' : section.title,
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w600,
@@ -794,45 +1213,77 @@ class _SectionMergeTile extends StatelessWidget {
                           section.keep ? null : TextDecoration.lineThrough,
                     ),
                   ),
-                  if (section.body.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      section.body,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                        decoration:
-                            section.keep ? null : TextDecoration.lineThrough,
-                      ),
+                ),
+                // Badge: Existing or New
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: sourceColor.withValues(alpha: 0.15),
+                    borderRadius: AppRadii.borderPill,
+                  ),
+                  child: Text(
+                    sourceLabel,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: sourceColor,
+                      fontWeight: FontWeight.bold,
                     ),
-                  ],
-                ],
-              ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: AppSpacing.xs),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm,
-                vertical: 2,
-              ),
-              decoration: BoxDecoration(
-                color: sourceColor.withValues(alpha: 0.12),
-                borderRadius: AppRadii.borderPill,
-              ),
-              child: Text(
-                sourceLabel,
-                style: TextStyle(
-                  fontSize: 10,
-                  color: sourceColor,
-                  fontWeight: FontWeight.w600,
+            if (section.body.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: 2,
+                ),
+                child: Text(
+                  section.body,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                    decoration:
+                        section.keep ? null : TextDecoration.lineThrough,
+                  ),
                 ),
               ),
-            ),
-            Checkbox(
-              value: section.keep,
-              onChanged: (v) => onToggle(v ?? true),
-              visualDensity: VisualDensity.compact,
+            ],
+            const SizedBox(height: AppSpacing.xs),
+            // Actions: Move up, Move down, Merge two, Edit
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                IconButton(
+                  tooltip: l10n?.moveUp ?? 'Move up',
+                  icon: const Icon(Icons.arrow_upward_rounded, size: 16),
+                  onPressed: index > 0 ? onMoveUp : null,
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  tooltip: l10n?.moveDown ?? 'Move down',
+                  icon: const Icon(Icons.arrow_downward_rounded, size: 16),
+                  onPressed: index < totalSections - 1 ? onMoveDown : null,
+                  visualDensity: VisualDensity.compact,
+                ),
+                if (index < totalSections - 1)
+                  IconButton(
+                    tooltip: l10n?.mergeSections ?? 'Merge with next',
+                    icon: const Icon(Icons.merge_rounded, size: 16),
+                    onPressed: onMergeTwo,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                IconButton(
+                  tooltip: l10n?.edit ?? 'Edit',
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  onPressed: onEdit,
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
             ),
           ],
         ),
@@ -856,8 +1307,8 @@ class _MergedSection {
   }) : stableKey = UniqueKey().toString();
 
   final String stableKey;
-  final String title;
-  final String body;
+  String title;
+  String body;
   final _SectionSource source;
   bool keep;
 }

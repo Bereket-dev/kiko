@@ -3,7 +3,7 @@ import 'dart:developer' as dev;
 
 import '../../core/db/call_events_repository.dart';
 import '../../core/db/database.dart';
-import '../../core/pigeon/api_shims.dart';
+import '../../core/pigeon/recording_files_api.g.dart';
 import 'recording_match_engine.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -96,7 +96,7 @@ class RecordingScanService {
             .subtract(const Duration(days: 30))
             .millisecondsSinceEpoch;
 
-    final recentFiles = await RecordingFilesApiShim.instance
+    final recentFiles = await RecordingFilesApiClient()
         .getRecordingsSince(sinceMs);
 
     if (recentFiles.isEmpty) {
@@ -152,7 +152,7 @@ class RecordingScanService {
       // Look for files since 1 minute before the call started.
       final sinceMs = event.startedAt - const Duration(minutes: 1).inMilliseconds;
       final files =
-          await RecordingFilesApiShim.instance.getRecordingsSince(sinceMs);
+          await RecordingFilesApiClient().getRecordingsSince(sinceMs);
 
       final match = _engine.findBestMatch(files, event);
       if (match == null) return null;

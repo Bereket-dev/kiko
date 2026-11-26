@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -9,6 +10,7 @@ import '../core/db/database.dart';
 import '../core/db/leads_repository.dart';
 import '../core/db/pending_drain_service.dart';
 import '../core/db/reminders_repository.dart';
+import '../core/pigeon/permissions_api.g.dart';
 import '../core/settings/app_settings.dart';
 import '../core/utils/image_service.dart';
 import '../core/utils/lookup_index_service.dart';
@@ -327,6 +329,48 @@ final onboardingCompleteProvider = Provider<bool>((ref) {
 // ─────────────────────────────────────────────────────────────────────────────
 // Bootstrap result
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// Snapshot of the native bridge health, checked once on cold start.
+class BridgeHealth {
+  const BridgeHealth({
+    required this.permissionsReachable,
+    this.permissionStatus,
+    this.error,
+  });
+
+  /// True if the PermissionsApi Pigeon channel responded without error.
+  final bool permissionsReachable;
+
+  /// The permissions snapshot returned by the native side, or null on error.
+  final PermissionStatus? permissionStatus;
+
+  /// Non-null when the bridge ping failed.
+  final String? error;
+
+  bool get healthy => permissionsReachable;
+}
+
+/// Async provider that pings the native PermissionsApi on cold start.
+/// UI can watch this to show a warning when the bridge is unavailable.
+final bridgeHealthProvider = FutureProvider<BridgeHealth>((ref) async {
+  try {
+    final status = await PermissionsApiClient().checkPermissions();
+    return BridgeHealth(
+      permissionsReachable: true,
+      permissionStatus: status,
+    );
+  } on PlatformException catch (e) {
+    return BridgeHealth(
+      permissionsReachable: false,
+      error: e.message,
+    );
+  } catch (e) {
+    return BridgeHealth(
+      permissionsReachable: false,
+      error: e.toString(),
+    );
+  }
+});
 
 class BootstrapResult {
   const BootstrapResult({required this.db, required this.settings});

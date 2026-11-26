@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
-import '../../core/pigeon/api_shims.dart';
+import '../../core/pigeon/call_log_api.g.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/date_display.dart';
 import '../../core/widgets/app_card.dart';
@@ -15,7 +15,7 @@ import '../../core/widgets/app_error_state.dart';
 // RecentCallsScreen
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// Loads the system call log (via CallLogApiShim), cross-references known leads,
+// Loads the system call log (via CallLogApiClient), cross-references known leads,
 // and lets the user navigate to a lead detail or add an unknown caller as a
 // new lead.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -48,15 +48,14 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
       _error = null;
     });
     try {
-      final callApi = CallLogApiShim.instance;
+      final callApi = CallLogApiClient();
       final leadsRepo = ref.read(leadsRepositoryProvider);
 
-      final raw = await callApi.getRecentCalls(
-          sinceMs: _sinceMs, limit: _limit);
+      final raw = await callApi.getRecentCalls(_sinceMs, _limit);
 
       // Cross-reference with known leads.
       final enriched = <_EnrichedEntry>[];
-      for (final entry in raw) {
+      for (final entry in raw.whereType<CallLogEntry>()) {
         final dupes = await leadsRepo.findDuplicatesByPhones([entry.e164]);
         enriched.add(_EnrichedEntry(
           raw: entry,
@@ -160,7 +159,7 @@ class _EnrichedEntry {
     this.leadName,
   });
 
-  final CallLogEntryShim raw;
+  final CallLogEntry raw;
   final String? leadId;
   final String? leadName;
 
@@ -211,7 +210,7 @@ class _CallTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  entry.leadName ?? entry.raw.displayName ?? raw.e164,
+                  entry.leadName ?? entry.raw.name ?? raw.e164,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall?.copyWith(
@@ -221,9 +220,9 @@ class _CallTile extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   [
-                    if (entry.leadName != null || entry.raw.displayName != null)
+                    if (entry.leadName != null || entry.raw.name != null)
                       raw.e164,
-                    DateDisplay.formatMs(raw.startedAtMs, mode: calendarMode),
+                    DateDisplay.formatMs(raw.timestampMs, mode: calendarMode),
                     if (raw.durationSec > 0) _formatDuration(raw.durationSec),
                   ].join(' · '),
                   maxLines: 1,

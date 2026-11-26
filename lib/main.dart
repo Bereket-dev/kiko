@@ -6,6 +6,7 @@ import 'package:workmanager/workmanager.dart';
 
 import 'app/providers.dart';
 import 'app/router.dart';
+import 'core/pigeon/native_events.g.dart';
 import 'core/theme/app_theme.dart';
 import 'features/cloud/cloud_backup_service.dart';
 import 'features/cloud/e2e_key_service.dart';
@@ -137,6 +138,55 @@ class _AppLifecycleObserver extends WidgetsBindingObserver {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// _KikoNativeEventHandler
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// Receives Kotlin→Dart callbacks sent via NativeEventsFlutterApi.
+//
+// onUnknownCallerDialogResult: user tapped "Yes, add as lead" or dismissed.
+//   → navigate to /leads/add?phone=<e164>
+//
+// onPostCallDialogResult: user set a status after the call.
+//   → find the lead by e164 and update its status via LeadsRepository.
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _KikoNativeEventHandler implements NativeEventsFlutterApi {
+  _KikoNativeEventHandler(this._ref);
+
+  final WidgetRef _ref;
+
+  @override
+  void onUnknownCallerDialogResult(String e164, bool addAsLead) {
+    if (!addAsLead) return;
+    // Navigate to add-lead screen pre-filled with the caller's number.
+    final nav = appNavigatorKey.currentState;
+    if (nav == null) {
+      appRouter.go('/leads/add?phone=${Uri.encodeComponent(e164)}');
+    } else {
+      appRouter.push('/leads/add?phone=${Uri.encodeComponent(e164)}');
+    }
+  }
+
+  @override
+  void onPostCallDialogResult(String e164, String? newStatusCode) {
+    if (newStatusCode == null || newStatusCode.isEmpty) return;
+    // Fire-and-forget: update lead status by e164 lookup.
+    _updateLeadStatus(e164, newStatusCode);
+  }
+
+  Future<void> _updateLeadStatus(String e164, String statusCode) async {
+    try {
+      final leadsRepo = _ref.read(leadsRepositoryProvider);
+      final leads = await leadsRepo.findDuplicatesByPhones([e164]);
+      if (leads.isEmpty) return;
+      await leadsRepo.updateStatus(leads.first.id, statusCode);
+    } catch (e) {
+      // Best-effort; errors surfaced on next app open via drain.
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // KikoApp
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -158,12 +208,24 @@ class _KikoAppState extends ConsumerState<KikoApp> {
     // Run once on cold start after the first frame so the provider container
     // is fully initialised before we read from it.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // 1. Register the Kotlin→Dart callback handler (NativeEventsFlutterApi).
+      _registerNativeEventHandler();
+      // 2. Ping the bridge; result is cached in bridgeHealthProvider.
+      ref.read(bridgeHealthProvider);
+      // 3. Drain pending call events, then reschedule alarms/reminders.
       _rescheduleAll(ref);
-      // Show onboarding first (it covers PIN + permissions).
-      // _maybeOfferPinSetup only runs if onboarding is already done.
+      // 4. Show onboarding / PIN setup if needed.
       _maybeShowOnboarding();
       _maybeOfferPinSetup();
     });
+  }
+
+  /// Registers the Dart-side handler for Kotlin→Flutter callbacks.
+  ///
+  /// Kotlin sends these after the user interacts with the overlay/post-call
+  /// dialog while Flutter was already running (or just resumed).
+  void _registerNativeEventHandler() {
+    NativeEventsFlutterApi.setUp(null, _KikoNativeEventHandler(ref));
   }
 
   @override

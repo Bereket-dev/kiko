@@ -231,6 +231,19 @@ class LeadsRepository {
     );
   }
 
+  /// Convenience method used by the native-event handler to update a lead's
+  /// status after a post-call dialog result arrives from Kotlin.
+  Future<void> updateStatus(String leadId, String statusCode) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await (_db.update(_db.leads)..where((t) => t.id.equals(leadId))).write(
+      LeadsCompanion(
+        status: Value(statusCode),
+        updatedAt: Value(now),
+      ),
+    );
+    await _rebuildFts(leadId);
+  }
+
   // ── Phone mutations ───────────────────────────────────────────────────────
 
   Future<void> upsertPhone(
