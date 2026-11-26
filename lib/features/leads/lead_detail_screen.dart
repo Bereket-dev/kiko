@@ -17,8 +17,53 @@ import '../../core/widgets/app_error_state.dart';
 import '../../core/widgets/app_status_pill.dart';
 import '../reminders/set_reminder_widget.dart';
 
-/// Lead Detail Screen with Bento Profile Layout, clear action hierarchy,
-/// inline status picker, expandable call recording player, and full-screen image viewer.
+// ─────────────────────────────────────────────────────────────────────────────
+// Avatar helpers (mirrored from leads_list_screen.dart)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const _kAvatarPairs = <(Color, Color)>[
+  (Color(0xFFD8EFDF), Color(0xFF1B4332)),
+  (Color(0xFFFAE0D6), Color(0xFF6B2D14)),
+  (Color(0xFFE3F2FD), Color(0xFF0D47A1)),
+  (Color(0xFFF3E5F5), Color(0xFF4A148C)),
+  (Color(0xFFE0F2F1), Color(0xFF00695C)),
+  (Color(0xFFFFF8E1), Color(0xFF795548)),
+  (Color(0xFFECE8E3), Color(0xFF3E2723)),
+  (Color(0xFFE8F5E9), Color(0xFF1B5E20)),
+];
+
+(Color, Color) _avatarColors(String name) {
+  if (name.isEmpty) return _kAvatarPairs[0];
+  final idx =
+      name.codeUnits.fold(0, (sum, c) => sum + c) % _kAvatarPairs.length;
+  return _kAvatarPairs[idx];
+}
+
+String _initials(String name) {
+  final parts = name.trim().split(RegExp(r'\s+'));
+  if (parts.isEmpty || parts.first.isEmpty) return '?';
+  if (parts.length == 1) return parts.first[0].toUpperCase();
+  return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+}
+
+String? _relativeContact(int? ms) {
+  if (ms == null) return null;
+  final diff =
+      DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ms));
+  if (diff.inSeconds < 60) return 'Just now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+  if (diff.inHours < 24) return '${diff.inHours}h ago';
+  if (diff.inDays == 1) return 'Yesterday';
+  if (diff.inDays < 7) return '${diff.inDays}d ago';
+  if (diff.inDays < 30) return '${(diff.inDays / 7).floor()}w ago';
+  if (diff.inDays < 365) return '${(diff.inDays / 30).floor()}mo ago';
+  return '${(diff.inDays / 365).floor()}y ago';
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LeadDetailScreen — entry point
+// ─────────────────────────────────────────────────────────────────────────────
+
 class LeadDetailScreen extends ConsumerWidget {
   const LeadDetailScreen({super.key, required this.leadId});
 
@@ -32,9 +77,7 @@ class LeadDetailScreen extends ConsumerWidget {
     return SecureFlagScope(
       enabled: flagSecure,
       child: leadAsync.when(
-        loading: () => const Scaffold(
-          body: Center(child: CircularProgressIndicator()),
-        ),
+        loading: () => _LoadingScaffold(leadId: leadId),
         error: (err, _) => Scaffold(
           appBar: AppBar(),
           body: AppErrorState(
@@ -56,6 +99,198 @@ class LeadDetailScreen extends ConsumerWidget {
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Loading scaffold — skeleton while data arrives
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _LoadingScaffold extends StatelessWidget {
+  const _LoadingScaffold({required this.leadId});
+
+  final String leadId;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(),
+      body: const _SkeletonBody(),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _SkeletonBody — animated placeholder while lead loads
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _SkeletonBody extends StatefulWidget {
+  const _SkeletonBody();
+
+  @override
+  State<_SkeletonBody> createState() => _SkeletonBodyState();
+}
+
+class _SkeletonBodyState extends State<_SkeletonBody>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _anim;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    )..repeat(reverse: true);
+    _anim = CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return AnimatedBuilder(
+      animation: _anim,
+      builder: (context, _) {
+        final shimmer = Color.lerp(
+          cs.surfaceContainerHighest,
+          cs.surfaceContainerHigh,
+          _anim.value,
+        )!;
+
+        return ListView(
+          padding: AppSpacing.screenPadding,
+          children: [
+            // Hero skeleton
+            AppPinCard(
+              enablePressScale: false,
+              child: _SkeletonHero(shimmer: shimmer),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            // Three content bone rows
+            _BoneCard(shimmer: shimmer),
+            const SizedBox(height: AppSpacing.md),
+            _BoneCard(shimmer: shimmer),
+            const SizedBox(height: AppSpacing.md),
+            _BoneCard(shimmer: shimmer),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _SkeletonHero extends StatelessWidget {
+  const _SkeletonHero({required this.shimmer});
+
+  final Color shimmer;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: AppSpacing.pinAvatarLg,
+              height: AppSpacing.pinAvatarLg,
+              decoration: BoxDecoration(color: shimmer, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _Bone(height: 18, color: shimmer),
+                  const SizedBox(height: AppSpacing.sm),
+                  _Bone(width: 90, height: 22, color: shimmer,
+                      radius: AppRadii.borderPill),
+                  const SizedBox(height: AppSpacing.xs),
+                  _Bone(width: 130, height: 11, color: shimmer),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
+        Row(
+          children: [
+            Expanded(
+                flex: 2, child: _Bone(height: 44, color: shimmer,
+                    radius: AppRadii.borderPill)),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+                child: _Bone(height: 44, color: shimmer,
+                    radius: AppRadii.borderPill)),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+                child: _Bone(height: 44, color: shimmer,
+                    radius: AppRadii.borderPill)),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _BoneCard extends StatelessWidget {
+  const _BoneCard({required this.shimmer});
+
+  final Color shimmer;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppPinCard(
+      enablePressScale: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _Bone(width: 80, height: 11, color: shimmer),
+          const SizedBox(height: AppSpacing.sm),
+          _Bone(height: 14, color: shimmer),
+          const SizedBox(height: AppSpacing.xs),
+          _Bone(width: 200, height: 14, color: shimmer),
+        ],
+      ),
+    );
+  }
+}
+
+class _Bone extends StatelessWidget {
+  const _Bone({
+    required this.height,
+    required this.color,
+    this.width,
+    this.radius,
+  });
+
+  final double? width;
+  final double height;
+  final Color color;
+  final BorderRadius? radius;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: radius ?? AppRadii.borderSm,
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _LeadDetailContent — main content scaffold
+// ─────────────────────────────────────────────────────────────────────────────
+
 class _LeadDetailContent extends ConsumerWidget {
   const _LeadDetailContent({required this.lead});
 
@@ -68,7 +303,8 @@ class _LeadDetailContent extends ConsumerWidget {
         title: const Text('Delete Lead?'),
         content: Text(
           'Delete "${lead.name}"?\n\n'
-          'This permanently deletes call history, images, reminders and recording links, but not the recording files.',
+          'This permanently deletes call history, images, reminders and '
+          'recording links, but not the recording files.',
         ),
         actions: [
           TextButton(
@@ -146,6 +382,63 @@ class _LeadDetailContent extends ConsumerWidget {
     final reminderAsync = ref.watch(leadReminderProvider(lead.id));
     final callsAsync = ref.watch(leadCallsProvider(lead.id));
 
+    // Determine hero image: first lead image file that exists on disk.
+    final Widget? heroImageWidget = imagesAsync.whenOrNull(
+      data: (images) {
+        if (images.isEmpty) return null;
+        final firstPath = images.first.filePath;
+        if (File(firstPath).existsSync()) {
+          return Image.file(
+            File(firstPath),
+            fit: BoxFit.cover,
+            cacheWidth: 800,
+          );
+        }
+        return null;
+      },
+    );
+
+    // Build initials avatar (shown when no heroImage or inside the hero).
+    final (avatarBg, avatarFg) = _avatarColors(lead.name);
+    final hasHeroImage = heroImageWidget != null;
+
+    Widget avatarWidget = Container(
+      width: AppSpacing.pinAvatarLg,
+      height: AppSpacing.pinAvatarLg,
+      decoration: BoxDecoration(color: avatarBg, shape: BoxShape.circle),
+      alignment: Alignment.center,
+      child: Text(
+        _initials(lead.name),
+        style: theme.textTheme.titleLarge?.copyWith(
+          color: avatarFg,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.5,
+        ),
+      ),
+    );
+
+    // If we have a hero image, show a small circular photo in the content row
+    // instead of the initials.
+    if (hasHeroImage) {
+      avatarWidget = ClipOval(
+        child: Image.file(
+          File(imagesAsync.value!.first.filePath),
+          width: AppSpacing.pinAvatarLg,
+          height: AppSpacing.pinAvatarLg,
+          fit: BoxFit.cover,
+          cacheWidth: 200,
+        ),
+      );
+    }
+
+    // Quiet meta line: business type + last contact
+    final metaParts = <String>[];
+    if (lead.businessType != null && lead.businessType!.trim().isNotEmpty) {
+      metaParts.add(lead.businessType!.trim());
+    }
+    final relContact = _relativeContact(lead.lastContactAt);
+    if (relContact != null) metaParts.add(relContact);
+
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -154,46 +447,43 @@ class _LeadDetailContent extends ConsumerWidget {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.edit_outlined),
-            tooltip: 'Edit lead',
-            onPressed: () => context.push('/leads/${lead.id}/edit'),
-          ),
-          IconButton(
-            icon: const Icon(Icons.alarm_add_rounded),
-            tooltip: 'Set reminder',
-            onPressed: () => _openReminderSheet(context, ref),
-          ),
-          IconButton(
-            icon: Icon(Icons.delete_outline_rounded, color: cs.error),
-            tooltip: 'Delete lead',
-            onPressed: () => _confirmDelete(context, ref),
+          PopupMenuButton<_OverflowAction>(
+            icon: const Icon(Icons.more_vert_rounded),
+            tooltip: 'More actions',
+            onSelected: (action) {
+              if (action == _OverflowAction.delete) {
+                _confirmDelete(context, ref);
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: _OverflowAction.delete,
+                child: Row(
+                  children: [
+                    Icon(Icons.delete_outline_rounded,
+                        color: cs.error, size: 20),
+                    const SizedBox(width: AppSpacing.sm),
+                    Text('Delete', style: TextStyle(color: cs.error)),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
       body: ListView(
         padding: AppSpacing.screenPadding,
         children: [
-          // ── Bento Profile Header Card ──────────────────────────────────────
-          AppCard(
-            padding: const EdgeInsets.all(AppSpacing.lg),
+          // ── 1. Hero pin header ─────────────────────────────────────────────
+          AppHeroPin(
+            heroImage: heroImageWidget,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    CircleAvatar(
-                      radius: 32,
-                      backgroundColor: cs.primaryContainer,
-                      child: Text(
-                        lead.name.isNotEmpty ? lead.name[0].toUpperCase() : '?',
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: cs.onPrimaryContainer,
-                        ),
-                      ),
-                    ),
+                    avatarWidget,
                     const SizedBox(width: AppSpacing.md),
                     Expanded(
                       child: Column(
@@ -206,131 +496,125 @@ class _LeadDetailContent extends ConsumerWidget {
                             ),
                           ),
                           const SizedBox(height: AppSpacing.xs),
-                          Wrap(
-                            spacing: AppSpacing.sm,
-                            runSpacing: AppSpacing.xs,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              // 48dp Status Pill that opens AppStatusPickerSheet directly
-                              AppStatusPill(
-                                status: status,
-                                onTap: () async {
-                                  final newStatus =
-                                      await AppStatusPickerSheet.show(
-                                          context, status);
-                                  if (newStatus != null &&
-                                      newStatus != status) {
-                                    await ref
-                                        .read(leadsRepositoryProvider)
-                                        .updateLead(
-                                          lead.id,
-                                          status: Value(newStatus.dbValue),
-                                        );
-                                    ref.invalidate(leadDetailProvider(lead.id));
-                                  }
-                                },
-                              ),
-                              if (lead.businessType != null &&
-                                  lead.businessType!.trim().isNotEmpty)
-                                Chip(
-                                  avatar: const Icon(Icons.business_outlined,
-                                      size: 14),
-                                  label: Text(lead.businessType!.trim()),
-                                  materialTapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                            ],
+                          AppStatusPill(
+                            status: status,
+                            onTap: () async {
+                              final newStatus =
+                                  await AppStatusPickerSheet.show(
+                                      context, status);
+                              if (newStatus != null && newStatus != status) {
+                                await ref
+                                    .read(leadsRepositoryProvider)
+                                    .updateLead(
+                                      lead.id,
+                                      status: Value(newStatus.dbValue),
+                                    );
+                                ref.invalidate(leadDetailProvider(lead.id));
+                              }
+                            },
                           ),
+                          if (metaParts.isNotEmpty) ...[
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              metaParts.join(' · '),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
                         ],
                       ),
                     ),
                   ],
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
+                const SizedBox(height: AppSpacing.md),
 
-          // ── Clear Action Hierarchy: Call (Primary), Remind & Edit (Secondary)
-          phonesAsync.maybeWhen(
-            data: (phones) {
-              final primaryPhone = phones.isNotEmpty
-                  ? phones.firstWhere((p) => p.isPrimary,
-                      orElse: () => phones.first)
-                  : null;
+                // ── Action buttons ─────────────────────────────────────────
+                phonesAsync.maybeWhen(
+                  data: (phones) {
+                    final primaryPhone = phones.isNotEmpty
+                        ? phones.firstWhere((p) => p.isPrimary,
+                            orElse: () => phones.first)
+                        : null;
 
-              return LayoutBuilder(
-                builder: (context, constraints) {
-                  final textScale =
-                      MediaQuery.textScalerOf(context).scale(1.0);
-                  final isCompact =
-                      constraints.maxWidth < 360 || textScale > 1.25;
-
-                  final callButton = SizedBox(
-                    height: 48,
-                    child: FilledButton.icon(
+                    final callButton = FilledButton.icon(
                       icon: const Icon(Icons.call_rounded),
                       label: const Text('Call'),
                       onPressed: primaryPhone != null
                           ? () => _launchCall(primaryPhone.e164)
                           : null,
-                    ),
-                  );
+                    );
 
-                  final remindButton = SizedBox(
-                    height: 48,
-                    child: OutlinedButton.icon(
+                    final remindButton = OutlinedButton.icon(
                       icon: const Icon(Icons.alarm_add_rounded),
                       label: const Text('Remind'),
                       onPressed: () => _openReminderSheet(context, ref),
-                    ),
-                  );
+                    );
 
-                  final editButton = SizedBox(
-                    height: 48,
-                    child: OutlinedButton.icon(
+                    final editButton = OutlinedButton.icon(
                       icon: const Icon(Icons.edit_outlined),
                       label: const Text('Edit'),
                       onPressed: () =>
                           context.push('/leads/${lead.id}/edit'),
-                    ),
-                  );
-
-                  if (isCompact) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        callButton,
-                        const SizedBox(height: AppSpacing.sm),
-                        Row(
-                          children: [
-                            Expanded(child: remindButton),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(child: editButton),
-                          ],
-                        ),
-                      ],
                     );
-                  }
 
-                  return Row(
-                    children: [
-                      Expanded(flex: 2, child: callButton),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(flex: 1, child: remindButton),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(flex: 1, child: editButton),
-                    ],
-                  );
-                },
-              );
-            },
-            orElse: () => const SizedBox.shrink(),
+                    return LayoutBuilder(
+                      builder: (context, constraints) {
+                        final textScale =
+                            MediaQuery.textScalerOf(context).scale(1.0);
+                        final isCompact = constraints.maxWidth < 360 ||
+                            textScale > 1.25;
+
+                        if (isCompact) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(height: 48, child: callButton),
+                              const SizedBox(height: AppSpacing.sm),
+                              Row(
+                                children: [
+                                  Expanded(
+                                      child: SizedBox(
+                                          height: 48,
+                                          child: remindButton)),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Expanded(
+                                      child: SizedBox(
+                                          height: 48, child: editButton)),
+                                ],
+                              ),
+                            ],
+                          );
+                        }
+
+                        return Row(
+                          children: [
+                            Expanded(
+                                flex: 2,
+                                child: SizedBox(
+                                    height: 48, child: callButton)),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                                child: SizedBox(
+                                    height: 48, child: remindButton)),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                                child: SizedBox(
+                                    height: 48, child: editButton)),
+                          ],
+                        );
+                      },
+                    );
+                  },
+                  orElse: () => const SizedBox.shrink(),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: AppSpacing.md),
 
-          // ── Active Reminder Card (if any) ──────────────────────────────────
+          // ── 2. Active reminder ─────────────────────────────────────────────
           reminderAsync.maybeWhen(
             data: (reminder) {
               if (reminder == null) return const SizedBox.shrink();
@@ -340,10 +624,10 @@ class _LeadDetailContent extends ConsumerWidget {
                 amharic: settings.language == 'am',
               );
               return Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                child: AppCard(
+                padding: const EdgeInsets.only(top: AppSpacing.md),
+                child: AppSectionCard(
+                  header: 'Reminder',
                   color: cs.secondaryContainer.withValues(alpha: 0.35),
-                  borderColor: cs.secondary.withValues(alpha: 0.5),
                   onTap: () => _openReminderSheet(context, ref),
                   child: Row(
                     children: [
@@ -354,7 +638,7 @@ class _LeadDetailContent extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Reminder: $dateStr',
+                              dateStr,
                               style: theme.textTheme.labelLarge?.copyWith(
                                 color: cs.secondary,
                                 fontWeight: FontWeight.w700,
@@ -371,10 +655,7 @@ class _LeadDetailContent extends ConsumerWidget {
                           ],
                         ),
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.edit_rounded, size: 18),
-                        onPressed: () => _openReminderSheet(context, ref),
-                      ),
+                      Icon(Icons.edit_rounded, size: 18, color: cs.secondary),
                     ],
                   ),
                 ),
@@ -383,86 +664,67 @@ class _LeadDetailContent extends ConsumerWidget {
             orElse: () => const SizedBox.shrink(),
           ),
 
-          // ── Phone Numbers Card ─────────────────────────────────────────────
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const _CardHeader(
-                    title: 'Phone Numbers', icon: Icons.phone_rounded),
-                const SizedBox(height: AppSpacing.sm),
-                phonesAsync.when(
-                  loading: () => const LinearProgressIndicator(),
-                  error: (e, _) => Text('Failed to load phones: $e'),
-                  data: (phones) {
-                    if (phones.isEmpty) {
-                      return Text('No phone numbers recorded',
-                          style: TextStyle(color: cs.outline));
-                    }
-                    return Column(
-                      children: phones
-                          .map((p) => _PhoneRow(
-                                phone: p,
-                                onCall: () => _launchCall(p.e164),
-                              ))
-                          .toList(),
-                    );
-                  },
+          // ── 3. Notes ───────────────────────────────────────────────────────
+          if (lead.notes != null && lead.notes!.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.md),
+              child: AppSectionCard(
+                header: 'Notes',
+                child: Text(
+                  lead.notes!,
+                  style: theme.textTheme.bodyMedium,
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-
-          // ── Notes Card ─────────────────────────────────────────────────────
-          if (lead.notes != null && lead.notes!.isNotEmpty) ...[
-            AppCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const _CardHeader(title: 'Notes', icon: Icons.notes_rounded),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    lead.notes!,
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                ],
               ),
             ),
-            const SizedBox(height: AppSpacing.md),
-          ],
 
-          // ── Images Gallery Card (Thumbnails max 3 opening FullScreen viewer)
+          // ── 4. Phones ──────────────────────────────────────────────────────
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.md),
+            child: AppSectionCard(
+              header: 'Phones',
+              child: phonesAsync.when(
+                loading: () => const LinearProgressIndicator(),
+                error: (e, _) => Text('Failed to load phones: $e'),
+                data: (phones) {
+                  if (phones.isEmpty) {
+                    return Text(
+                      'No phone numbers recorded',
+                      style: TextStyle(color: cs.outline),
+                    );
+                  }
+                  return Column(
+                    children: phones
+                        .map((p) => _PhoneRow(
+                              phone: p,
+                              onCall: () => _launchCall(p.e164),
+                            ))
+                        .toList(),
+                  );
+                },
+              ),
+            ),
+          ),
+
+          // ── 5. Photos ──────────────────────────────────────────────────────
           imagesAsync.maybeWhen(
             data: (images) {
               if (images.isEmpty) return const SizedBox.shrink();
-              final displayImages = images.take(3).toList();
               return Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                child: AppCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _CardHeader(
-                        title: 'Images (${images.length})',
-                        icon: Icons.image_rounded,
+                padding: const EdgeInsets.only(top: AppSpacing.md),
+                child: AppSectionCard(
+                  header: 'Photos',
+                  child: SizedBox(
+                    height: 100,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: images.length,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(width: AppSpacing.sm),
+                      itemBuilder: (_, i) => GestureDetector(
+                        onTap: () => _openImageViewer(context, images, i),
+                        child: _ImageThumbnail(image: images[i]),
                       ),
-                      const SizedBox(height: AppSpacing.sm),
-                      SizedBox(
-                        height: 100,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: displayImages.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(width: AppSpacing.sm),
-                          itemBuilder: (_, i) => GestureDetector(
-                            onTap: () =>
-                                _openImageViewer(context, images, i),
-                            child: _ImageThumbnail(image: displayImages[i]),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               );
@@ -470,25 +732,19 @@ class _LeadDetailContent extends ConsumerWidget {
             orElse: () => const SizedBox.shrink(),
           ),
 
-          // ── Custom Sections as Cards with Titles ───────────────────────────
+          // ── 6. Custom sections ─────────────────────────────────────────────
           sectionsAsync.maybeWhen(
             data: (sections) {
               if (sections.isEmpty) return const SizedBox.shrink();
               return Column(
                 children: sections.map((s) {
                   return Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                    child: AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _CardHeader(
-                            title: s.title.isNotEmpty ? s.title : 'Section',
-                            icon: Icons.folder_open_rounded,
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                          Text(s.body, style: theme.textTheme.bodyMedium),
-                        ],
+                    padding: const EdgeInsets.only(top: AppSpacing.md),
+                    child: AppSectionCard(
+                      header: s.title.isNotEmpty ? s.title : 'Section',
+                      child: Text(
+                        s.body,
+                        style: theme.textTheme.bodyMedium,
                       ),
                     ),
                   );
@@ -498,20 +754,16 @@ class _LeadDetailContent extends ConsumerWidget {
             orElse: () => const SizedBox.shrink(),
           ),
 
-          // ── Call History Card ──────────────────────────────────────────────
+          // ── 7. Call history ────────────────────────────────────────────────
           callsAsync.maybeWhen(
             data: (calls) {
               if (calls.isEmpty) return const SizedBox.shrink();
-              return AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _CardHeader(
-                      title: 'Call History (${calls.length})',
-                      icon: Icons.history_rounded,
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    ...calls.take(10).map((call) {
+              return Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.md),
+                child: AppSectionCard(
+                  header: 'Call History',
+                  child: Column(
+                    children: calls.take(10).map((call) {
                       final dateStr = DateDisplay.formatMs(
                         call.startedAt,
                         mode: settings.calendarDisplayMode,
@@ -522,13 +774,14 @@ class _LeadDetailContent extends ConsumerWidget {
                         dateStr: dateStr,
                         leadStatus: status,
                       );
-                    }),
-                  ],
+                    }).toList(),
+                  ),
                 ),
               );
             },
             orElse: () => const SizedBox.shrink(),
           ),
+
           const SizedBox(height: AppSpacing.xxl),
         ],
       ),
@@ -536,34 +789,15 @@ class _LeadDetailContent extends ConsumerWidget {
   }
 }
 
-class _CardHeader extends StatelessWidget {
-  const _CardHeader({required this.title, required this.icon});
+// ─────────────────────────────────────────────────────────────────────────────
+// Overflow menu actions
+// ─────────────────────────────────────────────────────────────────────────────
 
-  final String title;
-  final IconData icon;
+enum _OverflowAction { delete }
 
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: cs.primary),
-        const SizedBox(width: AppSpacing.sm),
-        Expanded(
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: cs.primary,
-                ),
-          ),
-        ),
-      ],
-    );
-  }
-}
+// ─────────────────────────────────────────────────────────────────────────────
+// _PhoneRow
+// ─────────────────────────────────────────────────────────────────────────────
 
 class _PhoneRow extends StatelessWidget {
   const _PhoneRow({required this.phone, required this.onCall});
@@ -659,6 +893,10 @@ class _PhoneRow extends StatelessWidget {
     );
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _CallHistoryRow
+// ─────────────────────────────────────────────────────────────────────────────
 
 class _CallHistoryRow extends ConsumerWidget {
   const _CallHistoryRow({
@@ -762,7 +1000,8 @@ class _CallHistoryRow extends ConsumerWidget {
               final recordings = snapshot.data ?? [];
               if (recordings.isEmpty) return const SizedBox.shrink();
               return Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.xs, left: 44),
+                padding:
+                    const EdgeInsets.only(top: AppSpacing.xs, left: 44),
                 child: _ExpandableRecordingPlayer(
                   recording: recordings.first,
                 ),
@@ -776,8 +1015,10 @@ class _CallHistoryRow extends ConsumerWidget {
   }
 }
 
-/// Compact player row that expands to seek slider and speed control.
-/// Never overflows on 320dp width or 2.0x text scale.
+// ─────────────────────────────────────────────────────────────────────────────
+// _ExpandableRecordingPlayer — unchanged from previous version
+// ─────────────────────────────────────────────────────────────────────────────
+
 class _ExpandableRecordingPlayer extends StatefulWidget {
   const _ExpandableRecordingPlayer({required this.recording});
 
@@ -805,8 +1046,9 @@ class _ExpandableRecordingPlayerState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final totalSec =
-        widget.recording.durationMs > 0 ? widget.recording.durationMs ~/ 1000 : 90;
+    final totalSec = widget.recording.durationMs > 0
+        ? widget.recording.durationMs ~/ 1000
+        : 90;
 
     return Container(
       decoration: BoxDecoration(
@@ -821,7 +1063,7 @@ class _ExpandableRecordingPlayerState
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Compact Player Row (Play/Pause, Position, Length, Expand)
+          // Compact player row
           LayoutBuilder(
             builder: (context, constraints) {
               return Row(
@@ -836,9 +1078,7 @@ class _ExpandableRecordingPlayerState
                     visualDensity: VisualDensity.compact,
                     tooltip: _isPlaying ? 'Pause' : 'Play',
                     onPressed: () {
-                      setState(() {
-                        _isPlaying = !_isPlaying;
-                      });
+                      setState(() => _isPlaying = !_isPlaying);
                     },
                   ),
                   const SizedBox(width: AppSpacing.xs),
@@ -872,15 +1112,17 @@ class _ExpandableRecordingPlayerState
                           : Icons.expand_more_rounded,
                       size: 20,
                     ),
-                    tooltip: _expanded ? 'Collapse player' : 'Expand player',
-                    onPressed: () => setState(() => _expanded = !_expanded),
+                    tooltip:
+                        _expanded ? 'Collapse player' : 'Expand player',
+                    onPressed: () =>
+                        setState(() => _expanded = !_expanded),
                   ),
                 ],
               );
             },
           ),
 
-          // Expanded State: Seek slider + Speed controls
+          // Expanded: seek slider + speed controls
           if (_expanded) ...[
             const SizedBox(height: AppSpacing.xs),
             SliderTheme(
@@ -895,9 +1137,7 @@ class _ExpandableRecordingPlayerState
                 value: _positionSec.clamp(0.0, totalSec.toDouble()),
                 min: 0.0,
                 max: totalSec.toDouble(),
-                onChanged: (val) {
-                  setState(() => _positionSec = val);
-                },
+                onChanged: (val) => setState(() => _positionSec = val),
               ),
             ),
             Wrap(
@@ -946,6 +1186,10 @@ class _ExpandableRecordingPlayerState
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// _ImageThumbnail
+// ─────────────────────────────────────────────────────────────────────────────
+
 class _ImageThumbnail extends StatelessWidget {
   const _ImageThumbnail({required this.image});
 
@@ -958,30 +1202,28 @@ class _ImageThumbnail extends StatelessWidget {
 
     return ClipRRect(
       borderRadius: AppRadii.borderMd,
-      child: FutureBuilder<bool>(
-        future: file.exists(),
-        builder: (_, snap) {
-          if (snap.data == true) {
-            return Image.file(
+      child: file.existsSync()
+          ? Image.file(
               file,
               width: 100,
               height: 100,
               fit: BoxFit.cover,
-            );
-          }
-          return Container(
-            width: 100,
-            height: 100,
-            color: cs.surfaceContainerHigh,
-            child: const Icon(Icons.image_outlined),
-          );
-        },
-      ),
+              cacheWidth: 200,
+            )
+          : Container(
+              width: 100,
+              height: 100,
+              color: cs.surfaceContainerHigh,
+              child: const Icon(Icons.image_outlined),
+            ),
     );
   }
 }
 
-/// Full screen interactive image viewer dialog with pinch-to-zoom
+// ─────────────────────────────────────────────────────────────────────────────
+// _FullScreenImageViewer — unchanged from previous version
+// ─────────────────────────────────────────────────────────────────────────────
+
 class _FullScreenImageViewer extends StatefulWidget {
   const _FullScreenImageViewer({
     required this.images,
@@ -992,7 +1234,8 @@ class _FullScreenImageViewer extends StatefulWidget {
   final int initialIndex;
 
   @override
-  State<_FullScreenImageViewer> createState() => _FullScreenImageViewerState();
+  State<_FullScreenImageViewer> createState() =>
+      _FullScreenImageViewerState();
 }
 
 class _FullScreenImageViewerState extends State<_FullScreenImageViewer> {
@@ -1039,19 +1282,13 @@ class _FullScreenImageViewerState extends State<_FullScreenImageViewer> {
             minScale: 0.5,
             maxScale: 4.0,
             child: Center(
-              child: FutureBuilder<bool>(
-                future: file.exists(),
-                builder: (_, snap) {
-                  if (snap.data == true) {
-                    return Image.file(file);
-                  }
-                  return const Icon(
-                    Icons.broken_image_rounded,
-                    color: Colors.white54,
-                    size: 64,
-                  );
-                },
-              ),
+              child: file.existsSync()
+                  ? Image.file(file)
+                  : const Icon(
+                      Icons.broken_image_rounded,
+                      color: Colors.white54,
+                      size: 64,
+                    ),
             ),
           );
         },
