@@ -462,10 +462,64 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
   }
 }
 
-/// Swipeable Bento-style Lead Card with Quick Actions
-/// Swipe right: Call primary phone
-/// Swipe left: Delete with Undo snackbar
-/// Overflow / Long-press menu: Call, Change status, Delete
+// ─────────────────────────────────────────────────────────────────────────────
+// _avatarColors — 8 warm palette pairs (bg / fg) cycled by name hash.
+// Keeps the board colourful without importing an extra package.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const _kAvatarPairs = <(Color, Color)>[
+  (Color(0xFFD8EFDF), Color(0xFF1B4332)), // forest green
+  (Color(0xFFFAE0D6), Color(0xFF6B2D14)), // terracotta
+  (Color(0xFFE3F2FD), Color(0xFF0D47A1)), // blue
+  (Color(0xFFF3E5F5), Color(0xFF4A148C)), // purple
+  (Color(0xFFE0F2F1), Color(0xFF00695C)), // teal
+  (Color(0xFFFFF8E1), Color(0xFF795548)), // amber-brown
+  (Color(0xFFECE8E3), Color(0xFF3E2723)), // warm grey
+  (Color(0xFFE8F5E9), Color(0xFF1B5E20)), // deep green
+];
+
+(Color bg, Color fg) _avatarColors(String name) {
+  if (name.isEmpty) return _kAvatarPairs[0];
+  final idx = name.codeUnits.fold(0, (sum, c) => sum + c) % _kAvatarPairs.length;
+  final pair = _kAvatarPairs[idx];
+  return (pair.$1, pair.$2);
+}
+
+/// Returns up to two initials: first letter of first word + first letter of
+/// last word (when at least two words exist).
+String _initials(String name) {
+  final parts = name.trim().split(RegExp(r'\s+'));
+  if (parts.isEmpty || parts.first.isEmpty) return '?';
+  if (parts.length == 1) return parts.first[0].toUpperCase();
+  return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+}
+
+/// Human-readable relative contact time for a lead list row.
+/// Returns null when [ms] is null so callers can omit the row entirely.
+String? _relativeContact(int? ms) {
+  if (ms == null) return null;
+  final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+  final now = DateTime.now();
+  final diff = now.difference(dt);
+
+  if (diff.inSeconds < 60) return 'Just now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+  if (diff.inHours < 24) return '${diff.inHours}h ago';
+  if (diff.inDays == 1) return 'Yesterday';
+  if (diff.inDays < 7) return '${diff.inDays} days ago';
+  if (diff.inDays < 30) return '${(diff.inDays / 7).floor()}w ago';
+  if (diff.inDays < 365) return '${(diff.inDays / 30).floor()}mo ago';
+  return '${(diff.inDays / 365).floor()}y ago';
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _SwipeableLeadCard
+//
+// Swipe right → call primary phone (no dismiss)
+// Swipe left  → deferred delete with Undo snackbar
+// Long-press / overflow menu → Call, Change status, Delete
+// ─────────────────────────────────────────────────────────────────────────────
+
 class _SwipeableLeadCard extends ConsumerWidget {
   const _SwipeableLeadCard({
     required this.lead,
@@ -475,12 +529,12 @@ class _SwipeableLeadCard extends ConsumerWidget {
   final Lead lead;
   final LeadsListController controller;
 
+  // ── Actions ───────────────────────────────────────────────────────────────
+
   Future<void> _callLead(BuildContext context, WidgetRef ref) async {
-    final repo = ref.read(leadsRepositoryProvider);
-    final phones = await repo.getPhonesForLead(lead.id);
+    final phones = await ref.read(leadsRepositoryProvider).getPhonesForLead(lead.id);
     if (phones.isNotEmpty) {
-      final primary =
-          phones.firstWhere((p) => p.isPrimary, orElse: () => phones.first);
+      final primary = phones.firstWhere((p) => p.isPrimary, orElse: () => phones.first);
       final uri = Uri(scheme: 'tel', path: primary.e164);
       if (await canLaunchUrl(uri)) {
         await launchUrl(uri);
@@ -493,12 +547,12 @@ class _SwipeableLeadCard extends ConsumerWidget {
   }
 
   Future<void> _changeStatus(BuildContext context, WidgetRef ref) async {
-    final currentStatus = LeadStatus.fromDb(lead.status);
-    final newStatus = await AppStatusPickerSheet.show(context, currentStatus);
-    if (newStatus != null && newStatus != currentStatus) {
+    final current = LeadStatus.fromDb(lead.status);
+    final next = await AppStatusPickerSheet.show(context, current);
+    if (next != null && next != current) {
       await ref.read(leadsRepositoryProvider).updateLead(
             lead.id,
-            status: Value(newStatus.dbValue),
+            status: Value(next.dbValue),
           );
     }
   }
@@ -509,8 +563,9 @@ class _SwipeableLeadCard extends ConsumerWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Lead?'),
         content: Text(
-          'Are you sure you want to delete "${lead.name}"?\n\n'
-          'This permanently deletes call history, images, reminders and recording links, but not the recording files.',
+          'Delete "${lead.name}"?\n\n'
+          'This permanently removes call history, images, reminders, and '
+          'recording links — but not the recording files on disk.',
         ),
         actions: [
           TextButton(
@@ -527,7 +582,6 @@ class _SwipeableLeadCard extends ConsumerWidget {
         ],
       ),
     );
-
     if (confirmed == true && context.mounted) {
       await controller.startDelete(
         lead,
@@ -537,16 +591,14 @@ class _SwipeableLeadCard extends ConsumerWidget {
     }
   }
 
-  void _showLeadBottomSheet(BuildContext context, WidgetRef ref) {
+  void _showContextSheet(BuildContext context, WidgetRef ref) {
     final status = LeadStatus.fromDb(lead.status);
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-
+    final cs = Theme.of(context).colorScheme;
     AppBottomSheet.show<void>(
       context: context,
       builder: (ctx) => AppBottomSheet(
         title: lead.name,
-        subtitle: lead.businessType ?? 'Status: ${status.label}',
+        subtitle: lead.businessType ?? status.label,
         scrollable: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -554,29 +606,20 @@ class _SwipeableLeadCard extends ConsumerWidget {
             ListTile(
               leading: Icon(Icons.call_rounded, color: cs.primary),
               title: const Text('Call'),
-              subtitle: const Text('Call primary phone number'),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                _callLead(context, ref);
-              },
+              subtitle: const Text('Dial primary number'),
+              onTap: () { Navigator.of(ctx).pop(); _callLead(context, ref); },
             ),
             ListTile(
               leading: Icon(Icons.swap_horiz_rounded, color: cs.secondary),
               title: const Text('Change status'),
               subtitle: Text('Current: ${status.label}'),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                _changeStatus(context, ref);
-              },
+              onTap: () { Navigator.of(ctx).pop(); _changeStatus(context, ref); },
             ),
             ListTile(
               leading: Icon(Icons.delete_outline_rounded, color: cs.error),
               title: Text('Delete', style: TextStyle(color: cs.error)),
-              subtitle: const Text('Delete lead with undo option'),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                _confirmAndDelete(context, ref);
-              },
+              subtitle: const Text('Delete with undo option'),
+              onTap: () { Navigator.of(ctx).pop(); _confirmAndDelete(context, ref); },
             ),
           ],
         ),
@@ -584,23 +627,26 @@ class _SwipeableLeadCard extends ConsumerWidget {
     );
   }
 
+  // ── Build ─────────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final status = LeadStatus.fromDb(lead.status);
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    final status   = LeadStatus.fromDb(lead.status);
+    final theme    = Theme.of(context);
+    final cs       = theme.colorScheme;
     final phonesAsync = ref.watch(leadPhonesProvider(lead.id));
+    final contactLabel = _relativeContact(lead.lastContactAt);
+    final (avatarBg, avatarFg) = _avatarColors(lead.name);
 
     return Dismissible(
       key: ValueKey('lead_${lead.id}'),
       direction: DismissDirection.horizontal,
       confirmDismiss: (direction) async {
         if (direction == DismissDirection.startToEnd) {
-          // Swipe right: Quick Call
           await _callLead(context, ref);
-          return false; // Don't dismiss from list
+          return false; // swipe-to-call: no dismiss
         }
-        return true; // Dismiss item from list on swipe left
+        return true;    // swipe-to-delete: dismiss
       },
       onDismissed: (direction) {
         if (direction == DismissDirection.endToStart) {
@@ -611,52 +657,46 @@ class _SwipeableLeadCard extends ConsumerWidget {
           );
         }
       },
+      // ── Swipe right: Call ────────────────────────────────────────────────
       background: Container(
         alignment: Alignment.centerLeft,
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
         decoration: BoxDecoration(
           color: cs.primaryContainer,
-          borderRadius: AppRadii.borderLg,
+          borderRadius: AppRadii.pinCard,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.call_rounded, color: cs.onPrimaryContainer),
             const SizedBox(width: AppSpacing.sm),
-            Flexible(
-              child: Text(
-                'Call',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: cs.onPrimaryContainer,
-                  fontWeight: FontWeight.bold,
-                ),
+            Text(
+              'Call',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: cs.onPrimaryContainer,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ],
         ),
       ),
+      // ── Swipe left: Delete ───────────────────────────────────────────────
       secondaryBackground: Container(
         alignment: Alignment.centerRight,
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
         decoration: BoxDecoration(
           color: cs.errorContainer,
-          borderRadius: AppRadii.borderLg,
+          borderRadius: AppRadii.pinCard,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            Flexible(
-              child: Text(
-                'Delete',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: cs.onErrorContainer,
-                  fontWeight: FontWeight.bold,
-                ),
+            Text(
+              'Delete',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: cs.onErrorContainer,
+                fontWeight: FontWeight.w700,
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
@@ -664,223 +704,235 @@ class _SwipeableLeadCard extends ConsumerWidget {
           ],
         ),
       ),
-      child: AppCard(
+      // ── Pin card ─────────────────────────────────────────────────────────
+      child: AppPinCard(
         onTap: () => context.push('/leads/${lead.id}'),
-        onLongPress: () => _showLeadBottomSheet(context, ref),
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-            final bool stackStatus =
-                constraints.maxWidth < 280 || textScale > 1.25;
-
-            final statusPill = Semantics(
-              button: true,
-              label: 'Status: ${status.label}. Tap to change',
-              child: AppStatusPill(
-                status: status,
-                compact: true,
-                onTap: () => _changeStatus(context, ref),
+        onLongPress: () => _showContextSheet(context, ref),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.md,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // ── Avatar (initials pin) ──────────────────────────────────────
+            Container(
+              width: AppSpacing.pinAvatarMd,
+              height: AppSpacing.pinAvatarMd,
+              decoration: BoxDecoration(
+                color: avatarBg,
+                shape: BoxShape.circle,
               ),
-            );
+              alignment: Alignment.center,
+              child: Text(
+                _initials(lead.name),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: avatarFg,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
 
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Top Row: Avatar, Name & Business, Status Pill, Overflow Menu
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Avatar
-                    CircleAvatar(
-                      radius: 20,
-                      backgroundColor: cs.primaryContainer,
-                      child: Text(
-                        lead.name.isNotEmpty ? lead.name[0].toUpperCase() : '?',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: cs.onPrimaryContainer,
+            // ── Content ───────────────────────────────────────────────────
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Row 1: name + overflow menu
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          lead.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
+                      // Status pill — tappable, inline with name
+                      const SizedBox(width: AppSpacing.xs),
+                      Semantics(
+                        button: true,
+                        label: 'Status: ${status.label}. Tap to change',
+                        child: AppStatusPill(
+                          status: status,
+                          compact: true,
+                          onTap: () => _changeStatus(context, ref),
+                        ),
+                      ),
+                      // Overflow menu
+                      SizedBox(
+                        width: AppSpacing.minTouchTarget,
+                        height: AppSpacing.minTouchTarget,
+                        child: PopupMenuButton<String>(
+                          icon: Icon(
+                            Icons.more_vert_rounded,
+                            size: 18,
+                            color: cs.onSurfaceVariant,
+                          ),
+                          tooltip: 'More actions',
+                          padding: EdgeInsets.zero,
+                          onSelected: (action) async {
+                            switch (action) {
+                              case 'call':   await _callLead(context, ref);
+                              case 'status': await _changeStatus(context, ref);
+                              case 'delete': await _confirmAndDelete(context, ref);
+                            }
+                          },
+                          itemBuilder: (ctx) => [
+                            const PopupMenuItem(
+                              value: 'call',
+                              child: Row(children: [
+                                Icon(Icons.call_rounded, size: 18),
+                                SizedBox(width: 8),
+                                Text('Call'),
+                              ]),
+                            ),
+                            const PopupMenuItem(
+                              value: 'status',
+                              child: Row(children: [
+                                Icon(Icons.swap_horiz_rounded, size: 18),
+                                SizedBox(width: 8),
+                                Text('Change status'),
+                              ]),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Row(children: [
+                                Icon(Icons.delete_outline_rounded,
+                                    size: 18, color: cs.error),
+                                const SizedBox(width: 8),
+                                Text('Delete',
+                                    style: TextStyle(color: cs.error)),
+                              ]),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
 
-                    // Name & Business Type
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
+                  // Row 2: business type badge (when present)
+                  if (lead.businessType != null &&
+                      lead.businessType!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      lead.businessType!.trim(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: AppSpacing.xs),
+
+                  // Row 3: phones (primary + +N badge)
+                  phonesAsync.when(
+                    data: (phones) {
+                      if (phones.isEmpty) return const SizedBox.shrink();
+                      final primary = phones.firstWhere(
+                        (p) => p.isPrimary,
+                        orElse: () => phones.first,
+                      );
+                      final extra = phones.length - 1;
+                      return Row(
                         children: [
-                          Text(
-                            lead.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
+                          Icon(Icons.phone_outlined,
+                              size: 13, color: cs.onSurfaceVariant),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              primary.e164,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurface,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                           ),
-                          if (lead.businessType != null &&
-                              lead.businessType!.trim().isNotEmpty) ...[
-                            const SizedBox(height: 2),
+                          if (extra > 0) ...[
+                            const SizedBox(width: AppSpacing.xs),
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.xs + 2,
-                                vertical: 1,
-                              ),
+                                  horizontal: 5, vertical: 1),
                               decoration: BoxDecoration(
                                 color: cs.surfaceContainerHighest,
-                                borderRadius: AppRadii.borderSm,
+                                borderRadius: AppRadii.borderPill,
                               ),
                               child: Text(
-                                lead.businessType!.trim(),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                '+$extra',
                                 style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
                                   color: cs.onSurfaceVariant,
-                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ),
                           ],
-                          if (stackStatus) ...[
-                            const SizedBox(height: AppSpacing.xs),
-                            statusPill,
-                          ],
                         ],
-                      ),
-                    ),
-                    if (!stackStatus) ...[
-                      const SizedBox(width: AppSpacing.xs),
-                      statusPill,
-                    ],
-                    PopupMenuButton<String>(
-                      icon: const Icon(Icons.more_vert_rounded, size: 20),
-                      tooltip: 'More actions',
-                      padding: EdgeInsets.zero,
-                      constraints:
-                          const BoxConstraints(minWidth: 40, minHeight: 40),
-                      onSelected: (action) async {
-                        if (action == 'call') {
-                          await _callLead(context, ref);
-                        } else if (action == 'status') {
-                          await _changeStatus(context, ref);
-                        } else if (action == 'delete') {
-                          await _confirmAndDelete(context, ref);
-                        }
-                      },
-                      itemBuilder: (ctx) => [
-                        const PopupMenuItem(
-                          value: 'call',
-                          child: Row(
-                            children: [
-                              Icon(Icons.call_rounded, size: 20),
-                              SizedBox(width: 8),
-                              Text('Call'),
-                            ],
+                      );
+                    },
+                    loading: () => const SizedBox.shrink(),
+                    error: (err, st) => const SizedBox.shrink(),
+                  ),
+
+                  // Row 4: last-contact time + notes preview (meta row)
+                  if (contactLabel != null ||
+                      (lead.notes != null && lead.notes!.trim().isNotEmpty)) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Row(
+                      children: [
+                        if (contactLabel != null) ...[
+                          Icon(Icons.access_time_rounded,
+                              size: 12, color: cs.outline),
+                          const SizedBox(width: 3),
+                          Text(
+                            contactLabel,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: cs.outline,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
-                        ),
-                        const PopupMenuItem(
-                          value: 'status',
-                          child: Row(
-                            children: [
-                              Icon(Icons.swap_horiz_rounded, size: 20),
-                              SizedBox(width: 8),
-                              Text('Change status'),
-                            ],
+                        ],
+                        if (contactLabel != null &&
+                            lead.notes != null &&
+                            lead.notes!.trim().isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.xs),
+                            child: Text('·',
+                                style: TextStyle(color: cs.outline)),
                           ),
-                        ),
-                        PopupMenuItem(
-                          value: 'delete',
-                          child: Row(
-                            children: [
-                              Icon(Icons.delete_outline_rounded,
-                                  size: 20, color: cs.error),
-                              const SizedBox(width: 8),
-                              Text('Delete', style: TextStyle(color: cs.error)),
-                            ],
+                        if (lead.notes != null &&
+                            lead.notes!.trim().isNotEmpty)
+                          Expanded(
+                            child: Text(
+                              lead.notes!.trim(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: cs.outline,
+                              ),
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ],
-                ),
-
-            // Middle: Primary Phone and "+N" extra phones badge
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpacing.sm),
-              child: phonesAsync.when(
-                data: (phones) {
-                  if (phones.isEmpty) return const SizedBox.shrink();
-                  final primary = phones.firstWhere((p) => p.isPrimary, orElse: () => phones.first);
-                  final extraCount = phones.length - 1;
-
-                  return Row(
-                    children: [
-                      Icon(Icons.phone_outlined, size: 14, color: cs.onSurfaceVariant),
-                      const SizedBox(width: AppSpacing.xs),
-                      Flexible(
-                        child: Text(
-                          primary.e164,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: cs.onSurfaceVariant,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                      if (extraCount > 0) ...[
-                        const SizedBox(width: AppSpacing.xs),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerHighest,
-                            borderRadius: AppRadii.borderPill,
-                          ),
-                          child: Text(
-                            '+$extraCount',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  );
-                },
-                loading: () => const SizedBox.shrink(),
-                error: (_, _) => const SizedBox.shrink(),
-              ),
-            ),
-
-            // Bottom: One-line Note Preview (if present)
-            if (lead.notes != null && lead.notes!.trim().isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.xs),
-              Row(
-                children: [
-                  Icon(Icons.notes_rounded, size: 14, color: cs.outline),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: Text(
-                      lead.notes!.trim(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.outline,
-                      ),
-                    ),
-                  ),
                 ],
               ),
-            ],
+            ),
           ],
-        );
-      },
-    ),
-  ),
-);
+        ),
+      ),
+    );
   }
 }
