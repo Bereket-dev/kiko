@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/db/database.dart';
 import '../../core/models/lead_status.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_status_pill.dart';
 import '../../l10n/app_localizations.dart';
 import 'lead_draft.dart';
@@ -228,38 +229,55 @@ class _DuplicateDetectionDialogState extends State<DuplicateDetectionDialog> {
                       final lead = e.value;
                       final isSelected = _selectedIndex == i;
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                        child: Material(
-                          color: isSelected
-                              ? cs.primaryContainer.withValues(alpha: 0.35)
-                              : cs.surfaceContainerLowest,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: AppRadii.borderMd,
-                            side: BorderSide(
-                              color: isSelected
-                                  ? cs.primary
-                                  : cs.outlineVariant.withValues(alpha: 0.4),
-                              width: isSelected ? 2 : 1,
+                        padding: const EdgeInsets.only(
+                            bottom: AppSpacing.pinCardGap),
+                        child: GestureDetector(
+                          onTap: () => setState(() => _selectedIndex = i),
+                          child: AppPinCard(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.md,
+                              vertical: AppSpacing.sm,
                             ),
-                          ),
-                          child: RadioListTile<int>(
-                            value: i,
-                            title: Text(
-                              lead.name,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: lead.businessType != null
-                                ? Text(
-                                    lead.businessType!,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                  )
+                            color: isSelected
+                                ? cs.primaryContainer.withValues(alpha: 0.35)
                                 : null,
-                            secondary: AppStatusPill(
-                              status: LeadStatus.fromDb(lead.status),
+                            child: Row(
+                              children: [
+                                Radio<int>(
+                                  value: i,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                _InitialsAvatar(name: lead.name),
+                                const SizedBox(width: AppSpacing.sm),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        lead.name,
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                                fontWeight: FontWeight.w700),
+                                      ),
+                                      if (lead.businessType != null &&
+                                          lead.businessType!.isNotEmpty)
+                                        Text(
+                                          lead.businessType!,
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                  color:
+                                                      cs.onSurfaceVariant),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                AppStatusPill(
+                                  status: LeadStatus.fromDb(lead.status),
+                                  compact: true,
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -434,6 +452,59 @@ class _LeadCard extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _InitialsAvatar — hashed-colour circle with name initials
+// ─────────────────────────────────────────────────────────────────────────────
+
+const _kAvatarPairs = <(Color, Color)>[
+  (Color(0xFFE3F2FD), Color(0xFF1565C0)),
+  (Color(0xFFFCE4EC), Color(0xFFC2185B)),
+  (Color(0xFFE8F5E9), Color(0xFF2E7D32)),
+  (Color(0xFFFFF3E0), Color(0xFFE65100)),
+  (Color(0xFFF3E5F5), Color(0xFF6A1B9A)),
+  (Color(0xFFE0F2F1), Color(0xFF00695C)),
+  (Color(0xFFFFF8E1), Color(0xFF795548)),
+  (Color(0xFFECE8E3), Color(0xFF3E2723)),
+];
+
+(Color, Color) _avatarColors(String name) {
+  if (name.isEmpty) return _kAvatarPairs[0];
+  final idx =
+      name.codeUnits.fold(0, (sum, c) => sum + c) % _kAvatarPairs.length;
+  return _kAvatarPairs[idx];
+}
+
+String _initials(String name) {
+  final parts = name.trim().split(RegExp(r'\s+'));
+  if (parts.isEmpty || parts.first.isEmpty) return '?';
+  if (parts.length == 1) return parts.first[0].toUpperCase();
+  return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+}
+
+class _InitialsAvatar extends StatelessWidget {
+  const _InitialsAvatar({required this.name});
+
+  final String name;
+  static const double size = 36;
+
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg) = _avatarColors(name);
+    return CircleAvatar(
+      radius: size / 2,
+      backgroundColor: bg,
+      child: Text(
+        _initials(name),
+        style: TextStyle(
+          color: fg,
+          fontWeight: FontWeight.w700,
+          fontSize: 13,
+        ),
       ),
     );
   }

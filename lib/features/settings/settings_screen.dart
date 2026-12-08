@@ -4,6 +4,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
 import '../../core/pigeon/settings_sync.g.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/app_bottom_sheet.dart';
+import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_content_container.dart';
 import '../security/app_lock_wrapper.dart';
 import '../security/pin_setup_screen.dart';
 
@@ -20,7 +24,7 @@ const _autoLockOptions = <({String label, int ms})>[
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SettingsScreen
+// SettingsScreen — Stitch settings layout (Option B Forest Green tokens)
 // ─────────────────────────────────────────────────────────────────────────────
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -185,12 +189,73 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _onPinLockTap() async {
+    if (_hasPinSet == null) return;
+    if (!_hasPinSet!) {
+      await _onSetupPin();
+      return;
+    }
+
+    await AppBottomSheet.show<void>(
+      context: context,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        return AppBottomSheet(
+          title: 'PIN lock',
+          subtitle: 'Change or disable your 4-digit PIN',
+          scrollable: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _SheetActionTile(
+                icon: Icons.lock_outline_rounded,
+                iconColor: cs.primary,
+                title: 'Change PIN',
+                subtitle: 'Update your 4-digit PIN',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _onChangePin();
+                },
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              _SheetActionTile(
+                icon: Icons.no_encryption_outlined,
+                iconColor: cs.error,
+                title: 'Disable PIN',
+                subtitle: 'Remove PIN lock',
+                destructive: true,
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _onDisablePin();
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _onAutoLockChange() async {
     final settings = ref.read(appSettingsProvider);
     final current = settings.autoLockTimeoutMs;
-    final picked = await showDialog<int>(
+    final picked = await AppBottomSheet.show<int>(
       context: context,
-      builder: (_) => _AutoLockPickerDialog(currentMs: current),
+      builder: (ctx) => AppBottomSheet(
+        title: 'Auto-lock',
+        scrollable: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: _autoLockOptions.map((opt) {
+            final selected = opt.ms == current;
+            return _SheetSelectTile(
+              label: opt.label,
+              selected: selected,
+              onTap: () => Navigator.of(ctx).pop(opt.ms),
+            );
+          }).toList(),
+        ),
+      ),
     );
     if (picked != null && mounted) {
       await settings.setAutoLockTimeoutMs(picked);
@@ -203,9 +268,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _onLanguageChange() async {
     final settings = ref.read(appSettingsProvider);
     final current = settings.language;
-    final picked = await showDialog<String>(
+    const options = <({String code, String label})>[
+      (code: 'en', label: 'English'),
+      (code: 'am', label: 'አማርኛ (Amharic)'),
+    ];
+    final picked = await AppBottomSheet.show<String>(
       context: context,
-      builder: (_) => _LanguagePickerDialog(currentCode: current),
+      builder: (ctx) => AppBottomSheet(
+        title: 'Language',
+        scrollable: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: options.map((opt) {
+            return _SheetSelectTile(
+              label: opt.label,
+              selected: opt.code == current,
+              onTap: () => Navigator.of(ctx).pop(opt.code),
+            );
+          }).toList(),
+        ),
+      ),
     );
     if (picked != null && mounted) {
       await settings.setLanguage(picked);
@@ -261,9 +343,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _onCalendarModeChange() async {
     final settings = ref.read(appSettingsProvider);
     final current = settings.calendarDisplayMode;
-    final picked = await showDialog<String>(
+    const options = <({String mode, String label})>[
+      (mode: 'ET', label: 'Ethiopian (ዓ.ም)'),
+      (mode: 'GR', label: 'Gregorian'),
+      (mode: 'BOTH', label: 'Both'),
+    ];
+    final picked = await AppBottomSheet.show<String>(
       context: context,
-      builder: (_) => _CalendarModePickerDialog(currentMode: current),
+      builder: (ctx) => AppBottomSheet(
+        title: 'Calendar system',
+        scrollable: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: options.map((opt) {
+            return _SheetSelectTile(
+              label: opt.label,
+              selected: opt.mode == current,
+              onTap: () => Navigator.of(ctx).pop(opt.mode),
+            );
+          }).toList(),
+        ),
+      ),
     );
     if (picked != null && mounted) {
       await settings.setCalendarDisplayMode(picked);
@@ -271,267 +371,447 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  // ── Overlay status helpers ────────────────────────────────────────────────
+
+  ({String title, String subtitle, bool healthy}) _overlayStatus({
+    required bool overlayEnabled,
+    required BridgeHealth? health,
+  }) {
+    final status = health?.permissionStatus;
+    final bridgeOk = health?.healthy ?? true;
+    final permsOk = status == null
+        ? bridgeOk
+        : status.hasOverlay &&
+            status.hasCallLog &&
+            status.hasPhoneState &&
+            status.hasNotifications;
+
+    if (!overlayEnabled) {
+      return (
+        title: 'Caller overlay off',
+        subtitle: 'Enable the toggle below to show lead cards on calls',
+        healthy: false,
+      );
+    }
+    if (!bridgeOk) {
+      return (
+        title: 'Permissions unavailable',
+        subtitle: health?.error ?? 'Native bridge unreachable',
+        healthy: false,
+      );
+    }
+    if (!permsOk) {
+      return (
+        title: 'Permissions needed',
+        subtitle: 'Grant overlay and call permissions to activate',
+        healthy: false,
+      );
+    }
+    return (
+      title: 'Caller overlay active',
+      subtitle: 'All required permissions granted',
+      healthy: true,
+    );
+  }
+
   // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final settings = ref.watch(appSettingsProvider);
+    final bridgeAsync = ref.watch(bridgeHealthProvider);
+    final bridgeHealth = bridgeAsync.asData?.value;
+    final overlayStatus = _overlayStatus(
+      overlayEnabled: settings.overlayMasterEnabled,
+      health: bridgeHealth,
+    );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
-      body: ListView(
-        children: [
-          // ── Overlay ────────────────────────────────────────────────────────
-          _SectionHeader(title: 'Overlay', theme: theme),
-
-          SwitchListTile(
-            title: const Text('Show caller overlay'),
-            subtitle: const Text('Display lead info during incoming calls'),
-            value: settings.overlayMasterEnabled,
-            onChanged: (v) async {
-              await settings.setOverlayMasterEnabled(v);
-              setState(() {});
-              await _syncOverlay();
-            },
+      appBar: AppBar(
+        title: Text(
+          'Settings',
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+            color: cs.onSurface,
           ),
-
-          SwitchListTile(
-            title: const Text('Show call history'),
-            subtitle: const Text(
-                'Include last note and last call date in overlay'),
-            value: settings.overlayShowHistory,
-            onChanged: settings.overlayMasterEnabled
-                ? (v) async {
-                    await settings.setOverlayShowHistory(v);
-                    setState(() {});
-                    await _syncOverlay();
-                  }
-                : null,
-          ),
-
-          SwitchListTile(
-            title: const Text('Ask about unknown callers'),
-            subtitle: const Text(
-                'Show "Is this a lead?" dialog for unrecognised numbers'),
-            value: settings.askUnknown,
-            onChanged: settings.overlayMasterEnabled
-                ? (v) async {
-                    await settings.setAskUnknown(v);
-                    setState(() {});
-                    await _syncOverlay();
-                  }
-                : null,
-          ),
-
-          if (_syncing) const LinearProgressIndicator(minHeight: 2),
-
-          const Divider(),
-
-          // ── Security ───────────────────────────────────────────────────────
-          _SectionHeader(title: 'Security', theme: theme),
-
-          if (_hasPinSet == null)
-            const ListTile(
-              leading: Icon(Icons.lock_outline),
-              title: Text('Loading…'),
-            )
-          else if (!_hasPinSet!)
-            ListTile(
-              leading: const Icon(Icons.lock_open_outlined),
-              title: const Text('Set up PIN'),
-              subtitle: const Text('Protect the app with a 4-digit PIN'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _onSetupPin,
-            )
-          else ...[
-            ListTile(
-              leading: const Icon(Icons.lock_outline),
-              title: const Text('Change PIN'),
-              subtitle: const Text('Update your 4-digit PIN'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _onChangePin,
-            ),
-            ListTile(
-              leading: Icon(Icons.no_encryption_outlined,
-                  color: theme.colorScheme.error),
-              title: const Text('Disable PIN'),
-              subtitle: const Text('Remove PIN lock'),
-              onTap: _onDisablePin,
-            ),
-            ListTile(
-              leading: const Icon(Icons.timer_outlined),
-              title: const Text('Auto-lock'),
-              subtitle: Text(_autoLockLabel(settings.autoLockTimeoutMs)),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _onAutoLockChange,
-            ),
-            ListTile(
-              leading: const Icon(Icons.lock_clock_outlined),
-              title: const Text('Lock now'),
-              subtitle: const Text('Immediately lock the app'),
-              onTap: () {
-                appLockNotifier.value = true;
-                context.pop();
-              },
-            ),
-          ],
-
-          const Divider(),
-
-          // ── Language ───────────────────────────────────────────────────────
-          _SectionHeader(title: 'Language', theme: theme),
-
-          ListTile(
-            leading: const Icon(Icons.language_outlined),
-            title: const Text('Language'),
-            subtitle: Text(_languageLabel(settings.language)),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: _onLanguageChange,
-          ),
-
-          const Divider(),
-
-          // ── Calendar ───────────────────────────────────────────────────────
-          _SectionHeader(title: 'Calendar', theme: theme),
-
-          ListTile(
-            leading: const Icon(Icons.calendar_month_outlined),
-            title: const Text('Calendar display'),
-            subtitle: Text(_calendarModeLabel(settings.calendarDisplayMode)),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: _onCalendarModeChange,
-          ),
-
-          const Divider(),
-
-          // ── Calls ──────────────────────────────────────────────────────────
-          _SectionHeader(title: 'Calls', theme: theme),
-
-          ListTile(
-            leading: const Icon(Icons.history_outlined),
-            title: const Text('Recent calls'),
-            subtitle: const Text('View call log and add leads'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/recent-calls'),
-          ),
-
-          ListTile(
-            leading: const Icon(Icons.security_outlined),
-            title: const Text('Permissions'),
-            subtitle: const Text('Grant or review required permissions'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/permissions-wizard'),
-          ),
-
-          // ── Recording consent notice ─────────────────────────────────────
+        ),
+        actions: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.info_outline,
-                  size: 20,
-                  color: theme.colorScheme.onSurfaceVariant,
+            padding: const EdgeInsets.only(right: AppSpacing.lg),
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.xs,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Kiko does not record calls. It links to your phone\'s '
-                    'built-in call recordings. You are responsible for '
-                    'complying with local recording consent laws.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerLowest,
+                  borderRadius: AppRadii.borderPill,
+                  border: Border.all(
+                    color: cs.outlineVariant.withValues(alpha: 0.6),
                   ),
                 ),
-              ],
+                child: Text(
+                  'Signal Field',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
             ),
           ),
-
-          const Divider(),
-
-          // ── Cloud ──────────────────────────────────────────────────────────
-          _SectionHeader(title: 'Cloud', theme: theme),
-
-          ListTile(
-            leading: const Icon(Icons.cloud_outlined),
-            title: const Text('Backup & restore'),
-            subtitle: Text(
-              settings.cloudUserEmail ?? 'Encrypted cloud backup',
-            ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/backup'),
-          ),
-
-          ListTile(
-            leading: const Icon(Icons.devices_outlined),
-            title: const Text('Devices'),
-            subtitle: const Text('Manage registered devices (max 2)'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/devices'),
-          ),
-
-          ListTile(
-            leading: Icon(Icons.delete_forever_outlined,
-                color: theme.colorScheme.error),
-            title: Text(
-              'Delete account',
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
-            subtitle: const Text(
-                'Permanently erase cloud data and wipe this device'),
-            onTap: _onDeleteAccount,
-          ),
-
-          const Divider(),
-
-          // ── Data ───────────────────────────────────────────────────────────
-          _SectionHeader(title: 'Data', theme: theme),
-
-          ListTile(
-            leading: const Icon(Icons.upload_file_outlined),
-            title: const Text('Import leads'),
-            subtitle: const Text('Import from CSV or Excel file'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/import'),
-          ),
-
-          ListTile(
-            leading: const Icon(Icons.download_outlined),
-            title: const Text('Export leads'),
-            subtitle: const Text('Export to CSV or Excel'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/export'),
-          ),
-
-          ListTile(
-            leading: Icon(Icons.block_outlined,
-                color: theme.colorScheme.error),
-            title: const Text('Reset dismissed numbers'),
-            subtitle: const Text(
-                'Start asking again about previously dismissed callers'),
-            onTap: _resetDismissedNumbers,
-          ),
-
-          const Divider(),
-
-          // ── About ──────────────────────────────────────────────────────────
-          _SectionHeader(title: 'About', theme: theme),
-
-          ListTile(
-            leading: const Icon(Icons.info_outline),
-            title: const Text('Version'),
-            trailing: Text(
-              '1.0.0',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
-          ),
-
-          const SizedBox(height: 24),
         ],
+      ),
+      body: AppContentContainer(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.xl,
+            AppSpacing.md,
+            AppSpacing.xl,
+            112,
+          ),
+          children: [
+            // ── Overlay ────────────────────────────────────────────────────
+            AppSectionCard(
+              header: 'OVERLAY',
+              color: overlayStatus.healthy
+                  ? cs.primaryContainer
+                  : cs.errorContainer,
+              padding: AppSpacing.cardPadding,
+              onTap: () => context.push('/permissions-wizard'),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerLowest,
+                      borderRadius: AppRadii.borderMd,
+                    ),
+                    child: Icon(
+                      overlayStatus.healthy
+                          ? Icons.verified_user_rounded
+                          : Icons.gpp_maybe_rounded,
+                      size: 20,
+                      color: overlayStatus.healthy
+                          ? cs.onPrimaryContainer
+                          : cs.onErrorContainer,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          overlayStatus.title,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: overlayStatus.healthy
+                                ? cs.onPrimaryContainer
+                                : cs.onErrorContainer,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          overlayStatus.subtitle,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: overlayStatus.healthy
+                                ? cs.onPrimaryContainer
+                                : cs.onErrorContainer,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: overlayStatus.healthy
+                        ? cs.onPrimaryContainer
+                        : cs.onErrorContainer,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            AppSectionCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  _SettingsToggleRow(
+                    title: 'Show caller overlay',
+                    subtitle: 'Display lead card on incoming calls',
+                    value: settings.overlayMasterEnabled,
+                    onChanged: (v) async {
+                      await settings.setOverlayMasterEnabled(v);
+                      setState(() {});
+                      await _syncOverlay();
+                    },
+                  ),
+                  const _SettingsDivider(),
+                  _SettingsToggleRow(
+                    title: 'Show call history',
+                    subtitle: 'Include recent calls in overlay',
+                    value: settings.overlayShowHistory,
+                    onChanged: settings.overlayMasterEnabled
+                        ? (v) async {
+                            await settings.setOverlayShowHistory(v);
+                            setState(() {});
+                            await _syncOverlay();
+                          }
+                        : null,
+                  ),
+                  const _SettingsDivider(),
+                  _SettingsToggleRow(
+                    title: 'Ask about unknown callers',
+                    subtitle: 'Prompt to save after call ends',
+                    value: settings.askUnknown,
+                    onChanged: settings.overlayMasterEnabled
+                        ? (v) async {
+                            await settings.setAskUnknown(v);
+                            setState(() {});
+                            await _syncOverlay();
+                          }
+                        : null,
+                  ),
+                  if (_syncing) const LinearProgressIndicator(minHeight: 2),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: AppSpacing.xl),
+
+            // ── Security ───────────────────────────────────────────────────
+            AppSectionCard(
+              header: 'SECURITY',
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  if (_hasPinSet == null)
+                    const _SettingsNavRow(
+                      icon: Icons.lock_outline_rounded,
+                      title: 'Loading…',
+                    )
+                  else if (!_hasPinSet!)
+                    _SettingsNavRow(
+                      icon: Icons.lock_open_outlined,
+                      iconColor: cs.primary,
+                      title: 'PIN lock',
+                      subtitle: 'Protect the app with a 4-digit PIN',
+                      onTap: _onPinLockTap,
+                    )
+                  else ...[
+                    _SettingsNavRow(
+                      icon: Icons.pin_rounded,
+                      iconColor: cs.primary,
+                      title: 'PIN lock',
+                      subtitle: 'Enabled · Change or disable PIN',
+                      onTap: _onPinLockTap,
+                    ),
+                    const _SettingsDivider(),
+                    _SettingsNavRow(
+                      icon: Icons.timer_outlined,
+                      title: 'Auto-lock',
+                      subtitle: _autoLockLabel(settings.autoLockTimeoutMs),
+                      onTap: _onAutoLockChange,
+                    ),
+                    const _SettingsDivider(),
+                    _SettingsNavRow(
+                      icon: Icons.lock_rounded,
+                      title: 'Lock now',
+                      onTap: () {
+                        appLockNotifier.value = true;
+                        context.pop();
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            ),
+
+            const SizedBox(height: AppSpacing.xl),
+
+            // ── Language & Calendar ────────────────────────────────────────
+            AppSectionCard(
+              header: 'LANGUAGE & CALENDAR',
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  _SettingsNavRow(
+                    icon: Icons.translate_rounded,
+                    iconColor: cs.primary,
+                    title: 'Language',
+                    subtitle: _languageLabel(settings.language),
+                    onTap: _onLanguageChange,
+                  ),
+                  const _SettingsDivider(),
+                  _SettingsNavRow(
+                    icon: Icons.calendar_today_rounded,
+                    iconColor: cs.primary,
+                    title: 'Calendar system',
+                    subtitle:
+                        _calendarModeLabel(settings.calendarDisplayMode),
+                    onTap: _onCalendarModeChange,
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: AppSpacing.xl),
+
+            // ── Calls ──────────────────────────────────────────────────────
+            AppSectionCard(
+              header: 'CALLS',
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  _SettingsNavRow(
+                    icon: Icons.history_rounded,
+                    iconColor: cs.primary,
+                    title: 'Recent calls',
+                    onTap: () => context.push('/recent-calls'),
+                  ),
+                  const _SettingsDivider(),
+                  _SettingsNavRow(
+                    icon: Icons.admin_panel_settings_outlined,
+                    title: 'Permissions',
+                    onTap: () => context.push('/permissions-wizard'),
+                  ),
+                  const _SettingsDivider(),
+                  Padding(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.info_outline_rounded,
+                          size: 20,
+                          color: cs.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: Text(
+                            'Kiko does not record calls. It links to your '
+                            'phone\'s built-in call recordings. You are '
+                            'responsible for complying with local recording '
+                            'consent laws.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: AppSpacing.xl),
+
+            // ── Cloud ──────────────────────────────────────────────────────
+            AppSectionCard(
+              header: 'CLOUD',
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  _SettingsNavRow(
+                    icon: Icons.cloud_sync_rounded,
+                    iconColor: cs.primary,
+                    title: 'Backup & restore',
+                    subtitle:
+                        settings.cloudUserEmail ?? 'Encrypted cloud backup',
+                    onTap: () => context.push('/backup'),
+                  ),
+                  const _SettingsDivider(),
+                  _SettingsNavRow(
+                    icon: Icons.devices_rounded,
+                    title: 'Devices',
+                    subtitle: 'Manage registered devices (max 2)',
+                    onTap: () => context.push('/devices'),
+                  ),
+                  const _SettingsDivider(),
+                  _SettingsNavRow(
+                    icon: Icons.delete_forever_outlined,
+                    iconColor: cs.error,
+                    title: 'Delete account',
+                    titleColor: cs.error,
+                    chevronColor: cs.error,
+                    onTap: _onDeleteAccount,
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: AppSpacing.xl),
+
+            // ── Data ───────────────────────────────────────────────────────
+            AppSectionCard(
+              header: 'DATA',
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  _SettingsNavRow(
+                    icon: Icons.upload_file_rounded,
+                    iconColor: cs.primary,
+                    title: 'Import leads',
+                    onTap: () => context.push('/import'),
+                  ),
+                  const _SettingsDivider(),
+                  _SettingsNavRow(
+                    icon: Icons.download_rounded,
+                    title: 'Export leads',
+                    onTap: () => context.push('/export'),
+                  ),
+                  const _SettingsDivider(),
+                  _SettingsNavRow(
+                    icon: Icons.restart_alt_rounded,
+                    title: 'Reset dismissed numbers',
+                    onTap: _resetDismissedNumbers,
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: AppSpacing.xl),
+
+            // ── About ──────────────────────────────────────────────────────
+            AppSectionCard(
+              header: 'ABOUT',
+              padding: AppSpacing.cardPadding,
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline_rounded,
+                      size: 20, color: cs.primary),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Text(
+                      'Kiko CRM',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'v1.0.0',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: AppSpacing.xl),
+          ],
+        ),
       ),
     );
   }
@@ -548,7 +828,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       case 'am':
         return 'አማርኛ (Amharic)';
       default:
-        return 'English';
+        return 'English · አማርኛ available';
     }
   }
 
@@ -559,7 +839,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       case 'GR':
         return 'Gregorian';
       case 'BOTH':
-        return 'Both';
+        return 'Both (Ethiopian + Gregorian)';
       default:
         return 'Ethiopian (ዓ.ም)';
     }
@@ -567,117 +847,283 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// _SectionHeader
+// Private row widgets
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, required this.theme});
-  final String title;
-  final ThemeData theme;
+class _SettingsDivider extends StatelessWidget {
+  const _SettingsDivider();
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-      child: Text(
-        title,
-        style: theme.textTheme.labelMedium?.copyWith(
-          color: theme.colorScheme.primary,
-          fontWeight: FontWeight.bold,
-          letterSpacing: 0.8,
+    final cs = Theme.of(context).colorScheme;
+    return Divider(
+      height: 1,
+      thickness: 1,
+      color: cs.outlineVariant.withValues(alpha: 0.5),
+    );
+  }
+}
+
+class _SettingsToggleRow extends StatelessWidget {
+  const _SettingsToggleRow({
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final enabled = onChanged != null;
+
+    return ConstrainedBox(
+      constraints:
+          const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.md,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: enabled ? cs.onSurface : cs.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Switch.adaptive(
+              value: value,
+              onChanged: onChanged,
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// _AutoLockPickerDialog
-// ─────────────────────────────────────────────────────────────────────────────
+class _SettingsNavRow extends StatelessWidget {
+  const _SettingsNavRow({
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.onTap,
+    this.iconColor,
+    this.titleColor,
+    this.chevronColor,
+  });
 
-class _AutoLockPickerDialog extends StatelessWidget {
-  const _AutoLockPickerDialog({required this.currentMs});
-  final int currentMs;
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final VoidCallback? onTap;
+  final Color? iconColor;
+  final Color? titleColor;
+  final Color? chevronColor;
 
   @override
   Widget build(BuildContext context) {
-    return SimpleDialog(
-      title: const Text('Auto-lock'),
-      children: _autoLockOptions.map((opt) {
-        return SimpleDialogOption(
-          onPressed: () => Navigator.of(context).pop(opt.ms),
-          child: Row(
-            children: [
-              Expanded(child: Text(opt.label)),
-              if (opt.ms == currentMs)
-                const Icon(Icons.check, size: 18),
-            ],
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints:
+              const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg,
+              vertical: AppSpacing.md,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 20,
+                  color: iconColor ?? cs.onSurfaceVariant,
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: titleColor ?? cs.onSurface,
+                        ),
+                      ),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (onTap != null)
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: chevronColor ?? cs.onSurfaceVariant,
+                  ),
+              ],
+            ),
           ),
-        );
-      }).toList(),
+        ),
+      ),
     );
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// _LanguagePickerDialog
-// ─────────────────────────────────────────────────────────────────────────────
+class _SheetActionTile extends StatelessWidget {
+  const _SheetActionTile({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.destructive = false,
+  });
 
-class _LanguagePickerDialog extends StatelessWidget {
-  const _LanguagePickerDialog({required this.currentCode});
-  final String currentCode;
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final bool destructive;
 
   @override
   Widget build(BuildContext context) {
-    const options = <({String code, String label})>[
-      (code: 'en', label: 'English'),
-      (code: 'am', label: 'አማርኛ (Amharic)'),
-    ];
-    return SimpleDialog(
-      title: const Text('Language'),
-      children: options.map((opt) {
-        return SimpleDialogOption(
-          onPressed: () => Navigator.of(context).pop(opt.code),
-          child: Row(
-            children: [
-              Expanded(child: Text(opt.label)),
-              if (opt.code == currentCode) const Icon(Icons.check, size: 18),
-            ],
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppRadii.borderMd,
+        child: ConstrainedBox(
+          constraints:
+              const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.md,
+            ),
+            child: Row(
+              children: [
+                Icon(icon, color: iconColor, size: 22),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: destructive ? cs.error : cs.onSurface,
+                        ),
+                      ),
+                      Text(
+                        subtitle,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        );
-      }).toList(),
+        ),
+      ),
     );
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// _CalendarModePickerDialog
-// ─────────────────────────────────────────────────────────────────────────────
+class _SheetSelectTile extends StatelessWidget {
+  const _SheetSelectTile({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
-class _CalendarModePickerDialog extends StatelessWidget {
-  const _CalendarModePickerDialog({required this.currentMode});
-  final String currentMode;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    const options = <({String mode, String label})>[
-      (mode: 'ET', label: 'Ethiopian (ዓ.ም)'),
-      (mode: 'GR', label: 'Gregorian'),
-      (mode: 'BOTH', label: 'Both'),
-    ];
-    return SimpleDialog(
-      title: const Text('Calendar display'),
-      children: options.map((opt) {
-        return SimpleDialogOption(
-          onPressed: () => Navigator.of(context).pop(opt.mode),
-          child: Row(
-            children: [
-              Expanded(child: Text(opt.label)),
-              if (opt.mode == currentMode) const Icon(Icons.check, size: 18),
-            ],
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppRadii.borderMd,
+        child: ConstrainedBox(
+          constraints:
+              const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.md,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight:
+                          selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (selected)
+                  Icon(Icons.check_rounded, size: 20, color: cs.primary),
+              ],
+            ),
           ),
-        );
-      }).toList(),
+        ),
+      ),
     );
   }
 }

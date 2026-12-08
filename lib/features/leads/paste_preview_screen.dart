@@ -12,8 +12,6 @@ import '../../features/parser/phone_normalizer.dart';
 import '../../l10n/app_localizations.dart';
 import 'add_edit_lead_screen.dart';
 import 'lead_draft.dart';
-import 'sections_crud_widget.dart';
-import 'status_chip.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PastePreviewScreen
@@ -715,7 +713,7 @@ class _PastePreviewScreenState extends ConsumerState<PastePreviewScreen> {
               const SizedBox(height: AppSpacing.md),
               InkWell(
                 onTap: () async {
-                  final picked = await StatusPickerBottomSheet.show(
+                  final picked = await AppStatusPickerSheet.show(
                     context,
                     _status,
                   );

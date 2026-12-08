@@ -290,25 +290,71 @@ class _LockScreenState extends ConsumerState<LockScreen>
     );
   }
 
-  void _onForgotPin() {
-    // Phase 9 will wire email OTP here. For now show info dialog.
-    showDialog<void>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Forgot PIN?'),
-        content: const Text(
-          'PIN reset via email OTP will be available after account setup '
-          '(Phase 9). For now, please uninstall and reinstall the app to '
-          'reset all data.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('OK'),
+  Future<void> _onForgotPin() async {
+    final settings = ref.read(appSettingsProvider);
+    final keyService = ref.read(e2eKeyServiceProvider);
+
+    // Determine whether a recovery code hash was saved during setup.
+    // verifyRecoveryCodeLocally throws (not returns false) when no hash exists.
+    bool codeHashStored = false;
+    try {
+      await keyService.verifyRecoveryCodeLocally('');
+      codeHashStored = true; // didn't throw → hash is present on device
+    } catch (_) {
+      codeHashStored = false; // threw → no hash stored
+    }
+
+    if (!mounted) return;
+
+    if (!codeHashStored) {
+      // No recovery code was saved — only option is a manual wipe.
+      await showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('No Recovery Code Found'),
+          content: const Text(
+            'You did not save a recovery code during setup, so the PIN '
+            'cannot be reset without losing your local data.\n\n'
+            'To continue, clear the app data via Android Settings › Apps › '
+            'Kiko › Storage › Clear Storage.',
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    // Show recovery-code entry sheet.
+    if (!mounted) return;
+    final reset = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
+      builder: (_) => _ForgotPinSheet(keyService: keyService),
     );
+
+    if (reset == true && mounted) {
+      // Clear the PIN so the user can set a new one.
+      await settings.clearPin();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('PIN cleared. Set a new PIN in Settings › Security.'),
+            duration: Duration(seconds: 4),
+          ),
+        );
+        // Unlock — user no longer has a PIN blocking them.
+        widget.onAuthenticated();
+      }
+    }
   }
 }
 
@@ -342,6 +388,133 @@ class _PinDots extends StatelessWidget {
           ),
         );
       }),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _ForgotPinSheet
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// Bottom sheet that accepts the user's backup recovery code and verifies it
+// locally (hash comparison via E2EKeyService). On success, pops with `true`
+// so the caller can clear the PIN and let the user set a new one.
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _ForgotPinSheet extends StatefulWidget {
+  const _ForgotPinSheet({required this.keyService});
+
+  final dynamic keyService; // E2EKeyService — imported via app/providers.dart
+
+  @override
+  State<_ForgotPinSheet> createState() => _ForgotPinSheetState();
+}
+
+class _ForgotPinSheetState extends State<_ForgotPinSheet> {
+  final _controller = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final code = _controller.text.trim();
+    if (code.isEmpty) {
+      setState(() => _error = 'Enter your recovery code.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final valid = await widget.keyService.verifyRecoveryCodeLocally(code);
+      if (!mounted) return;
+      if (valid == true) {
+        Navigator.of(context).pop(true);
+      } else {
+        setState(() => _error = 'Recovery code is incorrect. Try again.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Verification failed. Try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final mq = MediaQuery.of(context);
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+          AppSpacing.xl, AppSpacing.xl, AppSpacing.xl, AppSpacing.xl + mq.viewInsets.bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Drag handle
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: cs.outlineVariant,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Text(
+            'Reset PIN with Recovery Code',
+            style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Enter the recovery code you saved during account setup. '
+            'Your data will be preserved — only the PIN lock is removed.',
+            style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          TextField(
+            controller: _controller,
+            enabled: !_busy,
+            autofocus: true,
+            obscureText: true,
+            decoration: InputDecoration(
+              labelText: 'Recovery code',
+              errorText: _error,
+              border: const OutlineInputBorder(),
+              suffixIcon: _busy
+                  ? const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2)),
+                    )
+                  : null,
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          FilledButton(
+            onPressed: _busy ? null : _submit,
+            child: const Text('Verify & Reset PIN'),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
     );
   }
 }
