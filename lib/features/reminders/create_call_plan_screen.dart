@@ -6,6 +6,7 @@ import '../../app/providers.dart';
 import '../../core/db/database.dart';
 import '../../core/models/lead_status.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_content_container.dart';
 import '../../core/widgets/app_status_pill.dart';
 
@@ -234,128 +235,194 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
         child: ListView(
           padding: AppSpacing.screenPadding,
           children: [
-            // ── Date + Time ─────────────────────────────────────────────────
-            const _SectionHeader(title: 'When'),
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
-                Expanded(
-                  child: _PickerTile(
-                    icon: Icons.calendar_today_rounded,
-                    label: 'Date',
-                    value: dateLabel,
-                    onTap: _pickDate,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: _PickerTile(
-                    icon: Icons.access_time_rounded,
-                    label: 'Time',
-                    value: timeLabel,
-                    onTap: _pickTime,
-                  ),
-                ),
-              ],
-            ),
-            if (!_isInFuture) ...[
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Please choose a future date/time.',
-                style: TextStyle(color: cs.error, fontSize: 12),
-              ),
-            ],
-            const SizedBox(height: AppSpacing.lg),
-
-            // ── Lead selection ──────────────────────────────────────────────
-            const _SectionHeader(title: 'Leads (optional)'),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Pin specific leads for this session. '
-              'If none are chosen, leads are selected by filter or due-today logic.',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.people_outline_rounded),
-              label: Text(_selectedLeadIds.isEmpty
-                  ? 'Choose Leads'
-                  : '${_selectedLeadIds.length} lead${_selectedLeadIds.length == 1 ? '' : 's'} selected'),
-              onPressed: _openLeadPicker,
-            ),
-            if (_selectedLeadIds.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.sm),
-              _SelectedLeadChips(
-                selectedIds: _selectedLeadIds,
-                onRemove: (id) => setState(() => _selectedLeadIds.remove(id)),
-              ),
-            ],
-            const SizedBox(height: AppSpacing.lg),
-
-            // ── Business-type filter ────────────────────────────────────────
-            const _SectionHeader(title: 'Business-type filter (optional)'),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Filter leads by business type. Applied only when no specific leads '
-              'are chosen (or after them in priority).',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.filter_list_rounded),
-                    label: Text(
-                      _filterBusinessType ?? 'No filter',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+            // ── SCHEDULE ────────────────────────────────────────────────────
+            AppSectionCard(
+              header: 'SCHEDULE',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'When',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: cs.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
                     ),
-                    onPressed: _openBusinessTypePicker,
                   ),
-                ),
-                if (_filterBusinessType != null) ...[
-                  const SizedBox(width: AppSpacing.xs),
-                  IconButton(
-                    icon: Icon(Icons.clear_rounded, color: cs.error),
-                    tooltip: 'Remove filter',
-                    onPressed: () =>
-                        setState(() => _filterBusinessType = null),
+                  const SizedBox(height: AppSpacing.sm),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _PickerTile(
+                          icon: Icons.calendar_today_rounded,
+                          label: 'Date',
+                          value: dateLabel,
+                          onTap: _pickDate,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: _PickerTile(
+                          icon: Icons.access_time_rounded,
+                          label: 'Time',
+                          value: timeLabel,
+                          onTap: _pickTime,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (!_isInFuture) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'Please choose a future date/time.',
+                      style: TextStyle(color: cs.error, fontSize: 12),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+
+            // ── LEADS ───────────────────────────────────────────────────────
+            AppSectionCard(
+              header: 'LEADS (OPTIONAL)',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  InkWell(
+                    onTap: _openLeadPicker,
+                    borderRadius: AppRadii.borderMd,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                      child: Row(
+                        children: [
+                          Icon(Icons.people_outline_rounded,
+                              size: 22, color: cs.primary),
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Choose Leads',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  _selectedLeadIds.isEmpty
+                                      ? '0 leads selected — all matching leads will be included'
+                                      : '${_selectedLeadIds.length} lead${_selectedLeadIds.length == 1 ? '' : 's'} selected',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(Icons.chevron_right_rounded,
+                              color: cs.onSurfaceVariant),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_selectedLeadIds.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    _SelectedLeadChips(
+                      selectedIds: _selectedLeadIds,
+                      onRemove: (id) =>
+                          setState(() => _selectedLeadIds.remove(id)),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+
+            // ── FILTERS ─────────────────────────────────────────────────────
+            AppSectionCard(
+              header: 'FILTERS (OPTIONAL)',
+              child: Column(
+                children: [
+                  InkWell(
+                    onTap: _openBusinessTypePicker,
+                    borderRadius: AppRadii.borderMd,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                      child: Row(
+                        children: [
+                          Icon(Icons.business_center_outlined,
+                              size: 22, color: cs.primary),
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Business Type',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  _filterBusinessType ?? 'All types',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_filterBusinessType != null)
+                            IconButton(
+                              icon: Icon(Icons.clear_rounded,
+                                  size: 18, color: cs.onSurfaceVariant),
+                              tooltip: 'Clear filter',
+                              onPressed: () =>
+                                  setState(() => _filterBusinessType = null),
+                            )
+                          else
+                            Icon(Icons.expand_more_rounded,
+                                color: cs.onSurfaceVariant),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
-              ],
-            ),
-            const SizedBox(height: AppSpacing.lg),
-
-            // ── Notes ───────────────────────────────────────────────────────
-            const _SectionHeader(title: 'Notes (optional)'),
-            const SizedBox(height: AppSpacing.sm),
-            TextField(
-              controller: _notesCtrl,
-              decoration: const InputDecoration(
-                hintText: 'E.g. "Follow up on Q4 deals"',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.notes_rounded),
               ),
-              minLines: 2,
-              maxLines: 4,
-              textCapitalization: TextCapitalization.sentences,
+            ),
+            const SizedBox(height: AppSpacing.md),
+
+            // ── NOTES ───────────────────────────────────────────────────────
+            AppSectionCard(
+              header: 'NOTES (OPTIONAL)',
+              child: TextField(
+                controller: _notesCtrl,
+                decoration: const InputDecoration(
+                  hintText: 'E.g. "Follow up on Q4 deals"',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.notes_rounded),
+                ),
+                minLines: 2,
+                maxLines: 4,
+                textCapitalization: TextCapitalization.sentences,
+              ),
             ),
             const SizedBox(height: AppSpacing.xxl),
 
-            // ── Save button ─────────────────────────────────────────────────
-            FilledButton.icon(
-              icon: _saving
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.alarm_add_rounded),
-              label: const Text('Schedule Call Plan'),
-              onPressed: _canSave ? _save : null,
+            // ── CTA ─────────────────────────────────────────────────────────
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                icon: _saving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.alarm_add_rounded),
+                label: const Text('Schedule Call Plan'),
+                onPressed: _canSave ? _save : null,
+              ),
             ),
             const SizedBox(height: AppSpacing.xl),
           ],
@@ -443,29 +510,61 @@ class _LeadPickerDialogState extends State<_LeadPickerDialog> {
             final lead = widget.leads[i];
             final checked = _selected.contains(lead.id);
             final status = LeadStatus.fromDb(lead.status);
-            return CheckboxListTile(
-              value: checked,
-              secondary: AppStatusPill(status: status),
-              title: Text(
-                lead.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: lead.businessType != null
-                  ? Text(
-                      lead.businessType!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    )
-                  : null,
-              onChanged: (_) => setState(() {
+            final theme = Theme.of(context);
+            final cs = theme.colorScheme;
+            return InkWell(
+              onTap: () => setState(() {
                 if (checked) {
                   _selected.remove(lead.id);
                 } else {
                   _selected.add(lead.id);
                 }
               }),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm,
+                ),
+                child: Row(
+                  children: [
+                    Checkbox(
+                      value: checked,
+                      onChanged: (_) => setState(() {
+                        if (checked) {
+                          _selected.remove(lead.id);
+                        } else {
+                          _selected.add(lead.id);
+                        }
+                      }),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            lead.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (lead.businessType != null)
+                            Text(
+                              lead.businessType!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    AppStatusPill(status: status),
+                  ],
+                ),
+              ),
             );
           },
         ),
@@ -506,27 +605,23 @@ class _BusinessTypePickerDialog extends StatelessWidget {
       content: SizedBox(
         width: double.maxFinite,
         child: SingleChildScrollView(
-          child: RadioGroup<String>(
-            groupValue: initial ?? '',
-            onChanged: (val) {
-              if (val != null) Navigator.pop(context, val);
-            },
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const RadioListTile<String>(
-                  value: '',
-                  title: Text('No filter'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _TypeOption(
+                label: 'All types',
+                selected: (initial ?? '').isEmpty,
+                onTap: () => Navigator.pop(context, ''),
+              ),
+              const Divider(height: 1),
+              ...types.map(
+                (t) => _TypeOption(
+                  label: t,
+                  selected: initial == t,
+                  onTap: () => Navigator.pop(context, t),
                 ),
-                const Divider(height: 1),
-                ...types.map(
-                  (t) => RadioListTile<String>(
-                    value: t,
-                    title: Text(t),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -544,19 +639,43 @@ class _BusinessTypePickerDialog extends StatelessWidget {
 // Small helper widgets
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title});
+class _TypeOption extends StatelessWidget {
+  const _TypeOption({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
-  final String title;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      title,
-      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            color: Theme.of(context).colorScheme.primary,
-            fontWeight: FontWeight.w700,
-          ),
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.md,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ),
+            if (selected)
+              Icon(Icons.check_circle_rounded, size: 20, color: cs.primary),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -620,6 +739,8 @@ class _PickerTile extends StatelessWidget {
                 ],
               ),
             ),
+            Icon(Icons.chevron_right_rounded,
+                size: 18, color: cs.onSurfaceVariant),
           ],
         ),
       ),

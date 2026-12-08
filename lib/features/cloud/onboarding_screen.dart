@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:io' show Platform;
 
 import '../../app/providers.dart';
+import '../../core/theme/app_tokens.dart';
 import '../security/pin_setup_screen.dart';
 import '../settings/permissions_wizard_screen.dart';
 import 'cloud_auth_service.dart';
@@ -61,6 +62,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     );
   }
 
+  /// Skip cloud account + recovery (C-01 offline path) → PIN step.
+  void _skipCloud() {
+    const pinStep = 3;
+    setState(() => _currentStep = pinStep);
+    _pageController.animateToPage(
+      pinStep,
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeInOut,
+    );
+  }
+
   // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
@@ -81,11 +93,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     _AccountStep(
                       authService: _authService,
                       onAdvance: _advance,
+                      onSkip: _skipCloud,
                     ),
                     _RecoveryStep(
                       authService: _authService,
                       keyService: _keyService,
                       onAdvance: _advance,
+                      onSkip: _advance,
                     ),
                     _PinStep(onAdvance: _advance),
                     _PermissionsStep(onAdvance: _advance),
@@ -133,31 +147,40 @@ class _LanguageStep extends ConsumerWidget {
     final cs = theme.colorScheme;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 32),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(Icons.language_outlined, size: 72, color: cs.primary),
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpacing.xl),
           Text(
-            'Choose Language',
+            'Welcome to Kiko',
             style: theme.textTheme.headlineSmall
                 ?.copyWith(fontWeight: FontWeight.bold),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
           Text(
-            'ቋንቋ ይምረጡ',
-            style: theme.textTheme.titleMedium
+            'Choose your language',
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: cs.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'ቋንቋዎን ይምረጡ',
+            style: theme.textTheme.bodyMedium
                 ?.copyWith(color: cs.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 48),
+          const SizedBox(height: AppSpacing.xxl),
           _LangButton(
             label: 'English',
             onPressed: () => _select(context, ref, 'en'),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.lg),
           _LangButton(
             label: 'አማርኛ (Amharic)',
             onPressed: () => _select(context, ref, 'am'),
@@ -182,8 +205,8 @@ class _LangButton extends StatelessWidget {
       child: FilledButton.tonal(
         style: FilledButton.styleFrom(
           textStyle: Theme.of(context).textTheme.titleMedium,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+          shape: const RoundedRectangleBorder(
+            borderRadius: AppRadii.borderLg,
           ),
         ),
         onPressed: onPressed,
@@ -201,10 +224,12 @@ class _AccountStep extends ConsumerStatefulWidget {
   const _AccountStep({
     required this.authService,
     required this.onAdvance,
+    required this.onSkip,
   });
 
   final CloudAuthService authService;
   final VoidCallback onAdvance;
+  final VoidCallback onSkip;
 
   @override
   ConsumerState<_AccountStep> createState() => _AccountStepState();
@@ -389,27 +414,23 @@ class _AccountStepState extends ConsumerState<_AccountStep>
     }
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 32),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 32),
-          Icon(Icons.cloud_outlined, size: 56, color: cs.primary),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.xxl),
           Text(
-            'Your Account',
+            'Sign In or Create Account',
             style: theme.textTheme.headlineSmall
                 ?.copyWith(fontWeight: FontWeight.bold),
-            textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: AppSpacing.sm),
           Text(
-            'Sign in or create an account to enable cloud backup.',
+            'Cloud backup keeps your leads safe across devices',
             style: theme.textTheme.bodyMedium
                 ?.copyWith(color: cs.onSurfaceVariant),
-            textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpacing.lg),
 
           // ── Tabs ───────────────────────────────────────────────────────────
           TabBar(
@@ -420,7 +441,7 @@ class _AccountStepState extends ConsumerState<_AccountStep>
               Tab(text: 'Sign In'),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpacing.lg),
 
           // ── Email field ────────────────────────────────────────────────────
           TextField(
@@ -431,11 +452,12 @@ class _AccountStepState extends ConsumerState<_AccountStep>
             onChanged: (_) => _clearError(),
             decoration: const InputDecoration(
               labelText: 'Email',
+              hintText: 'e.g. abebe@example.com',
               prefixIcon: Icon(Icons.email_outlined),
               border: OutlineInputBorder(),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.lg),
 
           // ── Password field ─────────────────────────────────────────────────
           TextField(
@@ -445,6 +467,7 @@ class _AccountStepState extends ConsumerState<_AccountStep>
             onChanged: (_) => _clearError(),
             decoration: InputDecoration(
               labelText: 'Password',
+              hintText: 'Min. 8 characters',
               prefixIcon: const Icon(Icons.lock_outline),
               border: const OutlineInputBorder(),
               suffixIcon: IconButton(
@@ -468,7 +491,7 @@ class _AccountStepState extends ConsumerState<_AccountStep>
                 if (_tabController.index != 0) return const SizedBox.shrink();
                 return Column(
                   children: [
-                    const SizedBox(height: 16),
+                    const SizedBox(height: AppSpacing.lg),
                     TextField(
                       controller: _confirmCtrl,
                       obscureText: _obscureConfirm,
@@ -498,7 +521,7 @@ class _AccountStepState extends ConsumerState<_AccountStep>
 
           // ── Error ──────────────────────────────────────────────────────────
           if (_error != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             Text(
               _error!,
               style: theme.textTheme.bodySmall?.copyWith(color: cs.error),
@@ -506,7 +529,7 @@ class _AccountStepState extends ConsumerState<_AccountStep>
             ),
           ],
 
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpacing.lg),
 
           // ── Action button ──────────────────────────────────────────────────
           ListenableBuilder(
@@ -529,7 +552,32 @@ class _AccountStepState extends ConsumerState<_AccountStep>
               );
             },
           ),
-          const SizedBox(height: 32),
+          ListenableBuilder(
+            listenable: _tabController,
+            builder: (context, _) {
+              if (_tabController.index != 0) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: Text(
+                  "We'll send a verification email to confirm your address",
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              );
+            },
+          ),
+          TextButton(
+            onPressed: _loading ? null : widget.onSkip,
+            child: Text(
+              'Skip for now',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xxl),
         ],
       ),
     );
@@ -628,11 +676,13 @@ class _RecoveryStep extends ConsumerStatefulWidget {
     required this.authService,
     required this.keyService,
     required this.onAdvance,
+    required this.onSkip,
   });
 
   final CloudAuthService authService;
   final E2EKeyService keyService;
   final VoidCallback onAdvance;
+  final VoidCallback onSkip;
 
   @override
   ConsumerState<_RecoveryStep> createState() => _RecoveryStepState();
@@ -898,30 +948,24 @@ class _RecoveryStepState extends ConsumerState<_RecoveryStep> {
 
   Widget _buildFirstDevice(ThemeData theme, ColorScheme cs) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 32),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 32),
-          Icon(Icons.shield_outlined, size: 56, color: cs.primary),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.xxl),
           Text(
             'Protect Your Data',
             style: theme.textTheme.headlineSmall
                 ?.copyWith(fontWeight: FontWeight.bold),
-            textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.sm),
           Text(
-            'Kiko uses end-to-end encryption. Your data is encrypted on this '
-            'device before it is uploaded, so only you can read it.\n\n'
-            'Save the recovery code below in a safe place. If you lose access '
-            'to this device, you will need it to restore your data.',
+            "Save this recovery code. You'll need it to restore your data "
+            'on a new device.',
             style: theme.textTheme.bodyMedium
                 ?.copyWith(color: cs.onSurfaceVariant),
-            textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: AppSpacing.lg),
           if (_error != null && _recoveryCode == null)
             Column(
               children: [
@@ -930,7 +974,7 @@ class _RecoveryStepState extends ConsumerState<_RecoveryStep> {
                   style: theme.textTheme.bodySmall?.copyWith(color: cs.error),
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
                 TextButton(
                   onPressed: _bootstrap,
                   child: const Text('Retry'),
@@ -942,7 +986,7 @@ class _RecoveryStepState extends ConsumerState<_RecoveryStep> {
               code: _recoveryCode!,
               onCopy: _onCopy,
             ),
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpacing.lg),
           Row(
             children: [
               Checkbox(
@@ -957,7 +1001,7 @@ class _RecoveryStepState extends ConsumerState<_RecoveryStep> {
                       ? null
                       : () => setState(() => _savedChecked = !_savedChecked),
                   child: Text(
-                    'I have saved my recovery code safely',
+                    'I have saved my recovery code',
                     style: theme.textTheme.bodyMedium,
                   ),
                 ),
@@ -965,14 +1009,14 @@ class _RecoveryStepState extends ConsumerState<_RecoveryStep> {
             ],
           ),
           if (_error != null && _recoveryCode != null) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
             Text(
               _error!,
               style: theme.textTheme.bodySmall?.copyWith(color: cs.error),
               textAlign: TextAlign.center,
             ),
           ],
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpacing.lg),
           FilledButton(
             onPressed: (_savedChecked && !_loading && _recoveryCode != null)
                 ? _onContinueFirstDevice
@@ -985,7 +1029,16 @@ class _RecoveryStepState extends ConsumerState<_RecoveryStep> {
                   )
                 : const Text('Continue'),
           ),
-          const SizedBox(height: 32),
+          TextButton(
+            onPressed: _loading ? null : widget.onSkip,
+            child: Text(
+              'Skip for now',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xxl),
         ],
       ),
     );
@@ -993,20 +1046,20 @@ class _RecoveryStepState extends ConsumerState<_RecoveryStep> {
 
   Widget _buildRestore(ThemeData theme, ColorScheme cs) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 32),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 32),
+          const SizedBox(height: AppSpacing.xxl),
           Icon(Icons.lock_open_outlined, size: 56, color: cs.primary),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.lg),
           Text(
             'Unlock Your Data',
             style: theme.textTheme.headlineSmall
                 ?.copyWith(fontWeight: FontWeight.bold),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           Text(
             'This account already has an encrypted backup key. Enter the '
             'recovery code you saved when you first set up Kiko.'
@@ -1016,7 +1069,7 @@ class _RecoveryStepState extends ConsumerState<_RecoveryStep> {
                 ?.copyWith(color: cs.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: AppSpacing.xl),
           TextField(
             controller: _restoreCodeCtrl,
             autocorrect: false,
@@ -1094,27 +1147,62 @@ class _RecoveryCodeBox extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
+        color: cs.surfaceContainerLowest,
+        borderRadius: AppRadii.borderXl,
         border: Border.all(color: cs.outlineVariant),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SelectableText(
-            code,
-            style: theme.textTheme.bodyLarge?.copyWith(
-              fontFamily: 'monospace',
-              letterSpacing: 1.4,
+          Text(
+            'RECOVERY CODE',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: cs.onSurfaceVariant,
+              letterSpacing: 1.2,
               fontWeight: FontWeight.w600,
             ),
-            textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 12),
-          TextButton.icon(
+          const SizedBox(height: AppSpacing.md),
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest,
+              borderRadius: AppRadii.borderLg,
+            ),
+            child: SelectableText(
+              code,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontFamily: 'monospace',
+                letterSpacing: 1.4,
+                fontWeight: FontWeight.w600,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          FilledButton.tonalIcon(
             onPressed: onCopy,
-            icon: const Icon(Icons.copy_outlined, size: 18),
-            label: const Text('Copy'),
+            icon: const Icon(Icons.content_copy_rounded, size: 18),
+            label: const Text('Copy Code'),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.info_outline_rounded,
+                  size: 18, color: cs.onSurfaceVariant),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  'Store this somewhere safe. Without it, encrypted data '
+                  'cannot be recovered.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -1155,19 +1243,19 @@ class _PinStepState extends State<_PinStep> {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 32),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(Icons.lock_outline_rounded, size: 72, color: cs.primary),
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpacing.xl),
           Text(
             'Add a Lock',
             style: theme.textTheme.headlineSmall
                 ?.copyWith(fontWeight: FontWeight.bold),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           Text(
             'Set a 4-digit PIN to prevent unauthorised access to your leads '
             'and call data.',
@@ -1175,7 +1263,7 @@ class _PinStepState extends State<_PinStep> {
                 ?.copyWith(color: cs.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 48),
+          const SizedBox(height: AppSpacing.xxl),
           SizedBox(
             width: double.infinity,
             child: FilledButton(
@@ -1183,10 +1271,14 @@ class _PinStepState extends State<_PinStep> {
               child: const Text('Set Up PIN'),
             ),
           ),
-          const SizedBox(height: 12),
           TextButton(
             onPressed: widget.onAdvance,
-            child: const Text('Skip'),
+            child: Text(
+              'Skip',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: cs.onSurfaceVariant,
+              ),
+            ),
           ),
         ],
       ),
@@ -1221,6 +1313,7 @@ class _PermissionsStepState extends State<_PermissionsStep> {
       return _WizardWrapper(
         child: PermissionsWizardScreen(
           key: const ValueKey('permissions-wizard'),
+          embedded: true,
         ),
         onDone: () {
           setState(() => _inWizard = false);
@@ -1229,110 +1322,150 @@ class _PermissionsStepState extends State<_PermissionsStep> {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 32),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(Icons.security_outlined, size: 72, color: cs.primary),
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpacing.xxl),
           Text(
             'Allow Permissions',
             style: theme.textTheme.headlineSmall
                 ?.copyWith(fontWeight: FontWeight.bold),
-            textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.sm),
           Text(
-            'Kiko needs a few permissions to identify callers, show the '
-            'overlay, and remind you to follow up with leads.',
+            'Kiko works best with these permissions. You can change them in '
+            'Settings.',
             style: theme.textTheme.bodyMedium
                 ?.copyWith(color: cs.onSurfaceVariant),
-            textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 20),
-          _PermissionBullet(
-            icon: Icons.call_outlined,
-            label: 'Call screening — identify callers',
+          const SizedBox(height: AppSpacing.lg),
+          _PermissionRow(
+            icon: Icons.phone_in_talk_rounded,
+            title: 'Call Screening',
+            subtitle: "See who's calling in real time",
+            required: true,
           ),
-          _PermissionBullet(
-            icon: Icons.layers_outlined,
-            label: 'Overlay — show info during calls',
+          _PermissionRow(
+            icon: Icons.layers_rounded,
+            title: 'Display Over Apps',
+            subtitle: 'Show live caller card during calls',
+            required: true,
           ),
-          _PermissionBullet(
-            icon: Icons.history_outlined,
-            label: 'Call log — link calls to leads',
+          _PermissionRow(
+            icon: Icons.history_rounded,
+            title: 'Call Log Access',
+            subtitle: 'Enrich call history with lead info',
           ),
-          _PermissionBullet(
-            icon: Icons.notifications_outlined,
-            label: 'Notifications — reminders & alerts',
+          _PermissionRow(
+            icon: Icons.notifications_rounded,
+            title: 'Notifications',
+            subtitle: 'Reminders and follow-up alerts',
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: AppSpacing.lg),
           // ── Recording consent ──────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.info_outline,
-                  size: 18,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Kiko does not record calls. It links to your phone\'s '
-                    'built-in call recordings. You are responsible for '
-                    'complying with local recording consent laws.',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.info_outline, size: 18, color: cs.onSurfaceVariant),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Text(
+                  'Kiko does not record calls. It links to your phone\'s '
+                  'built-in call recordings. You are responsible for '
+                  'complying with local recording consent laws.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: () => setState(() => _inWizard = true),
-              child: const Text('Grant Permissions'),
-            ),
+          const SizedBox(height: AppSpacing.xl),
+          FilledButton(
+            onPressed: () => setState(() => _inWizard = true),
+            child: const Text('Grant Permissions'),
           ),
-          const SizedBox(height: 12),
           TextButton(
             onPressed: widget.onAdvance,
-            child: const Text('Skip for Now'),
+            child: Text(
+              'Skip for Now',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: cs.onSurfaceVariant,
+              ),
+            ),
           ),
+          const SizedBox(height: AppSpacing.xxl),
         ],
       ),
     );
   }
 }
 
-class _PermissionBullet extends StatelessWidget {
-  const _PermissionBullet({required this.icon, required this.label});
+class _PermissionRow extends StatelessWidget {
+  const _PermissionRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.required = false,
+  });
 
   final IconData icon;
-  final String label;
+  final String title;
+  final String subtitle;
+  final bool required;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.8)),
+        ),
+      ),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: cs.primary),
-          const SizedBox(width: 12),
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: cs.primaryContainer,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 20, color: cs.primary),
+          ),
+          const SizedBox(width: AppSpacing.md),
           Expanded(
-            child: Text(
-              label,
-              style: Theme.of(context).textTheme.bodyMedium,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
           ),
+          if (required)
+            Text(
+              'Required',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: cs.error,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
         ],
       ),
     );
@@ -1405,39 +1538,39 @@ class _DoneStep extends ConsumerWidget {
     final cs = theme.colorScheme;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 32),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            width: 96,
-            height: 96,
+            width: 80,
+            height: 80,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: cs.primaryContainer,
+              color: cs.secondaryContainer,
             ),
             child: Icon(
-              Icons.check_rounded,
-              size: 56,
-              color: cs.onPrimaryContainer,
+              Icons.check_circle_rounded,
+              size: 40,
+              color: cs.secondary,
             ),
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: AppSpacing.xl),
           Text(
             "You're all set!",
             style: theme.textTheme.headlineMedium
                 ?.copyWith(fontWeight: FontWeight.bold),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.sm),
           Text(
-            'Your data is encrypted and backed up. '
-            'Kiko is ready to help you manage your leads.',
+            'Your leads are ready to capture. Start adding customers and '
+            'tracking your pipeline.',
             style: theme.textTheme.bodyMedium
                 ?.copyWith(color: cs.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 48),
+          const SizedBox(height: AppSpacing.xl),
           SizedBox(
             width: double.infinity,
             child: FilledButton(
@@ -1471,11 +1604,11 @@ class _StepDots extends StatelessWidget {
         final active = i == current;
         return AnimatedContainer(
           duration: const Duration(milliseconds: 250),
-          margin: const EdgeInsets.symmetric(horizontal: 4),
-          width: active ? 20 : 8,
+          margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+          width: active ? 24 : 8,
           height: 8,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: AppRadii.borderPill,
             color: active ? cs.primary : cs.outlineVariant,
           ),
         );

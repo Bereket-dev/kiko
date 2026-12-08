@@ -318,12 +318,14 @@ class AppHeroPin extends StatelessWidget {
   }
 }
 
-// ── AppCard (backward-compat alias) ──────────────────────────────────────────
+// ── AppCard (deprecated) ─────────────────────────────────────────────────────
 //
-// Retained so existing call sites that import AppCard compile unchanged.
-// New code should prefer AppPinCard / AppSectionCard / AppHeroPin.
+// Prefer AppPinCard / AppSectionCard / AppHeroPin. Kept temporarily so older
+// tests that still construct AppCard compile; remove once callers are gone.
 
+@Deprecated('Use AppPinCard, AppSectionCard, or AppHeroPin instead')
 class AppCard extends StatelessWidget {
+  @Deprecated('Use AppPinCard, AppSectionCard, or AppHeroPin instead')
   const AppCard({
     super.key,
     required this.child,

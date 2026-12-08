@@ -8,7 +8,7 @@ import 'package:kiko/core/pigeon/api_shims.dart';
 import 'package:kiko/core/pigeon/call_log_api.g.dart';
 import 'package:kiko/core/settings/app_settings.dart';
 import 'package:kiko/core/theme/app_theme.dart';
-import 'package:kiko/core/widgets/app_card.dart';
+import 'package:kiko/core/widgets/app_card.dart'; // AppPinCard
 import 'package:kiko/features/calls/recent_calls_screen.dart';
 import 'package:kiko/features/calls/recording_player_widget.dart';
 import 'package:kiko/l10n/app_localizations.dart';
@@ -110,7 +110,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(AppCard), findsOneWidget);
+      expect(find.byType(AppPinCard), findsOneWidget);
       expect(find.text('recording_123.m4a'), findsOneWidget);
       expect(find.text('01:15'), findsOneWidget);
       expect(find.text('External player'), findsOneWidget);
@@ -138,7 +138,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(AppCard), findsOneWidget);
+      expect(find.byType(AppPinCard), findsOneWidget);
       expect(find.text('deleted.m4a'), findsOneWidget);
       expect(find.text('File not found'), findsOneWidget);
       expect(find.text('Re-attach'), findsOneWidget);

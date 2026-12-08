@@ -646,7 +646,7 @@ class _StepConflictsState extends State<_StepConflicts> {
 
           if (conflictRows.isNotEmpty) ...[
             // Apply-all policy
-            AppCard(
+            AppSectionCard(
               margin: const EdgeInsets.only(bottom: AppSpacing.md),
               padding: const EdgeInsets.all(AppSpacing.md),
               child: Column(
@@ -688,7 +688,7 @@ class _StepConflictsState extends State<_StepConflicts> {
                   final row = conflictRows[i];
                   final action = widget.actions[row.rowIndex] ??
                       ImportConflictAction.keepExisting;
-                  return AppCard(
+                  return AppPinCard(
                     margin: const EdgeInsets.only(bottom: AppSpacing.sm),
                     padding: const EdgeInsets.all(AppSpacing.md),
                     child: Column(

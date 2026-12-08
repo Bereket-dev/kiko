@@ -210,7 +210,14 @@ const _steps = <_PermissionStep>[
 // ─────────────────────────────────────────────────────────────────────────────
 
 class PermissionsWizardScreen extends ConsumerStatefulWidget {
-  const PermissionsWizardScreen({super.key});
+  const PermissionsWizardScreen({
+    super.key,
+    this.embedded = false,
+  });
+
+  /// When true (onboarding embed), hide the local step progress bar so it
+  /// doesn't stack with the parent onboarding dots.
+  final bool embedded;
 
   @override
   ConsumerState<PermissionsWizardScreen> createState() =>
@@ -319,38 +326,39 @@ class _PermissionsWizardScreenState
       ),
       body: Column(
         children: [
-          // ── Step progress indicator ────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-            child: Row(
-              children: List.generate(_steps.length, (i) {
-                final isActive = i == _currentStep;
-                final isDone = i < _currentStep;
-                return Expanded(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    height: 4,
-                    margin: const EdgeInsets.symmetric(horizontal: 2),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(2),
-                      color: isDone
-                          ? cs.primary
-                          : isActive
-                              ? cs.primary.withValues(alpha: 0.6)
-                              : cs.outlineVariant,
+          // ── Step progress indicator (hidden when embedded in onboarding) ───
+          if (!widget.embedded) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              child: Row(
+                children: List.generate(_steps.length, (i) {
+                  final isActive = i == _currentStep;
+                  final isDone = i < _currentStep;
+                  return Expanded(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      height: 4,
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(2),
+                        color: isDone
+                            ? cs.primary
+                            : isActive
+                                ? cs.primary.withValues(alpha: 0.6)
+                                : cs.outlineVariant,
+                      ),
                     ),
-                  ),
-                );
-              }),
+                  );
+                }),
+              ),
             ),
-          ),
-          Text(
-            'Step ${_currentStep + 1} of ${_steps.length}',
-            style: theme.textTheme.labelSmall
-                ?.copyWith(color: cs.onSurfaceVariant),
-          ),
-
-          const SizedBox(height: 8),
+            Text(
+              'Step ${_currentStep + 1} of ${_steps.length}',
+              style: theme.textTheme.labelSmall
+                  ?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 8),
+          ],
 
           // ── Step content ───────────────────────────────────────────────────
           Expanded(

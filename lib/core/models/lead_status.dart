@@ -41,24 +41,43 @@ enum LeadStatus {
     }
   }
 
+  /// Prefer [AppStatusColors.forStatus] for theme-aware fg/bg pairs.
+  @Deprecated('Use AppStatusColors.forStatus for light/dark aware colors')
   Color get color {
     switch (this) {
       case LeadStatus.newLead:
-        return const Color(0xFF1565C0); // blue
+        return const Color(0xFF0D47A1);
       case LeadStatus.contacted:
-        return const Color(0xFF6A1B9A); // purple
+        return const Color(0xFF4A148C);
       case LeadStatus.interested:
-        return const Color(0xFF00838F); // teal
+        return const Color(0xFF00695C);
       case LeadStatus.followUp:
-        return const Color(0xFF558B2F); // light green
+        return const Color(0xFF2D6A4F);
       case LeadStatus.won:
-        return const Color(0xFF2E7D32); // green
+        return const Color(0xFF1B5E20);
       case LeadStatus.lost:
-        return const Color(0xFFC62828); // red
+        return const Color(0xFF9E3D1C); // darkened to match AppStatusColors.lightLostFg (WCAG 4.5:1)
     }
   }
 
-  Color get backgroundColor => color.withValues(alpha: 0.12);
+  /// Prefer [AppStatusColors.forStatus] for theme-aware fg/bg pairs.
+  @Deprecated('Use AppStatusColors.forStatus for light/dark aware colors')
+  Color get backgroundColor {
+    switch (this) {
+      case LeadStatus.newLead:
+        return const Color(0xFFE3F2FD);
+      case LeadStatus.contacted:
+        return const Color(0xFFF3E5F5);
+      case LeadStatus.interested:
+        return const Color(0xFFE0F2F1);
+      case LeadStatus.followUp:
+        return const Color(0xFFD8EFDF);
+      case LeadStatus.won:
+        return const Color(0xFFE8F5E9);
+      case LeadStatus.lost:
+        return const Color(0xFFFAE0D6);
+    }
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

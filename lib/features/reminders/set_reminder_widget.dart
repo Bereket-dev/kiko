@@ -216,7 +216,7 @@ class _SetReminderSheetState extends ConsumerState<_SetReminderSheet> {
                 ),
               ),
             ),
-            // ── Header ────────────────────────────────────────────────────────
+            // ── Header — matches set-reminder-sheet.html ─────────────────────
             Row(
               children: [
                 Expanded(
@@ -237,7 +237,7 @@ class _SetReminderSheetState extends ConsumerState<_SetReminderSheet> {
             ),
             const SizedBox(height: 2),
             Text(
-              widget.leadName,
+              'for ${widget.leadName}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodyMedium
@@ -245,40 +245,41 @@ class _SetReminderSheetState extends ConsumerState<_SetReminderSheet> {
             ),
             const SizedBox(height: AppSpacing.lg),
 
-            // ── Date + Time row ───────────────────────────────────────────────
-            Row(
-              children: [
-                Expanded(
-                  child: _PickerTile(
-                    icon: Icons.calendar_today_rounded,
-                    label: 'Date',
-                    value: dateLabel,
-                    onTap: _pickDate,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: _PickerTile(
-                    icon: Icons.access_time_rounded,
-                    label: 'Time',
-                    value: timeLabel,
-                    onTap: _pickTime,
-                  ),
-                ),
-              ],
+            // ── Date + Time rows ──────────────────────────────────────────────
+            _PickerTile(
+              icon: Icons.calendar_today_rounded,
+              value: dateLabel,
+              onTap: _pickDate,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            _PickerTile(
+              icon: Icons.schedule_rounded,
+              value: timeLabel,
+              onTap: _pickTime,
             ),
             const SizedBox(height: AppSpacing.md),
 
-            // ── Notes field ───────────────────────────────────────────────────
+            // ── Notes field — matches set-reminder-sheet.html ─────────────────
             TextField(
               controller: _notesCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Notes (optional)',
-                hintText: 'What do you want to remember?',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.notes_rounded),
+              decoration: InputDecoration(
+                hintText: 'Remind me to…',
+                filled: true,
+                fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                border: OutlineInputBorder(
+                  borderRadius: AppRadii.borderMd,
+                  borderSide: BorderSide(color: cs.outlineVariant),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: AppRadii.borderMd,
+                  borderSide: BorderSide(color: cs.outlineVariant),
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.lg,
+                  vertical: AppSpacing.md,
+                ),
               ),
-              minLines: 2,
+              minLines: 3,
               maxLines: 4,
               textCapitalization: TextCapitalization.sentences,
             ),
@@ -293,24 +294,33 @@ class _SetReminderSheetState extends ConsumerState<_SetReminderSheet> {
                   style: TextStyle(color: cs.error, fontSize: 12),
                 ),
               ),
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpacing.lg),
 
-            // ── Save button ───────────────────────────────────────────────────
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                icon: _saving
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.alarm_add_rounded),
-                label: Text(widget.existing != null
-                    ? 'Update Reminder'
-                    : 'Set Reminder'),
-                onPressed: (_isInFuture && !_saving) ? _save : null,
-              ),
+            // ── Cancel + Save — equal flex per set-reminder-sheet.html ────────
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _saving ? null : () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: (_isInFuture && !_saving) ? _save : null,
+                    child: _saving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(widget.existing != null
+                            ? 'Update Reminder'
+                            : 'Save Reminder'),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -326,13 +336,11 @@ class _SetReminderSheetState extends ConsumerState<_SetReminderSheet> {
 class _PickerTile extends StatelessWidget {
   const _PickerTile({
     required this.icon,
-    required this.label,
     required this.value,
     required this.onTap,
   });
 
   final IconData icon;
-  final String label;
   final String value;
   final VoidCallback onTap;
 
@@ -340,46 +348,32 @@ class _PickerTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    // Border-bottom row — matches set-reminder-sheet.html picker rows.
     return InkWell(
       onTap: onTap,
-      borderRadius: AppRadii.borderMd,
       child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.sm,
-        ),
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
         decoration: BoxDecoration(
-          color: cs.surfaceContainerLowest,
-          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6)),
-          borderRadius: AppRadii.borderMd,
+          border: Border(
+            bottom: BorderSide(
+              color: cs.outlineVariant.withValues(alpha: 0.8),
+            ),
+          ),
         ),
         child: Row(
           children: [
             Icon(icon, size: 20, color: cs.primary),
-            const SizedBox(width: AppSpacing.sm),
+            const SizedBox(width: AppSpacing.md),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall
-                        ?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                ],
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium,
               ),
             ),
+            Icon(Icons.chevron_right_rounded,
+                size: 18, color: cs.onSurfaceVariant),
           ],
         ),
       ),

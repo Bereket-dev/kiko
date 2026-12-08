@@ -753,12 +753,18 @@ class _PhonesField extends StatelessWidget {
           final isPrimary =
               ph.isPrimary || (i == 0 && !phones.any((p) => p.isPrimary));
 
-          // Theme primaryContainer/onPrimaryContainer keeps contrast in dark.
-          final fill =
-              isPrimary ? cs.primaryContainer : cs.surfaceContainerLowest;
-          final fg = isPrimary ? cs.onPrimaryContainer : cs.onSurface;
-          final iconFg =
-              isPrimary ? cs.onPrimaryContainer : cs.onSurfaceVariant;
+          // Light: soft primaryContainer fill. Dark: high-contrast surface +
+          // primary border (avoids muddy low-contrast tint on dark pins).
+          final isDark = cs.brightness == Brightness.dark;
+          final fill = isPrimary
+              ? (isDark ? cs.surfaceContainerHigh : cs.primaryContainer)
+              : cs.surfaceContainerLowest;
+          final fg = isPrimary
+              ? (isDark ? cs.primary : cs.onPrimaryContainer)
+              : cs.onSurface;
+          final iconFg = isPrimary
+              ? (isDark ? cs.primary : cs.onPrimaryContainer)
+              : cs.onSurfaceVariant;
 
           return Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -766,11 +772,11 @@ class _PhonesField extends StatelessWidget {
               decoration: BoxDecoration(
                 color: fill,
                 borderRadius: AppRadii.borderLg,
-                border: isPrimary
-                    ? null
-                    : Border.all(
-                        color: cs.outlineVariant.withValues(alpha: 0.5),
-                      ),
+                border: Border.all(
+                  color: isPrimary
+                      ? cs.primary.withValues(alpha: isDark ? 0.7 : 0.35)
+                      : cs.outlineVariant.withValues(alpha: 0.5),
+                ),
               ),
               padding: const EdgeInsets.fromLTRB(
                 AppSpacing.md,

@@ -147,14 +147,14 @@ void main() {
     });
   });
 
-  group('AppCard Widget Tests', () {
+  group('AppPinCard Widget Tests', () {
     testWidgets('Renders content and handles tap', (tester) async {
       var tapped = false;
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light,
           home: Scaffold(
-            body: AppCard(
+            body: AppPinCard(
               onTap: () => tapped = true,
               child: const Text('Card Content'),
             ),
@@ -433,7 +433,7 @@ void main() {
                           ),
                           const SizedBox(height: AppSpacing.md),
                           // Card with long Amharic text
-                          AppCard(
+                          AppPinCard(
                             onTap: () {},
                             child: const Text(
                               'የደንበኛ መረጃ ዝርዝር እና የክትትል ማስታወሻዎች ሙሉ በሙሉ የሚታዩበት Bento ካርድ።',

@@ -132,25 +132,43 @@ class AppStatusPickerSheet extends StatelessWidget {
         children: LeadStatus.values.map((s) {
           final isSelected = s == currentStatus;
           final c = AppStatusColors.forStatus(s, isDark: isDark);
-          return ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Container(
-              width: 24,
-              height: 24,
-              decoration: BoxDecoration(
-                color: c.background,
-                shape: BoxShape.circle,
-                border: Border.all(color: c.foreground, width: 2),
+          return InkWell(
+            onTap: () => Navigator.of(context).pop(s),
+            borderRadius: AppRadii.borderMd,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: AppSpacing.minTouchTarget,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: c.background,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: c.foreground, width: 2),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Text(
+                        s.label,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          fontWeight: isSelected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    if (isSelected)
+                      Icon(Icons.check_circle_rounded, color: cs.primary),
+                  ],
+                ),
               ),
             ),
-            title: Text(s.label,
-                style: theme.textTheme.bodyLarge?.copyWith(
-                    fontWeight:
-                        isSelected ? FontWeight.w700 : FontWeight.w500)),
-            trailing: isSelected
-                ? Icon(Icons.check_circle_rounded, color: cs.primary)
-                : null,
-            onTap: () => Navigator.of(context).pop(s),
           );
         }).toList(),
       ),

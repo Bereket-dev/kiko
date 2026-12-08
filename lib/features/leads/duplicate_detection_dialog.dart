@@ -5,6 +5,7 @@ import '../../core/models/lead_status.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_status_pill.dart';
+import '../../core/widgets/lead_avatar.dart';
 import '../../l10n/app_localizations.dart';
 import 'lead_draft.dart';
 
@@ -248,7 +249,10 @@ class _DuplicateDetectionDialogState extends State<DuplicateDetectionDialog> {
                                   visualDensity: VisualDensity.compact,
                                 ),
                                 const SizedBox(width: AppSpacing.xs),
-                                _InitialsAvatar(name: lead.name),
+                                LeadAvatar(
+                                  name: lead.name,
+                                  size: AppSpacing.pinAvatarSm,
+                                ),
                                 const SizedBox(width: AppSpacing.sm),
                                 Expanded(
                                   child: Column(
@@ -452,59 +456,6 @@ class _LeadCard extends StatelessWidget {
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _InitialsAvatar — hashed-colour circle with name initials
-// ─────────────────────────────────────────────────────────────────────────────
-
-const _kAvatarPairs = <(Color, Color)>[
-  (Color(0xFFE3F2FD), Color(0xFF1565C0)),
-  (Color(0xFFFCE4EC), Color(0xFFC2185B)),
-  (Color(0xFFE8F5E9), Color(0xFF2E7D32)),
-  (Color(0xFFFFF3E0), Color(0xFFE65100)),
-  (Color(0xFFF3E5F5), Color(0xFF6A1B9A)),
-  (Color(0xFFE0F2F1), Color(0xFF00695C)),
-  (Color(0xFFFFF8E1), Color(0xFF795548)),
-  (Color(0xFFECE8E3), Color(0xFF3E2723)),
-];
-
-(Color, Color) _avatarColors(String name) {
-  if (name.isEmpty) return _kAvatarPairs[0];
-  final idx =
-      name.codeUnits.fold(0, (sum, c) => sum + c) % _kAvatarPairs.length;
-  return _kAvatarPairs[idx];
-}
-
-String _initials(String name) {
-  final parts = name.trim().split(RegExp(r'\s+'));
-  if (parts.isEmpty || parts.first.isEmpty) return '?';
-  if (parts.length == 1) return parts.first[0].toUpperCase();
-  return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
-}
-
-class _InitialsAvatar extends StatelessWidget {
-  const _InitialsAvatar({required this.name});
-
-  final String name;
-  static const double size = 36;
-
-  @override
-  Widget build(BuildContext context) {
-    final (bg, fg) = _avatarColors(name);
-    return CircleAvatar(
-      radius: size / 2,
-      backgroundColor: bg,
-      child: Text(
-        _initials(name),
-        style: TextStyle(
-          color: fg,
-          fontWeight: FontWeight.w700,
-          fontSize: 13,
-        ),
       ),
     );
   }

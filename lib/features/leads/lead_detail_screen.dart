@@ -679,9 +679,14 @@ class _LeadDetailContent extends ConsumerWidget {
                     error: (e, _) => Text('Failed to load phones: $e'),
                     data: (phones) {
                       if (phones.isEmpty) {
-                        return Text(
-                          'No phone numbers recorded',
-                          style: TextStyle(color: cs.outline),
+                        return SizedBox(
+                          width: double.infinity,
+                          child: Text(
+                            'No phone numbers recorded',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
                         );
                       }
                       return Column(

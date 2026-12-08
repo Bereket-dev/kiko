@@ -161,7 +161,7 @@ abstract final class AppStatusColors {
   static const Color lightFollowUpBg   = Color(0xFFD8EFDF);
   static const Color lightWonFg        = Color(0xFF1B5E20);
   static const Color lightWonBg        = Color(0xFFE8F5E9);
-  static const Color lightLostFg       = Color(0xFFC45C3A);
+  static const Color lightLostFg       = Color(0xFF9E3D1C); // darkened for WCAG 4.5:1 on lightLostBg (#5.32:1 vs prior 3.38:1)
   static const Color lightLostBg       = Color(0xFFFAE0D6);
 
   // Dark

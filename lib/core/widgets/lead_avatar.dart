@@ -7,6 +7,8 @@ import '../theme/app_tokens.dart';
 /// Hashed-colour initials circle, or photo when [imagePath] exists on disk.
 ///
 /// Shared across leads list, search, detail, merge, and duplicate dialogs.
+/// Light mode uses soft pastel fills; dark mode uses muted board-toned fills
+/// so avatars don't glow on dark pin cards.
 class LeadAvatar extends StatelessWidget {
   const LeadAvatar({
     super.key,
@@ -19,7 +21,7 @@ class LeadAvatar extends StatelessWidget {
   final String? imagePath;
   final double size;
 
-  static const _pairs = <(Color, Color)>[
+  static const _lightPairs = <(Color, Color)>[
     (Color(0xFFD8EFDF), Color(0xFF2D6A4F)),
     (Color(0xFFE3F2FD), Color(0xFF0D47A1)),
     (Color(0xFFFAE0D6), Color(0xFFC45C3A)),
@@ -28,11 +30,22 @@ class LeadAvatar extends StatelessWidget {
     (Color(0xFFFFF3E0), Color(0xFFE65100)),
   ];
 
-  static (Color, Color) colorsFor(String name) {
-    if (name.isEmpty) return _pairs[0];
+  /// Dark pairs: muted fills + lightened foregrounds for WCAG on dark pins.
+  static const _darkPairs = <(Color, Color)>[
+    (Color(0xFF1B4332), Color(0xFF95D5B2)),
+    (Color(0xFF0A2B60), Color(0xFF90CAF9)),
+    (Color(0xFF4A1E0D), Color(0xFFE8956C)),
+    (Color(0xFF380E54), Color(0xFFCE93D8)),
+    (Color(0xFF00332E), Color(0xFF80CBC4)),
+    (Color(0xFF4A2800), Color(0xFFFFB74D)),
+  ];
+
+  static (Color, Color) colorsFor(String name, {required bool isDark}) {
+    final pairs = isDark ? _darkPairs : _lightPairs;
+    if (name.isEmpty) return pairs[0];
     final idx =
-        name.codeUnits.fold(0, (sum, c) => sum + c) % _pairs.length;
-    return _pairs[idx];
+        name.codeUnits.fold(0, (sum, c) => sum + c) % pairs.length;
+    return pairs[idx];
   }
 
   static String initials(String name) {
@@ -44,7 +57,8 @@ class LeadAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (bg, fg) = colorsFor(name);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final (bg, fg) = colorsFor(name, isDark: isDark);
 
     if (imagePath != null) {
       final file = File(imagePath!);

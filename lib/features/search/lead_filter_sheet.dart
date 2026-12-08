@@ -140,10 +140,18 @@ class _LeadFilterSheetState extends State<LeadFilterSheet> {
                       runSpacing: AppSpacing.xs,
                       children: LeadStatus.values.map((s) {
                         final selected = _filter.statuses.contains(s);
+                        final isDark =
+                            Theme.of(context).brightness == Brightness.dark;
+                        final colors =
+                            AppStatusColors.forStatus(s, isDark: isDark);
                         return FilterChip(
                           label: Text(s.label),
                           selected: selected,
-                          selectedColor: s.backgroundColor,
+                          selectedColor: colors.background,
+                          checkmarkColor: colors.foreground,
+                          labelStyle: TextStyle(
+                            color: selected ? colors.foreground : null,
+                          ),
                           onSelected: (v) => setState(() {
                             final set = {..._filter.statuses};
                             v ? set.add(s) : set.remove(s);

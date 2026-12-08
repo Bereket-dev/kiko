@@ -454,25 +454,15 @@ class _PastePreviewScreenState extends ConsumerState<PastePreviewScreen> {
     required ThemeData theme,
     required bool rawTextChangedAfterParse,
   }) {
-    final cs = theme.colorScheme;
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.md),
+    return AppSectionCard(
+      header: l10n.rawTextCardTitle.toUpperCase(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header row with title & actions
+          // Header actions
           Row(
             children: [
-              Icon(Icons.notes_rounded, size: 20, color: cs.primary),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  l10n.rawTextCardTitle,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
+              const Spacer(),
               // Paste button
               IconButton(
                 tooltip: l10n.pasteFromClipboard,
@@ -595,8 +585,8 @@ class _PastePreviewScreenState extends ConsumerState<PastePreviewScreen> {
     AppLocalizations l10n,
     ColorScheme cs,
   ) {
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.md),
+    return AppPinCard(
+      enablePressScale: false,
       child: Column(
         children: [
           Icon(Icons.error_outline_rounded, size: 36, color: cs.error),
@@ -635,8 +625,8 @@ class _PastePreviewScreenState extends ConsumerState<PastePreviewScreen> {
     AppLocalizations l10n,
     ColorScheme cs,
   ) {
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.md),
+    return AppPinCard(
+      enablePressScale: false,
       child: Row(
         children: [
           Icon(Icons.search_off_rounded, size: 28, color: cs.secondary),
@@ -677,18 +667,11 @@ class _PastePreviewScreenState extends ConsumerState<PastePreviewScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // ── Name & Business Type Card ────────────────────────────────────────
-        AppCard(
-          padding: const EdgeInsets.all(AppSpacing.md),
+        AppSectionCard(
+          header: l10n.detectedFieldsTitle.toUpperCase(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                l10n.detectedFieldsTitle,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
               TextField(
                 controller: _nameCtrl,
                 textCapitalization: TextCapitalization.words,
@@ -745,20 +728,14 @@ class _PastePreviewScreenState extends ConsumerState<PastePreviewScreen> {
         const SizedBox(height: AppSpacing.md),
 
         // ── Phones Card ──────────────────────────────────────────────────────
-        AppCard(
-          padding: const EdgeInsets.all(AppSpacing.md),
+        AppSectionCard(
+          header: l10n.phonesLabel.toUpperCase(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  Text(
-                    l10n.phonesLabel,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
                   ActionChip(
                     avatar: const Icon(Icons.add_rounded, size: 16),
                     label: Text(l10n.confirm),
@@ -831,20 +808,14 @@ class _PastePreviewScreenState extends ConsumerState<PastePreviewScreen> {
         const SizedBox(height: AppSpacing.md),
 
         // ── Sections Card ────────────────────────────────────────────────────
-        AppCard(
-          padding: const EdgeInsets.all(AppSpacing.md),
+        AppSectionCard(
+          header: l10n.sectionsLabel.toUpperCase(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  Text(
-                    l10n.sectionsLabel,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
                   TextButton.icon(
                     icon: const Icon(Icons.add_rounded, size: 16),
                     label: Text(l10n.addSection),
@@ -877,18 +848,11 @@ class _PastePreviewScreenState extends ConsumerState<PastePreviewScreen> {
 
         // ── Notes Card ───────────────────────────────────────────────────────
         if (_notesCtrl.text.isNotEmpty) ...[
-          AppCard(
-            padding: const EdgeInsets.all(AppSpacing.md),
+          AppSectionCard(
+            header: l10n.notesLabel.toUpperCase(),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  l10n.notesLabel,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
                 TextField(
                   controller: _notesCtrl,
                   maxLines: 3,
