@@ -485,130 +485,143 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
             _ColumnHeaders(theme: theme, l10n: l10n),
             const Divider(),
 
-            // ── Group: Name ──────────────────────────────────────────────────
-            AdaptiveMergeRow(
-              label: l10n?.nameLabel ?? 'Name',
-              existingWidget: Text(
-                existing.name,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+            // ── Group: Identity ──────────────────────────────────────────────
+            AppSectionCard(
+              header: 'Identity',
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
               ),
-              draftWidget: Text(
-                draft.name.trim().isEmpty ? '—' : draft.name.trim(),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  fontStyle:
-                      draft.name.trim().isEmpty ? FontStyle.italic : null,
-                ),
+              child: Column(
+                children: [
+                  AdaptiveMergeRow(
+                    label: l10n?.nameLabel ?? 'Name',
+                    existingWidget: Text(
+                      existing.name,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    draftWidget: Text(
+                      draft.name.trim().isEmpty ? '—' : draft.name.trim(),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        fontStyle:
+                            draft.name.trim().isEmpty ? FontStyle.italic : null,
+                      ),
+                    ),
+                    useDraft: _useDraftName,
+                    onToggle: (v) => setState(() => _useDraftName = v),
+                  ),
+                  AdaptiveMergeRow(
+                    label: l10n?.businessTypeLabel ?? 'Business Type',
+                    existingWidget: Text(
+                      existing.businessType?.isEmpty ?? true
+                          ? '—'
+                          : existing.businessType!,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                    draftWidget: Text(
+                      draft.businessType?.isEmpty ?? true
+                          ? '—'
+                          : draft.businessType!,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontStyle: (draft.businessType?.isEmpty ?? true)
+                            ? FontStyle.italic
+                            : null,
+                      ),
+                    ),
+                    useDraft: _useDraftBusinessType,
+                    onToggle: (v) =>
+                        setState(() => _useDraftBusinessType = v),
+                  ),
+                  AdaptiveMergeRow(
+                    label: l10n?.statusLabel ?? 'Status',
+                    existingWidget: Center(
+                      child: AppStatusPill(
+                        status: LeadStatus.fromDb(existing.status),
+                      ),
+                    ),
+                    draftWidget: Center(
+                      child: AppStatusPill(
+                        status: draft.status,
+                      ),
+                    ),
+                    useDraft: _useDraftStatus,
+                    onToggle: (v) => setState(() => _useDraftStatus = v),
+                  ),
+                  AdaptiveMergeRow(
+                    label: l10n?.notesLabel ?? 'Notes',
+                    existingWidget: Text(
+                      existing.notes?.isEmpty ?? true
+                          ? '—'
+                          : existing.notes!,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    draftWidget: Text(
+                      draft.notes?.isEmpty ?? true ? '—' : draft.notes!,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontStyle: (draft.notes?.isEmpty ?? true)
+                            ? FontStyle.italic
+                            : null,
+                      ),
+                    ),
+                    useDraft: _useDraftNotes,
+                    onToggle: (v) => setState(() => _useDraftNotes = v),
+                  ),
+                ],
               ),
-              useDraft: _useDraftName,
-              onToggle: (v) => setState(() => _useDraftName = v),
             ),
-
-            // ── Group: Business Type / Company ───────────────────────────────
-            AdaptiveMergeRow(
-              label: l10n?.businessTypeLabel ?? 'Business Type',
-              existingWidget: Text(
-                existing.businessType?.isEmpty ?? true
-                    ? '—'
-                    : existing.businessType!,
-                style: theme.textTheme.bodyMedium,
-              ),
-              draftWidget: Text(
-                draft.businessType?.isEmpty ?? true
-                    ? '—'
-                    : draft.businessType!,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontStyle: (draft.businessType?.isEmpty ?? true)
-                      ? FontStyle.italic
-                      : null,
-                ),
-              ),
-              useDraft: _useDraftBusinessType,
-              onToggle: (v) => setState(() => _useDraftBusinessType = v),
-            ),
-
-            // ── Group: Status ────────────────────────────────────────────────
-            AdaptiveMergeRow(
-              label: l10n?.statusLabel ?? 'Status',
-              existingWidget: Center(
-                child: AppStatusPill(
-                  status: LeadStatus.fromDb(existing.status),
-                ),
-              ),
-              draftWidget: Center(
-                child: AppStatusPill(
-                  status: draft.status,
-                ),
-              ),
-              useDraft: _useDraftStatus,
-              onToggle: (v) => setState(() => _useDraftStatus = v),
-            ),
-
-            // ── Group: Notes ─────────────────────────────────────────────────
-            AdaptiveMergeRow(
-              label: l10n?.notesLabel ?? 'Notes',
-              existingWidget: Text(
-                existing.notes?.isEmpty ?? true ? '—' : existing.notes!,
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall,
-              ),
-              draftWidget: Text(
-                draft.notes?.isEmpty ?? true ? '—' : draft.notes!,
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontStyle:
-                      (draft.notes?.isEmpty ?? true) ? FontStyle.italic : null,
-                ),
-              ),
-              useDraft: _useDraftNotes,
-              onToggle: (v) => setState(() => _useDraftNotes = v),
-            ),
-
             const SizedBox(height: AppSpacing.md),
-            const Divider(),
 
-            // ── Group: Phones (checkbox list with badges & check icon) ───────
-            _PhoneUnionSection(
-              existingPhones: widget.existingPhones,
-              draftPhones: widget.draftPhones,
-              keepPhones: _keepPhones,
-              l10n: l10n,
-              onToggle: (e164, keep) {
-                setState(() {
-                  if (keep) {
-                    _keepPhones.add(e164);
-                  } else {
-                    _keepPhones.remove(e164);
-                  }
-                });
-              },
+            // ── Group: Phones ────────────────────────────────────────────────
+            AppSectionCard(
+              header: l10n?.phonesLabel ?? 'Phones',
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: _PhoneUnionSection(
+                existingPhones: widget.existingPhones,
+                draftPhones: widget.draftPhones,
+                keepPhones: _keepPhones,
+                l10n: l10n,
+                onToggle: (e164, keep) {
+                  setState(() {
+                    if (keep) {
+                      _keepPhones.add(e164);
+                    } else {
+                      _keepPhones.remove(e164);
+                    }
+                  });
+                },
+              ),
             ),
-
             const SizedBox(height: AppSpacing.md),
-            const Divider(),
 
-            // ── Group: Sections (cards with badges, reorder, merge, edit) ─────
-            _SectionsMergePanel(
-              sections: _mergedSections,
-              l10n: l10n,
-              onReorder: (oldIndex, newIndex) {
-                setState(() {
-                  final item = _mergedSections.removeAt(oldIndex);
-                  _mergedSections.insert(newIndex, item);
-                });
-              },
-              onToggleKeep: (index, keep) {
-                setState(() => _mergedSections[index].keep = keep);
-              },
-              onMoveUp: _moveSectionUp,
-              onMoveDown: _moveSectionDown,
-              onMergeTwo: _mergeSectionWithNext,
-              onEdit: _editSection,
-              onAdd: _addSection,
+            // ── Group: Sections ──────────────────────────────────────────────
+            AppSectionCard(
+              header: l10n?.sectionsLabel ?? 'Sections',
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: _SectionsMergePanel(
+                sections: _mergedSections,
+                l10n: l10n,
+                onReorder: (oldIndex, newIndex) {
+                  setState(() {
+                    final item = _mergedSections.removeAt(oldIndex);
+                    _mergedSections.insert(newIndex, item);
+                  });
+                },
+                onToggleKeep: (index, keep) {
+                  setState(() => _mergedSections[index].keep = keep);
+                },
+                onMoveUp: _moveSectionUp,
+                onMoveDown: _moveSectionDown,
+                onMergeTwo: _mergeSectionWithNext,
+                onEdit: _editSection,
+                onAdd: _addSection,
+              ),
             ),
           ],
         ),
@@ -636,7 +649,8 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
     final mergedPhones = _buildMergedPhones();
     final mergedSections = _buildMergedSections();
 
-    return AppCard(
+    return AppSectionCard(
+      header: l10n?.resultPreview ?? 'Result Preview',
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -762,10 +776,11 @@ class _MergeLeadScreenState extends ConsumerState<MergeLeadScreen> {
           vertical: AppSpacing.sm,
         ),
         decoration: BoxDecoration(
-          color: cs.surface,
+          color: cs.surfaceContainerLowest,
           border: Border(
             top: BorderSide(
-              color: cs.outlineVariant.withValues(alpha: 0.4),
+              color: cs.outlineVariant.withValues(alpha: 0.5),
+              width: 0.5,
             ),
           ),
         ),
@@ -942,12 +957,6 @@ class _PhoneUnionSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          l10n?.phonesLabel ?? 'Phones',
-          style: theme.textTheme.titleSmall
-              ?.copyWith(fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
           'Check phones to include in the merged lead.',
           style: theme.textTheme.bodySmall
               ?.copyWith(color: cs.onSurfaceVariant),
@@ -1093,13 +1102,8 @@ class _SectionsMergePanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            Text(
-              l10n?.sectionsLabel ?? 'Sections',
-              style: theme.textTheme.titleSmall
-                  ?.copyWith(fontWeight: FontWeight.bold),
-            ),
             TextButton.icon(
               icon: const Icon(Icons.add_rounded, size: 16),
               label: Text(l10n?.addSection ?? 'Add section'),
@@ -1107,7 +1111,6 @@ class _SectionsMergePanel extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.xs),
         Text(
           'Toggle to keep, reorder, edit, or merge sections.',
           style: theme.textTheme.bodySmall

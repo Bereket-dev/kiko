@@ -97,9 +97,10 @@ class AppSettings {
 
   // ── Auto-lock ─────────────────────────────────────────────────────────────
 
-  /// 0 = lock immediately on background.
+  /// 0 = lock ASAP after a real background; default is 30s so normal in-app
+  /// actions (dialer, pickers, share sheets) don't constantly re-prompt.
   int get autoLockTimeoutMs =>
-      _prefs.getInt(_kAutoLockTimeoutMs) ?? 0;
+      _prefs.getInt(_kAutoLockTimeoutMs) ?? 30 * 1000;
   Future<void> setAutoLockTimeoutMs(int ms) =>
       _prefs.setInt(_kAutoLockTimeoutMs, ms);
 

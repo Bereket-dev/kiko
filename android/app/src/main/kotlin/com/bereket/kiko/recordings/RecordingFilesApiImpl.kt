@@ -7,6 +7,8 @@ import android.os.Build
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.annotation.RequiresApi
+import com.bereket.kiko.pigeon.RecordingFile
+import com.bereket.kiko.pigeon.RecordingFilesApi
 
 private const val TAG = "RecordingFilesApiImpl"
 private const val PREFS_NAME = "kiko_recording_prefs"
@@ -18,11 +20,8 @@ private const val KEY_FOLDER_URI = "recordings_folder_uri"
  *
  * URI persistence: plain SharedPreferences (unencrypted — a folder URI is not
  * a secret and needs to survive across process deaths with zero overhead).
- *
- * NOTE: Pigeon setup call (RecordingFilesApi.setUp) is wired in
- * KikoApplication.registerActivityHandlers once codegen runs.
  */
-class RecordingFilesApiImpl(private val context: Context) {
+class RecordingFilesApiImpl(private val context: Context) : RecordingFilesApi {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -35,7 +34,7 @@ class RecordingFilesApiImpl(private val context: Context) {
      * calling this (typically inside the Activity's SAF result handler via
      * contentResolver.takePersistableUriPermission).
      */
-    fun setRecordingsFolderUri(uri: String) {
+    override fun setRecordingsFolderUri(uri: String) {
         prefs.edit().putString(KEY_FOLDER_URI, uri).apply()
         Log.d(TAG, "Recordings folder URI saved: $uri")
     }
@@ -55,7 +54,15 @@ class RecordingFilesApiImpl(private val context: Context) {
      *  - The folder is empty or has no matching files.
      */
     @RequiresApi(Build.VERSION_CODES.Q)   // minSdk 29, so this is always satisfied
-    fun getRecordingsSince(sinceTimestampMs: Long): List<RecordingFile> {
+    override fun getRecordingsSince(
+        sinceTimestampMs: Long,
+        callback: (Result<List<RecordingFile?>>) -> Unit,
+    ) {
+        callback(Result.success(queryRecordingsSince(sinceTimestampMs)))
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun queryRecordingsSince(sinceTimestampMs: Long): List<RecordingFile?> {
         val uriString = prefs.getString(KEY_FOLDER_URI, null)
         if (uriString.isNullOrBlank()) {
             Log.d(TAG, "No recordings folder configured.")
@@ -93,7 +100,7 @@ class RecordingFilesApiImpl(private val context: Context) {
             return emptyList()
         }
 
-        val results = mutableListOf<RecordingFile>()
+        val results = mutableListOf<RecordingFile?>()
         cursor?.use {
             val idCol = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
             val nameCol = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
@@ -127,18 +134,3 @@ class RecordingFilesApiImpl(private val context: Context) {
         return results
     }
 }
-
-/**
- * Mirrors the Pigeon-generated [RecordingFile] data class.
- *
- * Once Pigeon codegen runs (`dart run pigeon --input pigeons/recording_files_api.dart`),
- * replace this with the generated class from
- * com.bereket.kiko.pigeon.RecordingFile and update the return types above.
- */
-data class RecordingFile(
-    val uri: String,
-    val displayName: String,
-    val durationMs: Long,
-    val sizeBytes: Long,
-    val lastModifiedMs: Long,
-)

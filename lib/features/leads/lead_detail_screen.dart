@@ -15,50 +15,9 @@ import '../../core/utils/secure_flag.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_error_state.dart';
 import '../../core/widgets/app_status_pill.dart';
+import '../../core/widgets/lead_avatar.dart';
+import '../../core/widgets/relative_time_label.dart';
 import '../reminders/set_reminder_widget.dart';
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Avatar helpers (mirrored from leads_list_screen.dart)
-// ─────────────────────────────────────────────────────────────────────────────
-
-const _kAvatarPairs = <(Color, Color)>[
-  (Color(0xFFD8EFDF), Color(0xFF1B4332)),
-  (Color(0xFFFAE0D6), Color(0xFF6B2D14)),
-  (Color(0xFFE3F2FD), Color(0xFF0D47A1)),
-  (Color(0xFFF3E5F5), Color(0xFF4A148C)),
-  (Color(0xFFE0F2F1), Color(0xFF00695C)),
-  (Color(0xFFFFF8E1), Color(0xFF795548)),
-  (Color(0xFFECE8E3), Color(0xFF3E2723)),
-  (Color(0xFFE8F5E9), Color(0xFF1B5E20)),
-];
-
-(Color, Color) _avatarColors(String name) {
-  if (name.isEmpty) return _kAvatarPairs[0];
-  final idx =
-      name.codeUnits.fold(0, (sum, c) => sum + c) % _kAvatarPairs.length;
-  return _kAvatarPairs[idx];
-}
-
-String _initials(String name) {
-  final parts = name.trim().split(RegExp(r'\s+'));
-  if (parts.isEmpty || parts.first.isEmpty) return '?';
-  if (parts.length == 1) return parts.first[0].toUpperCase();
-  return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
-}
-
-String? _relativeContact(int? ms) {
-  if (ms == null) return null;
-  final diff =
-      DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ms));
-  if (diff.inSeconds < 60) return 'Just now';
-  if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-  if (diff.inHours < 24) return '${diff.inHours}h ago';
-  if (diff.inDays == 1) return 'Yesterday';
-  if (diff.inDays < 7) return '${diff.inDays}d ago';
-  if (diff.inDays < 30) return '${(diff.inDays / 7).floor()}w ago';
-  if (diff.inDays < 365) return '${(diff.inDays / 30).floor()}mo ago';
-  return '${(diff.inDays / 365).floor()}y ago';
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // LeadDetailScreen — entry point
@@ -398,46 +357,18 @@ class _LeadDetailContent extends ConsumerWidget {
       },
     );
 
-    // Build initials avatar (shown when no heroImage or inside the hero).
-    final (avatarBg, avatarFg) = _avatarColors(lead.name);
     final hasHeroImage = heroImageWidget != null;
+    final heroImagePath =
+        hasHeroImage ? imagesAsync.value!.first.filePath : null;
 
-    Widget avatarWidget = Container(
-      width: AppSpacing.pinAvatarLg,
-      height: AppSpacing.pinAvatarLg,
-      decoration: BoxDecoration(color: avatarBg, shape: BoxShape.circle),
-      alignment: Alignment.center,
-      child: Text(
-        _initials(lead.name),
-        style: theme.textTheme.titleLarge?.copyWith(
-          color: avatarFg,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.5,
-        ),
-      ),
+    final avatarWidget = LeadAvatar(
+      name: lead.name,
+      imagePath: heroImagePath,
+      size: AppSpacing.pinAvatarLg,
     );
 
-    // If we have a hero image, show a small circular photo in the content row
-    // instead of the initials.
-    if (hasHeroImage) {
-      avatarWidget = ClipOval(
-        child: Image.file(
-          File(imagesAsync.value!.first.filePath),
-          width: AppSpacing.pinAvatarLg,
-          height: AppSpacing.pinAvatarLg,
-          fit: BoxFit.cover,
-          cacheWidth: 200,
-        ),
-      );
-    }
-
-    // Quiet meta line: business type + last contact
-    final metaParts = <String>[];
-    if (lead.businessType != null && lead.businessType!.trim().isNotEmpty) {
-      metaParts.add(lead.businessType!.trim());
-    }
-    final relContact = _relativeContact(lead.lastContactAt);
-    if (relContact != null) metaParts.add(relContact);
+    final businessLine = lead.businessType?.trim();
+    final relContact = formatRelativeContact(lead.lastContactAt);
 
     return Scaffold(
       appBar: AppBar(
@@ -448,7 +379,7 @@ class _LeadDetailContent extends ConsumerWidget {
         ),
         actions: [
           PopupMenuButton<_OverflowAction>(
-            icon: const Icon(Icons.more_vert_rounded),
+            icon: const Icon(Icons.more_horiz_rounded),
             tooltip: 'More actions',
             onSelected: (action) {
               if (action == _OverflowAction.delete) {
@@ -481,7 +412,7 @@ class _LeadDetailContent extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     avatarWidget,
                     const SizedBox(width: AppSpacing.md),
@@ -491,11 +422,34 @@ class _LeadDetailContent extends ConsumerWidget {
                         children: [
                           Text(
                             lead.name,
-                            style: theme.textTheme.titleLarge?.copyWith(
+                            style: theme.textTheme.headlineSmall?.copyWith(
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          const SizedBox(height: AppSpacing.xs),
+                          if (businessLine != null &&
+                              businessLine.isNotEmpty) ...[
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              [
+                                businessLine,
+                                ?relContact,
+                              ].join(' · '),
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ] else if (relContact != null) ...[
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              relContact,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: AppSpacing.sm),
                           AppStatusPill(
                             status: status,
                             onTap: () async {
@@ -513,17 +467,6 @@ class _LeadDetailContent extends ConsumerWidget {
                               }
                             },
                           ),
-                          if (metaParts.isNotEmpty) ...[
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              metaParts.join(' · '),
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: cs.onSurfaceVariant,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
                         ],
                       ),
                     ),
@@ -531,7 +474,7 @@ class _LeadDetailContent extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpacing.md),
 
-                // ── Action buttons ─────────────────────────────────────────
+                // ── Action row: Call / Remind / Edit (Stitch tonal hierarchy)
                 phonesAsync.maybeWhen(
                   data: (phones) {
                     final primaryPhone = phones.isNotEmpty
@@ -540,22 +483,36 @@ class _LeadDetailContent extends ConsumerWidget {
                         : null;
 
                     final callButton = FilledButton.icon(
-                      icon: const Icon(Icons.call_rounded),
+                      icon: const Icon(Icons.call_rounded, size: 18),
                       label: const Text('Call'),
+                      style: FilledButton.styleFrom(
+                        shape: const StadiumBorder(),
+                      ),
                       onPressed: primaryPhone != null
                           ? () => _launchCall(primaryPhone.e164)
                           : null,
                     );
 
-                    final remindButton = OutlinedButton.icon(
-                      icon: const Icon(Icons.alarm_add_rounded),
+                    final remindButton = FilledButton.tonalIcon(
+                      icon: const Icon(Icons.notifications_active_rounded,
+                          size: 18),
                       label: const Text('Remind'),
+                      style: FilledButton.styleFrom(
+                        shape: const StadiumBorder(),
+                        backgroundColor: cs.secondaryContainer,
+                        foregroundColor: cs.onSecondaryContainer,
+                      ),
                       onPressed: () => _openReminderSheet(context, ref),
                     );
 
-                    final editButton = OutlinedButton.icon(
-                      icon: const Icon(Icons.edit_outlined),
+                    final editButton = FilledButton.tonalIcon(
+                      icon: const Icon(Icons.edit_outlined, size: 18),
                       label: const Text('Edit'),
+                      style: FilledButton.styleFrom(
+                        shape: const StadiumBorder(),
+                        backgroundColor: cs.primaryContainer,
+                        foregroundColor: cs.onPrimaryContainer,
+                      ),
                       onPressed: () =>
                           context.push('/leads/${lead.id}/edit'),
                     );
@@ -626,23 +583,29 @@ class _LeadDetailContent extends ConsumerWidget {
               return Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.md),
                 child: AppSectionCard(
-                  header: 'Reminder',
-                  color: cs.secondaryContainer.withValues(alpha: 0.35),
-                  onTap: () => _openReminderSheet(context, ref),
                   child: Row(
                     children: [
-                      Icon(Icons.alarm_on_rounded, color: cs.secondary),
+                      Icon(Icons.event_available_rounded,
+                          color: cs.secondary, size: 20),
                       const SizedBox(width: AppSpacing.md),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
+                              'Reminder',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
                               dateStr,
-                              style: theme.textTheme.labelLarge?.copyWith(
-                                color: cs.secondary,
+                              style: theme.textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.w700,
                               ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                             if (reminder.notes != null &&
                                 reminder.notes!.isNotEmpty)
@@ -655,7 +618,14 @@ class _LeadDetailContent extends ConsumerWidget {
                           ],
                         ),
                       ),
-                      Icon(Icons.edit_rounded, size: 18, color: cs.secondary),
+                      FilledButton.tonal(
+                        onPressed: () => _openReminderSheet(context, ref),
+                        style: FilledButton.styleFrom(
+                          shape: const StadiumBorder(),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        child: const Text('Reschedule'),
+                      ),
                     ],
                   ),
                 ),
@@ -669,10 +639,23 @@ class _LeadDetailContent extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.md),
               child: AppSectionCard(
-                header: 'Notes',
-                child: Text(
-                  lead.notes!,
-                  style: theme.textTheme.bodyMedium,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Notes',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      lead.notes!,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -681,26 +664,37 @@ class _LeadDetailContent extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.md),
             child: AppSectionCard(
-              header: 'Phones',
-              child: phonesAsync.when(
-                loading: () => const LinearProgressIndicator(),
-                error: (e, _) => Text('Failed to load phones: $e'),
-                data: (phones) {
-                  if (phones.isEmpty) {
-                    return Text(
-                      'No phone numbers recorded',
-                      style: TextStyle(color: cs.outline),
-                    );
-                  }
-                  return Column(
-                    children: phones
-                        .map((p) => _PhoneRow(
-                              phone: p,
-                              onCall: () => _launchCall(p.e164),
-                            ))
-                        .toList(),
-                  );
-                },
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Phones',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  phonesAsync.when(
+                    loading: () => const LinearProgressIndicator(),
+                    error: (e, _) => Text('Failed to load phones: $e'),
+                    data: (phones) {
+                      if (phones.isEmpty) {
+                        return Text(
+                          'No phone numbers recorded',
+                          style: TextStyle(color: cs.outline),
+                        );
+                      }
+                      return Column(
+                        children: phones
+                            .map((p) => _PhoneRow(
+                                  phone: p,
+                                  onCall: () => _launchCall(p.e164),
+                                ))
+                            .toList(),
+                      );
+                    },
+                  ),
+                ],
               ),
             ),
           ),
@@ -712,19 +706,42 @@ class _LeadDetailContent extends ConsumerWidget {
               return Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.md),
                 child: AppSectionCard(
-                  header: 'Photos',
-                  child: SizedBox(
-                    height: 100,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: images.length,
-                      separatorBuilder: (_, _) =>
-                          const SizedBox(width: AppSpacing.sm),
-                      itemBuilder: (_, i) => GestureDetector(
-                        onTap: () => _openImageViewer(context, images, i),
-                        child: _ImageThumbnail(image: images[i]),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            'Photos',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            '${images.length} attached',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
+                      const SizedBox(height: AppSpacing.sm),
+                      SizedBox(
+                        height: 100,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: images.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(width: AppSpacing.sm),
+                          itemBuilder: (_, i) => GestureDetector(
+                            onTap: () =>
+                                _openImageViewer(context, images, i),
+                            child: _ImageThumbnail(image: images[i]),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               );
@@ -736,19 +753,46 @@ class _LeadDetailContent extends ConsumerWidget {
           sectionsAsync.maybeWhen(
             data: (sections) {
               if (sections.isEmpty) return const SizedBox.shrink();
-              return Column(
-                children: sections.map((s) {
-                  return Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.md),
-                    child: AppSectionCard(
-                      header: s.title.isNotEmpty ? s.title : 'Section',
-                      child: Text(
-                        s.body,
-                        style: theme.textTheme.bodyMedium,
+              return Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.md),
+                child: AppSectionCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Custom Sections',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                  );
-                }).toList(),
+                      const SizedBox(height: AppSpacing.sm),
+                      ...sections.map((s) {
+                        return Padding(
+                          padding:
+                              const EdgeInsets.only(bottom: AppSpacing.md),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.title.isNotEmpty ? s.title : 'Section',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                s.body,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
               );
             },
             orElse: () => const SizedBox.shrink(),
@@ -761,20 +805,29 @@ class _LeadDetailContent extends ConsumerWidget {
               return Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.md),
                 child: AppSectionCard(
-                  header: 'Call History',
                   child: Column(
-                    children: calls.take(10).map((call) {
-                      final dateStr = DateDisplay.formatMs(
-                        call.startedAt,
-                        mode: settings.calendarDisplayMode,
-                        amharic: settings.language == 'am',
-                      );
-                      return _CallHistoryRow(
-                        call: call,
-                        dateStr: dateStr,
-                        leadStatus: status,
-                      );
-                    }).toList(),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Call History',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      ...calls.take(10).map((call) {
+                        final dateStr = DateDisplay.formatMs(
+                          call.startedAt,
+                          mode: settings.calendarDisplayMode,
+                          amharic: settings.language == 'am',
+                        );
+                        return _CallHistoryRow(
+                          call: call,
+                          dateStr: dateStr,
+                          leadStatus: status,
+                        );
+                      }),
+                    ],
                   ),
                 ),
               );
@@ -809,32 +862,26 @@ class _PhoneRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final isPrimary = phone.isPrimary;
+
+    // Solid primaryContainer + onPrimaryContainer keeps WCAG contrast in dark.
+    final fg = isPrimary ? cs.onPrimaryContainer : cs.onSurface;
+    final metaFg =
+        isPrimary ? cs.onPrimaryContainer : cs.onSurfaceVariant;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: Container(
-        decoration: phone.isPrimary
-            ? BoxDecoration(
-                color: cs.primaryContainer.withValues(alpha: 0.25),
-                borderRadius: AppRadii.borderMd,
-                border: Border.all(
-                  color: cs.primary.withValues(alpha: 0.3),
-                  width: 1,
-                ),
-              )
-            : null,
-        padding: phone.isPrimary
-            ? const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm, vertical: AppSpacing.xs)
-            : EdgeInsets.zero,
+        decoration: BoxDecoration(
+          color: isPrimary ? cs.primaryContainer : null,
+          borderRadius: AppRadii.borderLg,
+        ),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
         child: Row(
           children: [
-            Icon(
-              phone.isPrimary ? Icons.star_rounded : Icons.phone_outlined,
-              size: 20,
-              color: phone.isPrimary ? cs.primary : cs.outline,
-            ),
-            const SizedBox(width: AppSpacing.sm),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -844,27 +891,27 @@ class _PhoneRow extends StatelessWidget {
                       Flexible(
                         child: Text(
                           phone.e164,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            fontWeight: FontWeight.w600,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: fg,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),
-                      if (phone.isPrimary) ...[
+                      if (isPrimary) ...[
                         const SizedBox(width: AppSpacing.xs),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 1),
+                              horizontal: AppSpacing.sm, vertical: 2),
                           decoration: BoxDecoration(
-                            color: cs.primary,
+                            color: cs.surface,
                             borderRadius: AppRadii.borderPill,
                           ),
                           child: Text(
-                            'PRIMARY',
+                            'Primary',
                             style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w800,
-                              color: cs.onPrimary,
-                              letterSpacing: 0.5,
+                              fontWeight: FontWeight.w600,
+                              color: cs.onPrimaryContainer,
                             ),
                           ),
                         ),
@@ -875,17 +922,29 @@ class _PhoneRow extends StatelessWidget {
                     Text(
                       phone.label!,
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
+                        color: metaFg,
                       ),
                     ),
                 ],
               ),
             ),
-            IconButton(
-              icon: const Icon(Icons.call_rounded),
-              color: cs.primary,
-              tooltip: 'Call ${phone.e164}',
-              onPressed: onCall,
+            const SizedBox(width: AppSpacing.sm),
+            Material(
+              color: isPrimary ? cs.primary : cs.surfaceContainerHighest,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: onCall,
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Icon(
+                    Icons.call_rounded,
+                    size: 20,
+                    color: isPrimary ? cs.onPrimary : cs.onSurface,
+                  ),
+                ),
+              ),
             ),
           ],
         ),

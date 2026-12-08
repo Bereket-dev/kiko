@@ -5,17 +5,16 @@ import android.database.Cursor
 import android.net.Uri
 import android.provider.CallLog
 import android.util.Log
+import com.bereket.kiko.pigeon.CallLogApi
+import com.bereket.kiko.pigeon.CallLogEntry
 
 private const val TAG = "CallLogApiImpl"
 
 /**
  * Implements the CallLogApi Pigeon contract by querying the Android system
  * call log via ContentResolver.
- *
- * NOTE: Pigeon setup call (CallLogApi.setUp) is wired in
- * KikoApplication.registerActivityHandlers once codegen runs.
  */
-class CallLogApiImpl(private val context: Context) {
+class CallLogApiImpl(private val context: Context) : CallLogApi {
 
     // ── CallLogApi implementation ─────────────────────────────────────────────
 
@@ -26,7 +25,15 @@ class CallLogApiImpl(private val context: Context) {
      * Requires READ_CALL_LOG permission; returns an empty list if the
      * permission has not been granted rather than crashing.
      */
-    fun getRecentCalls(sinceTimestampMs: Long, limit: Long): List<CallLogEntry> {
+    override fun getRecentCalls(
+        sinceTimestampMs: Long,
+        limit: Long,
+        callback: (Result<List<CallLogEntry?>>) -> Unit,
+    ) {
+        callback(Result.success(queryRecentCalls(sinceTimestampMs, limit)))
+    }
+
+    private fun queryRecentCalls(sinceTimestampMs: Long, limit: Long): List<CallLogEntry?> {
         val uri: Uri = CallLog.Calls.CONTENT_URI
 
         val projection = arrayOf(
@@ -59,7 +66,7 @@ class CallLogApiImpl(private val context: Context) {
             return emptyList()
         }
 
-        val results = mutableListOf<CallLogEntry>()
+        val results = mutableListOf<CallLogEntry?>()
         cursor?.use {
             val numberCol = it.getColumnIndexOrThrow(CallLog.Calls.NUMBER)
             val typeCol = it.getColumnIndexOrThrow(CallLog.Calls.TYPE)
@@ -80,7 +87,7 @@ class CallLogApiImpl(private val context: Context) {
                         name = cachedName,
                         callType = mapCallType(typeInt),
                         timestampMs = date,
-                        durationSec = duration,
+                        durationSec = duration.toLong(),
                     )
                 )
             }
@@ -127,18 +134,3 @@ class CallLogApiImpl(private val context: Context) {
         }
     }
 }
-
-/**
- * Mirrors the Pigeon-generated [CallLogEntry] data class.
- *
- * Once Pigeon codegen runs (`dart run pigeon --input pigeons/call_log_api.dart`),
- * replace this with the generated class from
- * com.bereket.kiko.pigeon.CallLogEntry and update the return type above.
- */
-data class CallLogEntry(
-    val e164: String,
-    val name: String?,
-    val callType: String,
-    val timestampMs: Long,
-    val durationSec: Int,
-)

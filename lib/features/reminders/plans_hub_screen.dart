@@ -10,10 +10,12 @@ import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_content_container.dart';
 import '../../core/widgets/app_empty_state.dart';
 import '../../core/widgets/app_error_state.dart';
+import '../../core/widgets/app_loading_state.dart';
+import '../../core/widgets/relative_time_label.dart';
 import '../../l10n/app_localizations.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PlansHubScreen
+// PlansHubScreen — Stitch plans-hub layout (Option B tokens)
 // ─────────────────────────────────────────────────────────────────────────────
 
 class PlansHubScreen extends ConsumerWidget {
@@ -22,15 +24,29 @@ class PlansHubScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final settings = ref.watch(appSettingsProvider);
     final schedulesAsync = ref.watch(pendingCallPlanSchedulesProvider);
     final remindersAsync = ref.watch(pendingRemindersProvider);
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(l10n.callPlan),
+        title: Text(
+          l10n.callPlan,
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+            color: cs.onSurface,
+          ),
+        ),
         actions: [
           IconButton(
+            style: IconButton.styleFrom(
+              backgroundColor: cs.surfaceContainerLowest,
+              side: BorderSide(
+                color: cs.outlineVariant.withValues(alpha: 0.6),
+              ),
+            ),
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Refresh',
             onPressed: () {
@@ -38,17 +54,32 @@ class PlansHubScreen extends ConsumerWidget {
               ref.invalidate(pendingRemindersProvider);
             },
           ),
+          const SizedBox(width: AppSpacing.sm),
         ],
       ),
       body: AppContentContainer(
         child: schedulesAsync.when(
-          loading: () => const _PlansSkeletonList(),
+          loading: () => const AppPinSkeleton(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.md,
+              AppSpacing.lg,
+              112,
+            ),
+          ),
           error: (err, _) => AppErrorState(
             error: err,
             onRetry: () => ref.invalidate(pendingCallPlanSchedulesProvider),
           ),
           data: (schedules) => remindersAsync.when(
-            loading: () => const _PlansSkeletonList(),
+            loading: () => const AppPinSkeleton(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.lg,
+                112,
+              ),
+            ),
             error: (err, _) => AppErrorState(
               error: err,
               onRetry: () => ref.invalidate(pendingRemindersProvider),
@@ -66,34 +97,59 @@ class PlansHubScreen extends ConsumerWidget {
               }
 
               return ListView(
-                padding: AppSpacing.screenPadding,
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.sm,
+                  AppSpacing.lg,
+                  128,
+                ),
                 children: [
+                  _SummaryRow(
+                    schedules: schedules,
+                    reminders: reminders,
+                    calendarMode: settings.calendarDisplayMode,
+                    isAmharic: settings.language == 'am',
+                  ),
+                  const SizedBox(height: AppSpacing.xxl),
                   if (schedules.isNotEmpty) ...[
-                    _SectionHeader(label: 'Upcoming Call Plans'),
-                    const SizedBox(height: AppSpacing.sm),
-                    ...schedules.map((s) => Padding(
-                          padding: const EdgeInsets.only(
-                              bottom: AppSpacing.pinCardGap),
-                          child: _ScheduleCard(
-                            schedule: s,
-                            calendarMode: settings.calendarDisplayMode,
-                            isAmharic: settings.language == 'am',
-                          ),
-                        )),
+                    _SectionHeader(
+                      label: 'Upcoming Call Plans',
+                      trailing: '${schedules.length} active',
+                      trailingPrimary: true,
+                    ),
                     const SizedBox(height: AppSpacing.md),
+                    ...schedules.map(
+                      (s) => Padding(
+                        padding: const EdgeInsets.only(
+                          bottom: AppSpacing.pinCardGap,
+                        ),
+                        child: _ScheduleCard(
+                          schedule: s,
+                          calendarMode: settings.calendarDisplayMode,
+                          isAmharic: settings.language == 'am',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
                   ],
                   if (reminders.isNotEmpty) ...[
-                    _SectionHeader(label: 'Lead Reminders'),
-                    const SizedBox(height: AppSpacing.sm),
-                    ...reminders.map((r) => Padding(
-                          padding: const EdgeInsets.only(
-                              bottom: AppSpacing.pinCardGap),
-                          child: _ReminderCard(
-                            reminder: r,
-                            calendarMode: settings.calendarDisplayMode,
-                            isAmharic: settings.language == 'am',
-                          ),
-                        )),
+                    _SectionHeader(
+                      label: 'Lead Reminders',
+                      trailing: '${reminders.length} upcoming',
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    ...reminders.map(
+                      (r) => Padding(
+                        padding: const EdgeInsets.only(
+                          bottom: AppSpacing.pinCardGap,
+                        ),
+                        child: _ReminderCard(
+                          reminder: r,
+                          calendarMode: settings.calendarDisplayMode,
+                          isAmharic: settings.language == 'am',
+                        ),
+                      ),
+                    ),
                   ],
                 ],
               );
@@ -101,132 +157,239 @@ class PlansHubScreen extends ConsumerWidget {
           ),
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_new_call_plan',
-        onPressed: () => context.push('/call-plan/new'),
-        icon: const Icon(Icons.add_alarm_rounded),
-        label: const Text('New Plan'),
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.only(bottom: 72),
+        child: FloatingActionButton.extended(
+          heroTag: 'fab_new_call_plan',
+          onPressed: () => context.push('/call-plan/new'),
+          icon: const Icon(Icons.add_alarm_rounded),
+          label: const Text('New Plan'),
+        ),
       ),
     );
   }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// _SectionHeader — quiet onSurfaceVariant label (not primary/secondary)
+// _SummaryRow — Today's Goal + Reminders Due
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _SummaryRow extends ConsumerWidget {
+  const _SummaryRow({
+    required this.schedules,
+    required this.reminders,
+    required this.calendarMode,
+    required this.isAmharic,
+  });
+
+  final List<CallPlanSchedule> schedules;
+  final List<Reminder> reminders;
+  final String calendarMode;
+  final bool isAmharic;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    final now = DateTime.now();
+    final todayStart =
+        DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
+    final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59, 999)
+        .millisecondsSinceEpoch;
+
+    final dueToday = reminders
+        .where((r) => r.dueAt >= todayStart && r.dueAt <= todayEnd)
+        .toList()
+      ..sort((a, b) => a.dueAt.compareTo(b.dueAt));
+    final nextReminder = reminders.isEmpty
+        ? null
+        : (List<Reminder>.from(reminders)
+              ..sort((a, b) => a.dueAt.compareTo(b.dueAt)))
+            .first;
+
+    // Goal: progress across today's schedules' chosen leads, else queued count.
+    final todaySchedules = schedules
+        .where((s) => s.triggerAt >= todayStart && s.triggerAt <= todayEnd)
+        .toList();
+    final goalSchedules =
+        todaySchedules.isNotEmpty ? todaySchedules : schedules.take(1).toList();
+
+    return FutureBuilder<_GoalProgress>(
+      future: _loadGoalProgress(ref, goalSchedules),
+      builder: (context, snap) {
+        final progress = snap.data ?? const _GoalProgress(done: 0, total: 0);
+        final pct = progress.total == 0
+            ? 0
+            : ((progress.done / progress.total) * 100).round();
+
+        return Row(
+          children: [
+            Expanded(
+              child: AppPinCard(
+                enablePressScale: false,
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "Today's Goal",
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: progress.total == 0
+                                ? '—'
+                                : '${progress.done} / ${progress.total}',
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: cs.onSurface,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                          if (progress.total > 0)
+                            TextSpan(
+                              text: '  $pct%',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: cs.primary,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: AppPinCard(
+                enablePressScale: false,
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Reminders Due',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '${dueToday.length}',
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: cs.secondary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                          if (nextReminder != null)
+                            TextSpan(
+                              text:
+                                  '  next ${formatRelativeContact(nextReminder.dueAt) ?? DateDisplay.formatMs(nextReminder.dueAt, mode: calendarMode, amharic: isAmharic)}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w500,
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<_GoalProgress> _loadGoalProgress(
+    WidgetRef ref,
+    List<CallPlanSchedule> schedules,
+  ) async {
+    if (schedules.isEmpty) return const _GoalProgress(done: 0, total: 0);
+    final repo = ref.read(callPlanRepositoryProvider);
+    var done = 0;
+    var total = 0;
+    for (final s in schedules) {
+      final rows = await repo.getLeadsForSchedule(s.id);
+      if (rows.isNotEmpty) {
+        total += rows.length;
+        done += rows.where((r) => r.done).length;
+      } else {
+        final leads = await ref.read(callPlanLeadsProvider(s).future);
+        total += leads.length;
+      }
+    }
+    return _GoalProgress(done: done, total: total);
+  }
+}
+
+class _GoalProgress {
+  const _GoalProgress({required this.done, required this.total});
+  final int done;
+  final int total;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _SectionHeader
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.label});
+  const _SectionHeader({
+    required this.label,
+    this.trailing,
+    this.trailingPrimary = false,
+  });
 
   final String label;
+  final String? trailing;
+  final bool trailingPrimary;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Text(
-      label,
-      style: theme.textTheme.labelMedium?.copyWith(
-        color: theme.colorScheme.onSurfaceVariant,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.4,
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _PlansSkeletonList
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _PlansSkeletonList extends StatelessWidget {
-  const _PlansSkeletonList();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      physics: const NeverScrollableScrollPhysics(),
-      padding: AppSpacing.screenPadding,
-      children: const [
-        _PlanSkeletonTile(),
-        SizedBox(height: AppSpacing.pinCardGap),
-        _PlanSkeletonTile(),
-        SizedBox(height: AppSpacing.pinCardGap),
-        _PlanSkeletonTile(),
-      ],
-    );
-  }
-}
-
-class _PlanSkeletonTile extends StatefulWidget {
-  const _PlanSkeletonTile();
-
-  @override
-  State<_PlanSkeletonTile> createState() => _PlanSkeletonTileState();
-}
-
-class _PlanSkeletonTileState extends State<_PlanSkeletonTile>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<double> _anim;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 1200))
-      ..repeat(reverse: true);
-    _anim = CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return AnimatedBuilder(
-      animation: _anim,
-      builder: (context, _) {
-        final shimmer = Color.lerp(
-            cs.surfaceContainerHighest, cs.surfaceContainerHigh, _anim.value)!;
-        return AppPinCard(
-          enablePressScale: false,
-          child: Row(
-            children: [
-              Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                      color: shimmer,
-                      borderRadius: AppRadii.borderMd)),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                        height: 13,
-                        width: 150,
-                        decoration: BoxDecoration(
-                            color: shimmer,
-                            borderRadius: AppRadii.borderSm)),
-                    const SizedBox(height: AppSpacing.xs),
-                    Container(
-                        height: 11,
-                        width: 90,
-                        decoration: BoxDecoration(
-                            color: shimmer,
-                            borderRadius: AppRadii.borderSm)),
-                  ],
-                ),
-              ),
-            ],
+    final cs = theme.colorScheme;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            label.toUpperCase(),
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: cs.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.8,
+            ),
           ),
-        );
-      },
+        ),
+        if (trailing != null)
+          Text(
+            trailing!,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: trailingPrimary ? cs.primary : cs.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+      ],
     );
   }
 }
@@ -235,7 +398,7 @@ class _PlanSkeletonTileState extends State<_PlanSkeletonTile>
 // _ScheduleCard
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _ScheduleCard extends StatelessWidget {
+class _ScheduleCard extends ConsumerWidget {
   const _ScheduleCard({
     required this.schedule,
     required this.calendarMode,
@@ -247,7 +410,7 @@ class _ScheduleCard extends StatelessWidget {
   final bool isAmharic;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final dateStr = DateDisplay.formatMs(
@@ -255,72 +418,172 @@ class _ScheduleCard extends StatelessWidget {
       mode: calendarMode,
       amharic: isAmharic,
     );
+    final typeLabel = schedule.filterBusinessType ?? 'All types';
+    final notes = schedule.notes?.trim();
+
+    final chosenAsync = ref.watch(
+      // ignore: discarded_futures — FutureProvider family via repository
+      _scheduleProgressProvider(schedule.id),
+    );
+    final queuedAsync = ref.watch(callPlanLeadsProvider(schedule));
 
     return AppPinCard(
       onTap: () => context.push('/call-plan/${schedule.id}'),
-      child: Row(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: cs.primaryContainer,
-              borderRadius: AppRadii.borderMd,
-            ),
-            child: Icon(Icons.phone_in_talk_rounded,
-                color: cs.onPrimaryContainer),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  dateStr,
-                  style: theme.textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w600),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: cs.primaryContainer,
+                  borderRadius: AppRadii.borderMd,
                 ),
-                const SizedBox(height: AppSpacing.xs),
-                Row(
+                child: Icon(
+                  Icons.event_available_rounded,
+                  color: cs.onPrimaryContainer,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (schedule.filterBusinessType != null) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.sm, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: cs.surfaceContainerHigh,
-                          borderRadius: AppRadii.borderPill,
-                        ),
-                        child: Text(
-                          schedule.filterBusinessType!,
-                          style: theme.textTheme.labelSmall
-                              ?.copyWith(color: cs.onSurfaceVariant),
+                    Text(
+                      dateStr,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (notes != null && notes.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        notes,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
                         ),
                       ),
-                      const SizedBox(width: AppSpacing.sm),
                     ],
-                    if (schedule.notes != null &&
-                        schedule.notes!.isNotEmpty)
-                      Expanded(
-                        child: Text(
-                          schedule.notes!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(color: cs.onSurfaceVariant),
-                        ),
-                      ),
                   ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.xs,
+                ),
+                decoration: BoxDecoration(
+                  color: schedule.filterBusinessType != null
+                      ? cs.primaryContainer
+                      : cs.surfaceContainerHigh,
+                  borderRadius: AppRadii.borderPill,
+                ),
+                child: Text(
+                  typeLabel,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: schedule.filterBusinessType != null
+                        ? cs.onPrimaryContainer
+                        : cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
-          Icon(Icons.chevron_right_rounded, color: cs.outline),
+          const SizedBox(height: AppSpacing.md),
+          chosenAsync.when(
+            loading: () => const SizedBox(height: 8),
+            error: (_, _) => const SizedBox.shrink(),
+            data: (progress) {
+              if (progress.total > 0) {
+                final ratio =
+                    progress.total == 0 ? 0.0 : progress.done / progress.total;
+                return Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Session progress',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${progress.done} / ${progress.total} called',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    ClipRRect(
+                      borderRadius: AppRadii.borderPill,
+                      child: LinearProgressIndicator(
+                        value: ratio,
+                        minHeight: 8,
+                        backgroundColor: cs.surfaceContainerHigh,
+                      ),
+                    ),
+                  ],
+                );
+              }
+
+              return queuedAsync.when(
+                loading: () => const SizedBox(height: 8),
+                error: (_, _) => const SizedBox.shrink(),
+                data: (leads) => Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${leads.length} leads queued',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '0 / ${leads.length} called',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: cs.primary,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
         ],
       ),
     );
   }
 }
+
+final _scheduleProgressProvider =
+    FutureProvider.family<_GoalProgress, String>((ref, scheduleId) async {
+  final rows =
+      await ref.watch(callPlanRepositoryProvider).getLeadsForSchedule(scheduleId);
+  if (rows.isEmpty) return const _GoalProgress(done: 0, total: 0);
+  return _GoalProgress(
+    done: rows.where((r) => r.done).length,
+    total: rows.length,
+  );
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // _ReminderCard
@@ -347,19 +610,36 @@ class _ReminderCard extends ConsumerWidget {
       mode: calendarMode,
       amharic: isAmharic,
     );
+    final notes = reminder.notes?.trim();
+    final meta = [
+      dateStr,
+      if (notes != null && notes.isNotEmpty) notes,
+    ].join(' · ');
+
+    final dueSoon = reminder.dueAt <=
+        DateTime.now()
+            .add(const Duration(hours: 24))
+            .millisecondsSinceEpoch;
 
     return AppPinCard(
       onTap: () => context.push('/leads/${reminder.leadId}'),
+      padding: const EdgeInsets.all(AppSpacing.lg),
       child: Row(
         children: [
           Container(
-            width: 48,
-            height: 48,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
-              color: cs.secondaryContainer,
+              color: dueSoon ? cs.tertiaryContainer : cs.secondaryContainer,
               borderRadius: AppRadii.borderMd,
             ),
-            child: Icon(Icons.alarm_rounded, color: cs.onSecondaryContainer),
+            child: Icon(
+              dueSoon
+                  ? Icons.notifications_active_rounded
+                  : Icons.alarm_rounded,
+              color: dueSoon ? cs.onTertiaryContainer : cs.onSecondaryContainer,
+              size: 20,
+            ),
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
@@ -369,8 +649,11 @@ class _ReminderCard extends ConsumerWidget {
                 leadAsync.when(
                   data: (lead) => Text(
                     lead?.name ?? 'Unknown Lead',
-                    style: theme.textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w600),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   loading: () => Container(
                     height: 13,
@@ -382,29 +665,19 @@ class _ReminderCard extends ConsumerWidget {
                   ),
                   error: (_, _) => const Text('Lead'),
                 ),
-                const SizedBox(height: AppSpacing.xs),
+                const SizedBox(height: 2),
                 Text(
-                  dateStr,
+                  meta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: cs.onSurfaceVariant,
-                    fontWeight: FontWeight.w500,
                   ),
                 ),
-                if (reminder.notes != null &&
-                    reminder.notes!.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    reminder.notes!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ],
               ],
             ),
           ),
-          Icon(Icons.chevron_right_rounded, color: cs.outline),
+          Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
         ],
       ),
     );

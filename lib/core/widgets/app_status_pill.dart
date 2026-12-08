@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/lead_status.dart';
 import '../theme/app_tokens.dart';
+import 'app_bottom_sheet.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AppStatusPill — pill with pillMorph (220 ms) color animation on status change
@@ -111,9 +112,8 @@ class AppStatusPickerSheet extends StatelessWidget {
   final LeadStatus currentStatus;
 
   static Future<LeadStatus?> show(BuildContext context, LeadStatus current) {
-    return showModalBottomSheet<LeadStatus>(
+    return AppBottomSheet.show<LeadStatus>(
       context: context,
-      isScrollControlled: true,
       builder: (_) => AppStatusPickerSheet(currentStatus: current),
     );
   }
@@ -124,47 +124,35 @@ class AppStatusPickerSheet extends StatelessWidget {
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: AppSpacing.lg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
-              child: Text('Change Status',
-                  style: theme.textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700)),
+    return AppBottomSheet(
+      title: 'Change Status',
+      scrollable: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: LeadStatus.values.map((s) {
+          final isSelected = s == currentStatus;
+          final c = AppStatusColors.forStatus(s, isDark: isDark);
+          return ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: c.background,
+                shape: BoxShape.circle,
+                border: Border.all(color: c.foreground, width: 2),
+              ),
             ),
-            const Divider(),
-            ...LeadStatus.values.map((s) {
-              final isSelected = s == currentStatus;
-              final c = AppStatusColors.forStatus(s, isDark: isDark);
-              return ListTile(
-                leading: Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    color: c.background,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: c.foreground, width: 2),
-                  ),
-                ),
-                title: Text(s.label,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                        fontWeight: isSelected
-                            ? FontWeight.w700
-                            : FontWeight.w500)),
-                trailing: isSelected
-                    ? Icon(Icons.check_circle_rounded, color: cs.primary)
-                    : null,
-                onTap: () => Navigator.of(context).pop(s),
-              );
-            }),
-          ],
-        ),
+            title: Text(s.label,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                    fontWeight:
+                        isSelected ? FontWeight.w700 : FontWeight.w500)),
+            trailing: isSelected
+                ? Icon(Icons.check_circle_rounded, color: cs.primary)
+                : null,
+            onTap: () => Navigator.of(context).pop(s),
+          );
+        }).toList(),
       ),
     );
   }

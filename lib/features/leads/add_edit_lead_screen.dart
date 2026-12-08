@@ -322,29 +322,53 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
 
                 // ── Photos ──────────────────────────────────────────────────
                 AppSectionCard(
-                  header: 'Photos',
                   padding: const EdgeInsets.all(AppSpacing.md),
-                  child: _ImagesField(
-                    existingPaths: _draft.existingImagePaths,
-                    newImages: _newImages,
-                    onPick: _pickImage,
-                    onRemoveExisting: (i) {
-                      setState(() {
-                        _draft.existingImagePaths.removeAt(i);
-                        _markDirty();
-                      });
-                    },
-                    onRemoveNew: (i) {
-                      setState(() {
-                        _newImages.removeAt(i);
-                        _markDirty();
-                      });
-                    },
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            'PHOTOS',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            '${_draft.existingImagePaths.length + _newImages.length} / 3',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      _ImagesField(
+                        existingPaths: _draft.existingImagePaths,
+                        newImages: _newImages,
+                        onPick: _pickImage,
+                        onRemoveExisting: (i) {
+                          setState(() {
+                            _draft.existingImagePaths.removeAt(i);
+                            _markDirty();
+                          });
+                        },
+                        onRemoveNew: (i) {
+                          setState(() {
+                            _newImages.removeAt(i);
+                            _markDirty();
+                          });
+                        },
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: AppSpacing.pinCardGap),
 
-                // ── Custom sections ─────────────────────────────────────────
+                // ── Sections ────────────────────────────────────────────────
                 _InlineSectionsField(
                   sections: _draft.sections,
                   onAdd: () {
@@ -375,12 +399,14 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
           // ── Sticky Save Bar ─────────────────────────────────────────────
           bottomNavigationBar: SafeArea(
             child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg,
-                vertical: AppSpacing.sm,
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.lg,
+                AppSpacing.lg,
               ),
               decoration: BoxDecoration(
-                color: cs.surfaceContainerLowest,
+                color: cs.surface,
                 border: Border(
                   top: BorderSide(
                     color: cs.outlineVariant.withValues(alpha: 0.4),
@@ -389,17 +415,21 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
                 ),
               ),
               child: SizedBox(
-                height: 48,
-                child: FilledButton(
+                height: 52,
+                child: FilledButton.icon(
                   onPressed: _loading ? null : _save,
-                  child: _loading
+                  icon: _loading
                       ? const SizedBox(
-                          width: 20,
-                          height: 20,
+                          width: 18,
+                          height: 18,
                           child: CircularProgressIndicator(
                               strokeWidth: 2, color: Colors.white),
                         )
-                      : Text(widget.isEdit ? 'Save Changes' : 'Save Lead'),
+                      : const Icon(Icons.save_rounded, size: 18),
+                  label: Text(widget.isEdit ? 'Save Changes' : 'Save Lead'),
+                  style: FilledButton.styleFrom(
+                    shape: const StadiumBorder(),
+                  ),
                 ),
               ),
             ),
@@ -723,101 +753,131 @@ class _PhonesField extends StatelessWidget {
           final isPrimary =
               ph.isPrimary || (i == 0 && !phones.any((p) => p.isPrimary));
 
+          // Theme primaryContainer/onPrimaryContainer keeps contrast in dark.
+          final fill =
+              isPrimary ? cs.primaryContainer : cs.surfaceContainerLowest;
+          final fg = isPrimary ? cs.onPrimaryContainer : cs.onSurface;
+          final iconFg =
+              isPrimary ? cs.onPrimaryContainer : cs.onSurfaceVariant;
+
           return Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: Container(
               decoration: BoxDecoration(
-                color: isPrimary
-                    ? AppPinboardColors.accentForestLight.withValues(alpha: 0.5)
-                    : cs.surfaceContainerLowest,
-                borderRadius: AppRadii.borderMd,
-                border: Border.all(
-                  color: isPrimary
-                      ? AppPinboardColors.accentForest.withValues(alpha: 0.5)
-                      : cs.outlineVariant.withValues(alpha: 0.5),
-                  width: isPrimary ? 1.5 : 1,
-                ),
-              ),
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm,
-                vertical: AppSpacing.xs,
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    isPrimary ? Icons.star_rounded : Icons.phone_outlined,
-                    size: 18,
-                    color: isPrimary
-                        ? AppPinboardColors.accentForest
-                        : cs.outline,
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: TextField(
-                      controller: i < controllers.length ? controllers[i] : null,
-                      decoration: InputDecoration(
-                        labelText: isPrimary ? 'Primary Phone *' : 'Phone ${i + 1}',
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        filled: false,
-                        contentPadding: const EdgeInsets.symmetric(
-                            vertical: AppSpacing.xs),
-                        errorText: ph.errorText,
+                color: fill,
+                borderRadius: AppRadii.borderLg,
+                border: isPrimary
+                    ? null
+                    : Border.all(
+                        color: cs.outlineVariant.withValues(alpha: 0.5),
                       ),
-                      keyboardType: TextInputType.phone,
-                    ),
+              ),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.sm,
+                AppSpacing.xs,
+                AppSpacing.sm,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        isPrimary
+                            ? Icons.call_rounded
+                            : Icons.phone_outlined,
+                        size: 18,
+                        color: iconFg,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: TextField(
+                          controller:
+                              i < controllers.length ? controllers[i] : null,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: fg,
+                            fontFeatures: const [
+                              FontFeature.tabularFigures()
+                            ],
+                          ),
+                          cursorColor: fg,
+                          decoration: InputDecoration(
+                            hintText: isPrimary
+                                ? 'Primary phone *'
+                                : 'Phone ${i + 1}',
+                            hintStyle: TextStyle(
+                              color: fg.withValues(alpha: 0.55),
+                            ),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            filled: false,
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                                vertical: AppSpacing.xs),
+                            errorText: ph.errorText,
+                            errorStyle: TextStyle(color: cs.error),
+                          ),
+                          keyboardType: TextInputType.phone,
+                        ),
+                      ),
+                      PopupMenuButton<String>(
+                        icon: Icon(Icons.more_vert_rounded,
+                            size: 18, color: iconFg),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                            minWidth: 40, minHeight: 40),
+                        tooltip: 'Phone options',
+                        onSelected: (val) {
+                          if (val == 'primary') onMakePrimary(i);
+                          if (val == 'remove') onRemove(i);
+                        },
+                        itemBuilder: (ctx) => [
+                          if (!isPrimary)
+                            const PopupMenuItem(
+                              value: 'primary',
+                              child: Row(children: [
+                                Icon(Icons.star_outline_rounded, size: 18),
+                                SizedBox(width: 8),
+                                Text('Make primary'),
+                              ]),
+                            ),
+                          if (phones.length > 1)
+                            PopupMenuItem(
+                              value: 'remove',
+                              child: Row(children: [
+                                Icon(Icons.delete_outline_rounded,
+                                    size: 18, color: cs.error),
+                                const SizedBox(width: 8),
+                                Text('Remove',
+                                    style: TextStyle(color: cs.error)),
+                              ]),
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
-                  if (isPrimary)
+                  if (isPrimary) ...[
+                    const SizedBox(height: AppSpacing.xs),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 7, vertical: 2),
+                          horizontal: AppSpacing.sm, vertical: 2),
                       decoration: BoxDecoration(
-                        color: AppPinboardColors.accentForest,
+                        color: cs.surface,
                         borderRadius: AppRadii.borderPill,
                       ),
                       child: Text(
-                        'Primary',
+                        'PRIMARY',
                         style: theme.textTheme.labelSmall?.copyWith(
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
-                          color: Colors.white,
+                          letterSpacing: 0.6,
+                          color: cs.onPrimaryContainer,
                         ),
                       ),
                     ),
-                  PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_vert_rounded, size: 18),
-                    padding: EdgeInsets.zero,
-                    constraints:
-                        const BoxConstraints(minWidth: 40, minHeight: 40),
-                    tooltip: 'Phone options',
-                    onSelected: (val) {
-                      if (val == 'primary') onMakePrimary(i);
-                      if (val == 'remove') onRemove(i);
-                    },
-                    itemBuilder: (ctx) => [
-                      if (!isPrimary)
-                        const PopupMenuItem(
-                          value: 'primary',
-                          child: Row(children: [
-                            Icon(Icons.star_outline_rounded, size: 18),
-                            SizedBox(width: 8),
-                            Text('Make primary'),
-                          ]),
-                        ),
-                      if (phones.length > 1)
-                        PopupMenuItem(
-                          value: 'remove',
-                          child: Row(children: [
-                            Icon(Icons.delete_outline_rounded,
-                                size: 18, color: cs.error),
-                            const SizedBox(width: 8),
-                            Text('Remove',
-                                style: TextStyle(color: cs.error)),
-                          ]),
-                        ),
-                    ],
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -990,7 +1050,7 @@ class _InlineSectionsField extends StatelessWidget {
     final cs = theme.colorScheme;
 
     return AppSectionCard(
-      header: 'Custom Sections',
+      header: 'Sections',
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

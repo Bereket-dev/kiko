@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +14,10 @@ import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_content_container.dart';
 import '../../core/widgets/app_empty_state.dart';
 import '../../core/widgets/app_error_state.dart';
+import '../../core/widgets/app_loading_state.dart';
 import '../../core/widgets/app_status_pill.dart';
+import '../../core/widgets/lead_avatar.dart';
+import '../../core/widgets/relative_time_label.dart';
 import '../../l10n/app_localizations.dart';
 import '../search/lead_filter.dart';
 import '../search/lead_filter_sheet.dart';
@@ -84,45 +85,50 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
   void _showAddLeadOptions() {
     AppBottomSheet.show<void>(
       context: context,
-      builder: (ctx) => AppBottomSheet(
-        title: 'New Lead',
-        subtitle: 'Choose how to add a contact',
-        scrollable: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _AddOptionTile(
-              icon: Icons.person_add_rounded,
-              title: 'Add Manually',
-              subtitle: 'Type name, phones, and notes',
-              onTap: () {
-                Navigator.of(ctx).pop();
-                context.push('/leads/add');
-              },
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            _AddOptionTile(
-              icon: Icons.content_paste_rounded,
-              title: 'Paste from Clipboard',
-              subtitle: 'Auto-extract name, phone, and text',
-              onTap: () {
-                Navigator.of(ctx).pop();
-                context.push('/leads/paste');
-              },
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            _AddOptionTile(
-              icon: Icons.upload_file_rounded,
-              title: 'Import from File',
-              subtitle: 'Import CSV or Excel spreadsheets',
-              onTap: () {
-                Navigator.of(ctx).pop();
-                context.push('/import');
-              },
-            ),
-          ],
-        ),
-      ),
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        return AppBottomSheet(
+          title: 'Add a Lead',
+          scrollable: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _AddOptionTile(
+                icon: Icons.edit_rounded,
+                iconColor: cs.primary,
+                title: 'Add Manually',
+                subtitle: 'Type name, phones, and notes',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  context.push('/leads/add');
+                },
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              _AddOptionTile(
+                icon: Icons.content_paste_rounded,
+                iconColor: cs.secondary,
+                title: 'Paste from Clipboard',
+                subtitle: 'Parse contact from copied text',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  context.push('/leads/paste');
+                },
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              _AddOptionTile(
+                icon: Icons.upload_file_rounded,
+                iconColor: cs.onSurfaceVariant,
+                title: 'Import from File',
+                subtitle: 'CSV or Excel spreadsheet',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  context.push('/import');
+                },
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -135,29 +141,79 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          l10n?.appTitle ?? 'Kiko',
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w800,
-            color: cs.primary,
+        titleSpacing: AppSpacing.lg,
+        title: leadsAsync.maybeWhen(
+          data: (allLeads) => Row(
+            children: [
+              Text(
+                l10n?.appTitle ?? 'Kiko',
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: cs.onSurface,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.xs,
+                ),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerLowest,
+                  borderRadius: AppRadii.borderPill,
+                  border: Border.all(
+                    color: cs.outlineVariant.withValues(alpha: 0.6),
+                  ),
+                ),
+                child: Text(
+                  '${allLeads.where((l) => !l.archived).length} leads',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          orElse: () => Text(
+            l10n?.appTitle ?? 'Kiko',
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: cs.onSurface,
+            ),
           ),
         ),
         actions: [
           IconButton(
+            style: IconButton.styleFrom(
+              backgroundColor: cs.surfaceContainerLowest,
+              side: BorderSide(
+                color: cs.outlineVariant.withValues(alpha: 0.6),
+              ),
+            ),
             icon: const Icon(Icons.upload_file_rounded),
             tooltip: l10n?.importLeads ?? 'Import Leads',
             onPressed: () => context.push('/import'),
           ),
+          const SizedBox(width: AppSpacing.xs),
           IconButton(
+            style: IconButton.styleFrom(
+              backgroundColor: cs.surfaceContainerLowest,
+              side: BorderSide(
+                color: cs.outlineVariant.withValues(alpha: 0.6),
+              ),
+            ),
             icon: const Icon(Icons.download_rounded),
             tooltip: l10n?.exportLeads ?? 'Export Leads',
             onPressed: () => context.push('/export'),
           ),
+          const SizedBox(width: AppSpacing.sm),
         ],
       ),
       body: AppContentContainer(
         child: leadsAsync.when(
-          loading: () => const _SkeletonList(),
+          loading: () => const AppPinSkeleton(),
           error: (err, _) => AppErrorState(
             error: err,
             onRetry: () => ref.invalidate(watchLeadsProvider),
@@ -215,7 +271,7 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                 onRefresh: () async => ref.invalidate(watchLeadsProvider),
                 child: ListView.separated(
                   padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, 96),
+                      AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, 112),
                   itemCount: visible.length,
                   separatorBuilder: (_, _) =>
                       const SizedBox(height: AppSpacing.pinCardGap),
@@ -321,7 +377,7 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                             const EdgeInsets.only(right: AppSpacing.sm),
                         child: FilterChip(
                           selected: _selectedStatusFilter == null,
-                          label: Text('All (${allLeads.length})'),
+                          label: Text('All · ${allLeads.length}'),
                           onSelected: (_) => setState(
                               () => _selectedStatusFilter = null),
                         ),
@@ -336,7 +392,7 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                               right: AppSpacing.sm),
                           child: FilterChip(
                             selected: _selectedStatusFilter == status,
-                            label: Text('${status.label} ($count)'),
+                            label: Text('${status.label} · $count'),
                             onSelected: (selected) => setState(() =>
                                 _selectedStatusFilter =
                                     selected ? status : null),
@@ -394,7 +450,7 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                             if (snapshot.connectionState ==
                                     ConnectionState.waiting &&
                                 !snapshot.hasData) {
-                              return const _SkeletonList();
+                              return const AppPinSkeleton();
                             }
                             var results = snapshot.data ?? [];
                             if (_selectedBusinessType != null) {
@@ -434,36 +490,40 @@ class _AddOptionTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.iconColor,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final color = iconColor ?? cs.primary;
     return ListTile(
       leading: Container(
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          color: cs.primaryContainer,
+          color: color.withValues(alpha: 0.12),
           borderRadius: AppRadii.borderMd,
         ),
-        child: Icon(icon, color: cs.onPrimaryContainer),
+        child: Icon(icon, color: color),
       ),
       title: Text(title,
           style: const TextStyle(fontWeight: FontWeight.w600)),
       subtitle: Text(subtitle),
+      trailing: Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
       onTap: onTap,
     );
   }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// _PinboardEmptyState — first-run board with ghost pin illustration
+// _PinboardEmptyState — Stitch leads-empty-state (pin icon + dual CTAs)
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _PinboardEmptyState extends StatelessWidget {
@@ -479,13 +539,6 @@ class _PinboardEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-
-    final boardColor = isDark
-        ? AppPinboardColors.boardDark
-        : AppPinboardColors.boardLight;
-    final pinColor =
-        isDark ? AppPinboardColors.pinDark : AppPinboardColors.pinLight;
 
     return Center(
       child: SingleChildScrollView(
@@ -493,42 +546,17 @@ class _PinboardEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Ghost pin-board illustration
-            SizedBox(
-              width: 180,
-              height: 110,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Positioned(
-                    top: 18,
-                    right: 0,
-                    child: _GhostPin(
-                        width: 140, height: 68, color: boardColor),
-                  ),
-                  Positioned(
-                    top: 10,
-                    left: 8,
-                    child: _GhostPin(
-                        width: 150, height: 68, color: pinColor),
-                  ),
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    child: _GhostPin(
-                      width: 160,
-                      height: 72,
-                      color: cs.primaryContainer,
-                      child: Center(
-                        child: Icon(
-                          Icons.people_outline_rounded,
-                          size: 32,
-                          color: cs.onPrimaryContainer,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+            Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHighest,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.push_pin_rounded,
+                size: 40,
+                color: cs.onSurfaceVariant,
               ),
             ),
             const SizedBox(height: AppSpacing.xl),
@@ -540,33 +568,38 @@ class _PinboardEmptyState extends StatelessWidget {
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 300),
-              child: Text(
-                'Pin your first lead — type it in or paste contact info straight from your clipboard.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: cs.onSurfaceVariant,
-                ),
+            Text(
+              'Add your first lead to get started',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: cs.onSurfaceVariant,
               ),
             ),
             const SizedBox(height: AppSpacing.xl),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: AppSpacing.md,
-              runSpacing: AppSpacing.sm,
-              children: [
-                FilledButton.icon(
-                  onPressed: onPasteLead,
-                  icon: const Icon(Icons.content_paste_rounded),
-                  label: const Text('Paste Lead'),
+            SizedBox(
+              width: double.infinity,
+              height: 56,
+              child: FilledButton.icon(
+                onPressed: onPasteLead,
+                icon: const Icon(Icons.content_paste_rounded),
+                label: const Text('Paste Lead'),
+                style: FilledButton.styleFrom(
+                  shape: const StadiumBorder(),
                 ),
-                OutlinedButton.icon(
-                  onPressed: onAddLead,
-                  icon: const Icon(Icons.person_add_rounded),
-                  label: const Text('Add Manually'),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            SizedBox(
+              width: double.infinity,
+              height: 56,
+              child: OutlinedButton.icon(
+                onPressed: onAddLead,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Add Manually'),
+                style: OutlinedButton.styleFrom(
+                  shape: const StadiumBorder(),
                 ),
-              ],
+              ),
             ),
           ],
         ),
@@ -575,294 +608,11 @@ class _PinboardEmptyState extends StatelessWidget {
   }
 }
 
-class _GhostPin extends StatelessWidget {
-  const _GhostPin({
-    required this.width,
-    required this.height,
-    required this.color,
-    this.child,
-  });
-
-  final double width;
-  final double height;
-  final Color color;
-  final Widget? child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: AppRadii.pinCard,
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF000000).withValues(alpha: 0.06),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: child,
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _SkeletonList — 4 animated skeleton pin cards while loading
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _SkeletonList extends StatelessWidget {
-  const _SkeletonList();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView.separated(
-      physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, 96),
-      itemCount: 4,
-      separatorBuilder: (_, _) =>
-          const SizedBox(height: AppSpacing.pinCardGap),
-      itemBuilder: (_, _) => const _SkeletonPinCard(),
-    );
-  }
-}
-
-class _SkeletonPinCard extends StatefulWidget {
-  const _SkeletonPinCard();
-
-  @override
-  State<_SkeletonPinCard> createState() => _SkeletonPinCardState();
-}
-
-class _SkeletonPinCardState extends State<_SkeletonPinCard>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<double> _anim;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    )..repeat(reverse: true);
-    _anim = CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return AnimatedBuilder(
-      animation: _anim,
-      builder: (context, _) {
-        final shimmer = Color.lerp(
-          cs.surfaceContainerHighest,
-          cs.surfaceContainerHigh,
-          _anim.value,
-        )!;
-
-        return AppPinCard(
-          enablePressScale: false,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Avatar bone
-              Container(
-                width: AppSpacing.pinAvatarMd,
-                height: AppSpacing.pinAvatarMd,
-                decoration:
-                    BoxDecoration(color: shimmer, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                            flex: 3,
-                            child: _Bone(height: 14, color: shimmer)),
-                        const SizedBox(width: AppSpacing.sm),
-                        _Bone(
-                            width: 60,
-                            height: 22,
-                            color: shimmer,
-                            radius: AppRadii.borderPill),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    _Bone(width: 100, height: 11, color: shimmer),
-                    const SizedBox(height: AppSpacing.sm),
-                    _Bone(width: 130, height: 11, color: shimmer),
-                    const SizedBox(height: AppSpacing.xs),
-                    _Bone(width: 90, height: 10, color: shimmer),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _Bone extends StatelessWidget {
-  const _Bone({
-    required this.height,
-    required this.color,
-    this.width,
-    this.radius,
-  });
-
-  final double? width;
-  final double height;
-  final Color color;
-  final BorderRadius? radius;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: radius ?? AppRadii.borderSm,
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Avatar helpers
-// ─────────────────────────────────────────────────────────────────────────────
-
-const _kAvatarPairs = <(Color, Color)>[
-  (Color(0xFFD8EFDF), Color(0xFF1B4332)),
-  (Color(0xFFFAE0D6), Color(0xFF6B2D14)),
-  (Color(0xFFE3F2FD), Color(0xFF0D47A1)),
-  (Color(0xFFF3E5F5), Color(0xFF4A148C)),
-  (Color(0xFFE0F2F1), Color(0xFF00695C)),
-  (Color(0xFFFFF8E1), Color(0xFF795548)),
-  (Color(0xFFECE8E3), Color(0xFF3E2723)),
-  (Color(0xFFE8F5E9), Color(0xFF1B5E20)),
-];
-
-(Color, Color) _avatarColors(String name) {
-  if (name.isEmpty) return _kAvatarPairs[0];
-  final idx =
-      name.codeUnits.fold(0, (sum, c) => sum + c) % _kAvatarPairs.length;
-  return _kAvatarPairs[idx];
-}
-
-String _initials(String name) {
-  final parts = name.trim().split(RegExp(r'\s+'));
-  if (parts.isEmpty || parts.first.isEmpty) return '?';
-  if (parts.length == 1) return parts.first[0].toUpperCase();
-  return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
-}
-
-String? _relativeContact(int? ms) {
-  if (ms == null) return null;
-  final diff = DateTime.now()
-      .difference(DateTime.fromMillisecondsSinceEpoch(ms));
-  if (diff.inSeconds < 60) return 'Just now';
-  if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-  if (diff.inHours < 24) return '${diff.inHours}h ago';
-  if (diff.inDays == 1) return 'Yesterday';
-  if (diff.inDays < 7) return '${diff.inDays}d ago';
-  if (diff.inDays < 30) return '${(diff.inDays / 7).floor()}w ago';
-  if (diff.inDays < 365) return '${(diff.inDays / 30).floor()}mo ago';
-  return '${(diff.inDays / 365).floor()}y ago';
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _LeadAvatar — photo if file exists, initials otherwise
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _LeadAvatar extends StatelessWidget {
-  const _LeadAvatar({
-    required this.name,
-    required this.imagePath,
-  });
-
-  final String name;
-  final String? imagePath;
-  static const double size = AppSpacing.pinAvatarMd;
-
-  @override
-  Widget build(BuildContext context) {
-    final (bg, fg) = _avatarColors(name);
-
-    if (imagePath != null) {
-      final file = File(imagePath!);
-      if (file.existsSync()) {
-        return ClipOval(
-          child: Image.file(
-            file,
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, _) =>
-                _InitialsCircle(name: name, size: size, bg: bg, fg: fg),
-          ),
-        );
-      }
-    }
-
-    return _InitialsCircle(name: name, size: size, bg: bg, fg: fg);
-  }
-}
-
-class _InitialsCircle extends StatelessWidget {
-  const _InitialsCircle({
-    required this.name,
-    required this.size,
-    required this.bg,
-    required this.fg,
-  });
-
-  final String name;
-  final double size;
-  final Color bg;
-  final Color fg;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-      alignment: Alignment.center,
-      child: Text(
-        _initials(name),
-        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              color: fg,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.5,
-            ),
-      ),
-    );
-  }
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // _SwipeableLeadCard
 //
-// Key changes from previous version:
-//   • Accepts LeadListExtras (batched) — no per-row leadPhonesProvider watch
-//   • Photo avatar via _LeadAvatar
-//   • PopupMenuButton removed — long-press sheet covers all actions
+// Accepts LeadListExtras (batched) — no per-row leadPhonesProvider watch.
+// Long-press sheet covers Call / Change status / Delete.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _SwipeableLeadCard extends ConsumerWidget {
@@ -985,7 +735,7 @@ class _SwipeableLeadCard extends ConsumerWidget {
     final status = LeadStatus.fromDb(lead.status);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final contactLabel = _relativeContact(lead.lastContactAt);
+    final contactLabel = formatRelativeContact(lead.lastContactAt);
 
     return Dismissible(
       key: ValueKey('lead_${lead.id}'),
@@ -1058,20 +808,17 @@ class _SwipeableLeadCard extends ConsumerWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Avatar ────────────────────────────────────────────────────
-            _LeadAvatar(
+            LeadAvatar(
               name: lead.name,
               imagePath: extras.firstImagePath,
+              size: AppSpacing.pinAvatarLg,
             ),
             const SizedBox(width: AppSpacing.md),
-
-            // ── Content ───────────────────────────────────────────────────
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Name + tappable status pill (no PopupMenuButton)
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
@@ -1097,105 +844,71 @@ class _SwipeableLeadCard extends ConsumerWidget {
                       ),
                     ],
                   ),
-
-                  // Business type
                   if (lead.businessType != null &&
                       lead.businessType!.trim().isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(
-                      lead.businessType!.trim(),
+                      [
+                        lead.businessType!.trim(),
+                        if (extras.primaryPhone != null) extras.primaryPhone!,
+                      ].join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall
                           ?.copyWith(color: cs.onSurfaceVariant),
                     ),
-                  ],
-
-                  const SizedBox(height: AppSpacing.xs),
-
-                  // Primary phone + extra badge
-                  if (extras.primaryPhone != null)
-                    Row(
-                      children: [
-                        Icon(Icons.phone_outlined,
-                            size: 13, color: cs.onSurfaceVariant),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            extras.primaryPhone!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: cs.onSurface,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        if (extras.extraPhoneCount > 0) ...[
-                          const SizedBox(width: AppSpacing.xs),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 5, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: cs.surfaceContainerHighest,
-                              borderRadius: AppRadii.borderPill,
-                            ),
-                            child: Text(
-                              '+${extras.extraPhoneCount}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: cs.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
+                  ] else if (extras.primaryPhone != null) ...[
+                    const SizedBox(height: 2),
+                    LeadMetaLine(
+                      phone: extras.primaryPhone,
+                      timestampMs: null,
                     ),
-
-                  // Last-contact time + notes preview
+                  ],
+                  if (extras.extraPhoneCount > 0) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      '+${extras.extraPhoneCount} more',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: cs.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
                   if (contactLabel != null ||
                       (lead.notes != null &&
                           lead.notes!.trim().isNotEmpty)) ...[
                     const SizedBox(height: AppSpacing.xs),
-                    Row(
-                      children: [
-                        if (contactLabel != null) ...[
-                          Icon(Icons.access_time_rounded,
-                              size: 12, color: cs.outline),
-                          const SizedBox(width: 3),
-                          Text(
-                            contactLabel,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: cs.outline,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                        if (contactLabel != null &&
-                            lead.notes != null &&
-                            lead.notes!.trim().isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.xs),
-                            child: Text('·',
-                                style: TextStyle(color: cs.outline)),
-                          ),
+                    Text(
+                      [
                         if (lead.notes != null &&
                             lead.notes!.trim().isNotEmpty)
-                          Expanded(
-                            child: Text(
-                              lead.notes!.trim(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelSmall
-                                  ?.copyWith(color: cs.outline),
-                            ),
-                          ),
-                      ],
+                          lead.notes!.trim(),
+                        ?contactLabel,
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall
+                          ?.copyWith(color: cs.outline),
                     ),
                   ],
                 ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Material(
+              color: cs.secondaryContainer,
+              borderRadius: AppRadii.borderLg,
+              child: InkWell(
+                onTap: () => _callLead(context, ref),
+                borderRadius: AppRadii.borderLg,
+                child: SizedBox(
+                  width: AppSpacing.pinAvatarLg,
+                  height: AppSpacing.pinAvatarLg,
+                  child: Icon(
+                    Icons.call_rounded,
+                    color: cs.onSecondaryContainer,
+                  ),
+                ),
               ),
             ),
           ],

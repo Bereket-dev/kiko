@@ -175,7 +175,7 @@ class AppSectionCard extends StatelessWidget {
   final Color? color;
   final BorderRadius borderRadius;
 
-  /// Optional header label drawn above the card content (e.g. "Phones").
+  /// Optional section label drawn inside the card (e.g. "PHONES").
   final String? header;
 
   @override
@@ -185,7 +185,26 @@ class AppSectionCard extends StatelessWidget {
     final isDark = cs.brightness == Brightness.dark;
     final cardColor = color ?? cs.surfaceContainer;
 
-    Widget body = Padding(padding: padding, child: child);
+    final content = header == null
+        ? child
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                header!.toUpperCase(),
+                style: tt.labelSmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.2,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              child,
+            ],
+          );
+
+    Widget body = Padding(padding: padding, child: content);
 
     if (onTap != null) {
       body = InkWell(
@@ -199,8 +218,8 @@ class AppSectionCard extends StatelessWidget {
       );
     }
 
-    final card = Container(
-      margin: widgetMargin(margin),
+    return Container(
+      margin: margin,
       decoration: BoxDecoration(
         color: cardColor,
         borderRadius: borderRadius,
@@ -218,32 +237,7 @@ class AppSectionCard extends StatelessWidget {
         child: body,
       ),
     );
-
-    if (header == null) return card;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(
-              left: AppSpacing.sm, bottom: AppSpacing.xs),
-          child: Text(
-            header!,
-            style: tt.labelMedium?.copyWith(
-              color: cs.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.4,
-            ),
-          ),
-        ),
-        card,
-      ],
-    );
   }
-
-  // Helper to avoid 'widget' scope issue in StatelessWidget.
-  EdgeInsetsGeometry? widgetMargin(EdgeInsetsGeometry? m) => m;
 }
 
 // ── AppHeroPin ────────────────────────────────────────────────────────────────

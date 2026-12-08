@@ -13,14 +13,28 @@ import 'lock_screen.dart';
 //   • The app was just launched and a PIN is set.
 //
 // Auto-lock logic:
-//   • When the app goes to background, record the timestamp.
+//   • When the app is fully backgrounded ([AppLifecycleState.paused]), record
+//     the timestamp. Transient [hidden]/[inactive] states (dialer, picker,
+//     permission sheets, biometric UI) are ignored so in-app actions don't
+//     re-lock.
 //   • On resume, compare elapsed time to [AppSettings.autoLockTimeoutMs].
-//   • A timeout of 0 ms means "lock immediately on background" (default).
+//   • A timeout of 0 ms means "lock ASAP after a real background" — a short
+//     floor still filters flickers from system UI.
+//   • After unlock, a brief grace window absorbs biometric / system-UI resume
+//     churn so the lock screen does not immediately reappear.
 //   • If no PIN is set, the wrapper is transparent (passes through).
 //
 // The [LockScreen] is shown as a full-screen overlay using [Stack] so the
 // Navigator state (and all provider state) is preserved beneath it.
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// Ignore auto-lock for this long after a successful unlock so biometric /
+/// system-UI lifecycle churn cannot immediately re-lock.
+const _postUnlockGrace = Duration(seconds: 2);
+
+/// Floor applied when the user chose "Immediately" (0 ms), so brief
+/// background flickers from system sheets don't count as a real leave.
+const _immediateLockFloorMs = 800;
 
 class AppLockWrapper extends ConsumerStatefulWidget {
   const AppLockWrapper({super.key, required this.child});
@@ -35,6 +49,7 @@ class _AppLockWrapperState extends ConsumerState<AppLockWrapper>
     with WidgetsBindingObserver {
   bool _locked = false;
   DateTime? _backgroundedAt;
+  DateTime? _unlockedAt;
 
   @override
   void initState() {
@@ -75,13 +90,14 @@ class _AppLockWrapperState extends ConsumerState<AppLockWrapper>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
       case AppLifecycleState.paused:
-      case AppLifecycleState.hidden:
-        // Record the time the app went to background.
+        // Only a full background counts — not hidden/inactive flickers from
+        // dialer, pickers, share sheets, or biometric prompts.
         _backgroundedAt = DateTime.now();
 
       case AppLifecycleState.resumed:
         _checkAutoLock();
 
+      case AppLifecycleState.hidden:
       case AppLifecycleState.inactive:
       case AppLifecycleState.detached:
         break;
@@ -92,20 +108,29 @@ class _AppLockWrapperState extends ConsumerState<AppLockWrapper>
     // If already locked, nothing to do.
     if (_locked) return;
 
+    // Absorb resume churn right after unlock (biometric UI, etc.).
+    final unlockedAt = _unlockedAt;
+    if (unlockedAt != null &&
+        DateTime.now().difference(unlockedAt) < _postUnlockGrace) {
+      _backgroundedAt = null;
+      return;
+    }
+
     final settings = ref.read(appSettingsProvider);
     final hasPinSet = await settings.hasPinSet();
     if (!hasPinSet) return;
 
-    final timeoutMs = settings.autoLockTimeoutMs;
-
-    if (_backgroundedAt == null) {
-      // No recorded background time — lock for safety.
-      if (mounted) setState(() => _locked = true);
+    final backgroundedAt = _backgroundedAt;
+    if (backgroundedAt == null) {
+      // Never left (or already handled) — do not lock "for safety".
       return;
     }
 
-    final elapsed = DateTime.now().difference(_backgroundedAt!).inMilliseconds;
-    if (elapsed >= timeoutMs) {
+    final timeoutMs = settings.autoLockTimeoutMs;
+    final effectiveTimeoutMs =
+        timeoutMs <= 0 ? _immediateLockFloorMs : timeoutMs;
+    final elapsed = DateTime.now().difference(backgroundedAt).inMilliseconds;
+    if (elapsed >= effectiveTimeoutMs) {
       if (mounted) setState(() => _locked = true);
     }
     _backgroundedAt = null;
@@ -116,6 +141,7 @@ class _AppLockWrapperState extends ConsumerState<AppLockWrapper>
       setState(() {
         _locked = false;
         _backgroundedAt = null;
+        _unlockedAt = DateTime.now();
       });
     }
   }
