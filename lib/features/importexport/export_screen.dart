@@ -10,12 +10,17 @@ import '../search/lead_filter.dart';
 import 'import_export_models.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ExportScreen — Phase 7
+// ExportScreen
 // ─────────────────────────────────────────────────────────────────────────────
+//
+// Layout mirrors export-leads.html:
+//   FORMAT section  — CSV / Excel (.xlsx) selector rows
+//   SCOPE section   — All Leads / Current Filter selector rows
+//   Info banner     — lead count + format summary
+//   Export & Share CTA
 
 class ExportScreen extends ConsumerStatefulWidget {
-  /// [activeFilter] is forwarded from SearchScreen when the user chooses
-  /// "Export filtered". Pass null (or LeadFilter.empty) for the all-leads path.
+  /// Pass an active [LeadFilter] when the user enters from "Export filtered".
   const ExportScreen({super.key, this.activeFilter});
 
   final LeadFilter? activeFilter;
@@ -83,94 +88,110 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     final hasActiveFilter = widget.activeFilter != null &&
         widget.activeFilter!.hasActiveFilters;
 
+    // Total count from the already-watched stream. Filtered count is unknown
+    // without a DB query — the banner falls back to a generic label.
+    final totalCount =
+        ref.watch(watchLeadsProvider).valueOrNull?.length ?? 0;
+
+    final exportCount = _scope == ExportScope.all ? totalCount : null;
+    final formatLabel = _format == ExportFormat.csv ? 'CSV' : 'Excel';
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Export'),
-      ),
+      appBar: AppBar(title: const Text('Export Leads')),
       body: AppContentContainer(
         child: ListView(
           padding: AppSpacing.screenPadding,
           children: [
-            // ── Scope ────────────────────────────────────────────────────────
-            _SectionHeader(title: 'Scope', theme: theme),
-            const SizedBox(height: AppSpacing.sm),
-
-            RadioGroup<ExportScope>(
-              groupValue: _scope,
-              onChanged: (v) {
-                if (v != null) setState(() => _scope = v);
-              },
+            // ── FORMAT ───────────────────────────────────────────────────────
+            AppSectionCard(
+              header: 'FORMAT',
               child: Column(
                 children: [
-                  RadioListTile<ExportScope>(
-                    title: const Text('All leads'),
-                    subtitle:
-                        const Text('Export every lead in the database'),
-                    value: ExportScope.all,
+                  _SelectorRow(
+                    icon: Icons.description_outlined,
+                    title: 'CSV',
+                    subtitle: '.csv file, opens in Excel or Sheets',
+                    selected: _format == ExportFormat.csv,
+                    onTap: () => setState(() => _format = ExportFormat.csv),
                   ),
-                  RadioListTile<ExportScope>(
-                    title: const Text('Current filter'),
-                    subtitle: Text(
-                      hasActiveFilter
-                          ? 'Export only leads matching the active filter'
-                          : 'No active filter — same as "All leads"',
-                    ),
-                    value: ExportScope.filtered,
+                  Divider(
+                    height: 1,
+                    indent: AppSpacing.lg + 46,
+                    color: cs.outlineVariant.withValues(alpha: 0.5),
+                  ),
+                  _SelectorRow(
+                    icon: Icons.table_chart_outlined,
+                    title: 'Excel (.xlsx)',
+                    subtitle: 'Native spreadsheet format',
+                    selected: _format == ExportFormat.xlsx,
+                    onTap: () =>
+                        setState(() => _format = ExportFormat.xlsx),
                   ),
                 ],
               ),
             ),
 
-            const SizedBox(height: AppSpacing.lg),
+            const SizedBox(height: AppSpacing.md),
 
-            // ── Format ───────────────────────────────────────────────────────
-            _SectionHeader(title: 'Format', theme: theme),
-            const SizedBox(height: AppSpacing.sm),
-
-            RadioGroup<ExportFormat>(
-              groupValue: _format,
-              onChanged: (v) {
-                if (v != null) setState(() => _format = v);
-              },
+            // ── SCOPE ────────────────────────────────────────────────────────
+            AppSectionCard(
+              header: 'SCOPE',
               child: Column(
                 children: [
-                  RadioListTile<ExportFormat>(
-                    title: const Text('CSV'),
-                    subtitle: const Text(
-                        'Three separate files: Leads, Calls, Reminders'),
-                    value: ExportFormat.csv,
+                  _SelectorRow(
+                    icon: Icons.people_outline_rounded,
+                    title: 'All Leads',
+                    subtitle: totalCount > 0
+                        ? '$totalCount total leads'
+                        : 'All leads in the database',
+                    selected: _scope == ExportScope.all,
+                    onTap: () => setState(() => _scope = ExportScope.all),
                   ),
-                  RadioListTile<ExportFormat>(
-                    title: const Text('Excel (XLSX)'),
-                    subtitle: const Text(
-                        'Single workbook with Leads, Calls and Reminders sheets'),
-                    value: ExportFormat.xlsx,
+                  Divider(
+                    height: 1,
+                    indent: AppSpacing.lg + 46,
+                    color: cs.outlineVariant.withValues(alpha: 0.5),
+                  ),
+                  _SelectorRow(
+                    icon: Icons.filter_list_rounded,
+                    title: 'Current Filter',
+                    subtitle: hasActiveFilter
+                        ? 'Leads matching active filter'
+                        : 'No active filter — same as All Leads',
+                    selected: _scope == ExportScope.filtered,
+                    onTap: hasActiveFilter
+                        ? () =>
+                            setState(() => _scope = ExportScope.filtered)
+                        : null,
+                    dimmed: !hasActiveFilter,
                   ),
                 ],
               ),
             ),
 
-            const SizedBox(height: AppSpacing.lg),
+            const SizedBox(height: AppSpacing.md),
 
-            // ── Info card ────────────────────────────────────────────────────
-            AppCard(
-              color: cs.secondaryContainer.withValues(alpha: 0.4),
-              borderColor: cs.secondary.withValues(alpha: 0.2),
-              padding: const EdgeInsets.all(AppSpacing.md),
+            // ── Info banner ──────────────────────────────────────────────────
+            Container(
+              padding: AppSpacing.cardPadding,
+              decoration: BoxDecoration(
+                color: cs.secondaryContainer.withValues(alpha: 0.35),
+                borderRadius: AppRadii.borderMd,
+                border: Border.all(
+                    color: cs.secondary.withValues(alpha: 0.2)),
+              ),
               child: Row(
                 children: [
-                  Icon(
-                    Icons.info_outline_rounded,
-                    size: 20,
-                    color: cs.secondary,
-                  ),
+                  Icon(Icons.info_outline_rounded,
+                      size: 18, color: cs.secondary),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Text(
-                      'Images and call recordings are never included in exports.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.onSecondaryContainer,
-                      ),
+                      exportCount != null && exportCount > 0
+                          ? '$exportCount leads will be exported to $formatLabel'
+                          : 'Leads will be exported to $formatLabel',
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
                     ),
                   ),
                 ],
@@ -179,7 +200,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
 
             const SizedBox(height: AppSpacing.xxl),
 
-            // ── Export button ────────────────────────────────────────────────
+            // ── CTA ──────────────────────────────────────────────────────────
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
@@ -193,7 +214,8 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                         ),
                       )
                     : const Icon(Icons.share_rounded),
-                label: Text(_exporting ? 'Exporting…' : 'Export & Share'),
+                label:
+                    Text(_exporting ? 'Exporting…' : 'Export & Share'),
                 onPressed: _exporting ? null : _export,
               ),
             ),
@@ -205,22 +227,73 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// _SectionHeader
+// _SelectorRow
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, required this.theme});
+class _SelectorRow extends StatelessWidget {
+  const _SelectorRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+    this.dimmed = false,
+  });
 
+  final IconData icon;
   final String title;
-  final ThemeData theme;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback? onTap;
+  final bool dimmed;
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      title,
-      style: theme.textTheme.titleSmall?.copyWith(
-        color: theme.colorScheme.primary,
-        fontWeight: FontWeight.w700,
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final opacity = dimmed ? 0.45 : 1.0;
+
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: AppSpacing.cardPadding,
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 22,
+              color: (selected ? cs.primary : cs.onSurfaceVariant)
+                  .withValues(alpha: opacity),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: selected
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      color: cs.onSurface.withValues(alpha: opacity),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant.withValues(alpha: opacity),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (selected)
+              Icon(Icons.check_circle_rounded,
+                  size: 20, color: cs.primary),
+          ],
+        ),
       ),
     );
   }

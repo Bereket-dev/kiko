@@ -61,13 +61,10 @@ class _ImportWizardScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Import'),
+        title: const Text('Import Leads'),
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(4),
-          child: LinearProgressIndicator(
-            value: (_step + 1) / 5,
-            backgroundColor: Colors.transparent,
-          ),
+          preferredSize: const Size.fromHeight(44),
+          child: _StepHeader(currentStep: _step),
         ),
       ),
       body: AppContentContainer(
@@ -299,15 +296,37 @@ class _StepPickFile extends StatelessWidget {
 
           if (filePath != null) ...[
             const SizedBox(height: AppSpacing.md),
-            AppCard(
-              padding: const EdgeInsets.all(AppSpacing.sm),
-              child: ListTile(
-                leading: const Icon(Icons.insert_drive_file_outlined),
-                title: Text(
-                  filePath!.split('/').last,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+            AppSectionCard(
+              child: Padding(
+                padding: AppSpacing.cardPadding,
+                child: Row(
+                  children: [
+                    Icon(Icons.insert_drive_file_outlined,
+                        size: 22, color: theme.colorScheme.primary),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            filePath!.split('/').last,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            filePath!,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                subtitle: Text(filePath!),
               ),
             ),
           ],
@@ -380,30 +399,14 @@ class _StepColumnMap extends StatelessWidget {
               itemBuilder: (context, i) {
                 final key = canonicalKeys[i];
                 final selected = columnMap[key];
-                return ListTile(
-                  title: Text(_keyLabel(key)),
-                  subtitle: Text(key,
-                      style: const TextStyle(fontSize: 11)),
-                  trailing: SizedBox(
-                    width: 120,
-                    child: DropdownButton<int>(
-                      isExpanded: true,
-                      hint: const Text('—'),
-                      value: selected,
-                      items: [
-                        const DropdownMenuItem<int>(
-                          value: null,
-                          child: Text('—'),
-                        ),
-                        ...cols,
-                      ],
-                      onChanged: (v) {
-                        if (v != null) {
-                          onColumnChanged(key, v);
-                        }
-                      },
-                    ),
-                  ),
+                return _MappingRow(
+                  fieldLabel: _keyLabel(key),
+                  fieldKey: key,
+                  selected: selected,
+                  columns: cols,
+                  onChanged: (v) {
+                    if (v != null) onColumnChanged(key, v);
+                  },
                 );
               },
             ),
@@ -503,37 +506,67 @@ class _StepPreview extends StatelessWidget {
                 itemCount: rows.length,
                 itemBuilder: (ctx, i) {
                   final row = rows[i];
-                  return ListTile(
-                    leading: Icon(
-                      row.isValid
-                          ? Icons.check_circle_outline
-                          : Icons.error_outline,
-                      color: row.isValid
-                          ? theme.colorScheme.primary
-                          : theme.colorScheme.error,
-                      size: 20,
+                  final cs = theme.colorScheme;
+                  final isValid = row.isValid;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: isValid
+                            ? cs.surfaceContainerLow
+                            : cs.errorContainer.withValues(alpha: 0.25),
+                        borderRadius: AppRadii.borderMd,
+                        border: Border.all(
+                          color: isValid
+                              ? cs.outlineVariant.withValues(alpha: 0.5)
+                              : cs.error.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md,
+                            vertical: AppSpacing.sm),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              isValid
+                                  ? Icons.check_circle_outline
+                                  : Icons.error_outline,
+                              size: 18,
+                              color: isValid ? cs.primary : cs.error,
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment:
+                                    CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    row.name.isEmpty ? '(empty)' : row.name,
+                                    style: theme.textTheme.bodyMedium
+                                        ?.copyWith(
+                                            fontWeight: FontWeight.w600),
+                                  ),
+                                  if (row.phonesE164.isNotEmpty)
+                                    Text(
+                                      row.phonesE164.join(', '),
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                              color: cs.onSurfaceVariant),
+                                    ),
+                                  ...row.errors.map((e) => Text(
+                                        e,
+                                        style: TextStyle(
+                                            fontSize: 11, color: cs.error),
+                                      )),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                    title: Text(
-                        row.name.isEmpty ? '(empty)' : row.name),
-                    subtitle: Column(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.start,
-                      children: [
-                        if (row.phonesE164.isNotEmpty)
-                          Text(row.phonesE164.join(', '),
-                              style: const TextStyle(
-                                  fontSize: 11)),
-                        ...row.errors.map((e) => Text(
-                              e,
-                              style: TextStyle(
-                                  fontSize: 11,
-                                  color:
-                                      theme.colorScheme.error),
-                            )),
-                      ],
-                    ),
-                    isThreeLine: row.errors.isNotEmpty,
-                    dense: true,
                   );
                 },
               ),
@@ -840,6 +873,165 @@ class _StepDone extends StatelessWidget {
           Icon(icon, size: 20, color: theme.colorScheme.primary),
           const SizedBox(width: 12),
           Text(label, style: theme.textTheme.bodyLarge),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _StepHeader — Stitch import-wizard.html step chips
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _StepHeader extends StatelessWidget {
+  const _StepHeader({required this.currentStep});
+
+  final int currentStep;
+
+  static const _labels = ['Pick File', 'Map Columns', 'Preview', 'Done'];
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: 44,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+        itemCount: _labels.length,
+        separatorBuilder: (_, _) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+          child: Icon(Icons.chevron_right_rounded,
+              size: 16, color: cs.outlineVariant),
+        ),
+        itemBuilder: (_, i) {
+          final done = i < currentStep;
+          final active = i == currentStep;
+          return Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md, vertical: 6),
+              decoration: BoxDecoration(
+                color: active
+                    ? cs.primaryContainer
+                    : done
+                        ? cs.secondaryContainer.withValues(alpha: 0.6)
+                        : Colors.transparent,
+                borderRadius: AppRadii.borderPill,
+                border: Border.all(
+                  color: active
+                      ? cs.primary
+                      : done
+                          ? cs.secondary.withValues(alpha: 0.4)
+                          : cs.outlineVariant,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (done)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Icon(Icons.check_rounded,
+                          size: 12, color: cs.secondary),
+                    ),
+                  Text(
+                    _labels[i],
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight:
+                          active ? FontWeight.w700 : FontWeight.w500,
+                      color: active
+                          ? cs.onPrimaryContainer
+                          : done
+                              ? cs.onSecondaryContainer
+                              : cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _MappingRow — Stitch import-wizard.html column mapping row
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _MappingRow extends StatelessWidget {
+  const _MappingRow({
+    required this.fieldLabel,
+    required this.fieldKey,
+    required this.selected,
+    required this.columns,
+    required this.onChanged,
+  });
+
+  final String fieldLabel;
+  final String fieldKey;
+  final int? selected;
+  final List<DropdownMenuItem<int>> columns;
+  final ValueChanged<int?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 5,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    fieldLabel,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    fieldKey,
+                    style: theme.textTheme.labelSmall
+                        ?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Icon(Icons.arrow_forward_rounded,
+              size: 16, color: cs.onSurfaceVariant),
+          Expanded(
+            flex: 5,
+            child: Padding(
+              padding:
+                  const EdgeInsets.only(left: AppSpacing.sm, right: AppSpacing.md),
+              child: DropdownButtonFormField<int>(
+                initialValue: selected,
+                decoration: const InputDecoration(
+                  isDense: true,
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  border: OutlineInputBorder(),
+                ),
+                hint: const Text('—'),
+                items: [
+                  const DropdownMenuItem<int>(value: null, child: Text('—')),
+                  ...columns,
+                ],
+                onChanged: onChanged,
+              ),
+            ),
+          ),
         ],
       ),
     );

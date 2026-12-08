@@ -501,23 +501,52 @@ class _AddOptionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final color = iconColor ?? cs.primary;
-    return ListTile(
-      leading: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: AppRadii.borderMd,
-        ),
-        child: Icon(icon, color: color),
-      ),
-      title: Text(title,
-          style: const TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: Text(subtitle),
-      trailing: Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+    return InkWell(
       onTap: onTap,
+      borderRadius: AppRadii.borderMd,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.12),
+                borderRadius: AppRadii.borderMd,
+              ),
+              child: Icon(icon, color: color),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -694,31 +723,29 @@ class _SwipeableLeadCard extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              leading: Icon(Icons.call_rounded, color: cs.primary),
-              title: const Text('Call'),
-              subtitle: Text(extras.primaryPhone ?? 'No number saved'),
+            _AddOptionTile(
+              icon: Icons.call_rounded,
+              title: 'Call',
+              subtitle: extras.primaryPhone ?? 'No number saved',
               onTap: () {
                 Navigator.of(ctx).pop();
                 _callLead(context, ref);
               },
             ),
-            ListTile(
-              leading:
-                  Icon(Icons.swap_horiz_rounded, color: cs.secondary),
-              title: const Text('Change status'),
-              subtitle: Text('Current: ${status.label}'),
+            _AddOptionTile(
+              icon: Icons.swap_horiz_rounded,
+              title: 'Change Status',
+              subtitle: 'Current: ${status.label}',
               onTap: () {
                 Navigator.of(ctx).pop();
                 _changeStatus(context, ref);
               },
             ),
-            ListTile(
-              leading:
-                  Icon(Icons.delete_outline_rounded, color: cs.error),
-              title:
-                  Text('Delete', style: TextStyle(color: cs.error)),
-              subtitle: const Text('Removes lead with undo option'),
+            _AddOptionTile(
+              icon: Icons.delete_outline_rounded,
+              title: 'Delete',
+              subtitle: 'Remove this lead permanently',
+              iconColor: cs.error,
               onTap: () {
                 Navigator.of(ctx).pop();
                 _confirmAndDelete(context, ref);

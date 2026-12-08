@@ -7,7 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/utils/date_display.dart';
+import '../../core/widgets/app_card.dart';
 import 'cloud_device_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -221,60 +223,56 @@ class _DevicesScreenState extends ConsumerState<DevicesScreen> {
         ),
       );
     } else {
-      body = ListView.separated(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        itemCount: _devices!.length,
-        separatorBuilder: (_, _) => const Divider(height: 1, indent: 16),
-        itemBuilder: (context, index) {
-          final device = _devices![index];
-          final isCurrent = device.deviceId == _currentDeviceId;
-          final registeredMs =
-              device.registeredAt.millisecondsSinceEpoch;
-
-          return ListTile(
-            leading: Icon(
-              isCurrent ? Icons.phone_android : Icons.devices_outlined,
-              color: isCurrent
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.onSurfaceVariant,
+      final cs = theme.colorScheme;
+      body = ListView(
+        padding: AppSpacing.screenPadding,
+        children: [
+          // Info banner — matches devices-light.html
+          Container(
+            padding: AppSpacing.cardPadding,
+            decoration: BoxDecoration(
+              color: cs.secondaryContainer.withValues(alpha: 0.35),
+              borderRadius: AppRadii.borderMd,
+              border: Border.all(color: cs.secondary.withValues(alpha: 0.2)),
             ),
-            title: Row(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Flexible(
+                Icon(Icons.info_outline_rounded,
+                    size: 18, color: cs.secondary),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
                   child: Text(
-                    device.deviceName,
-                    overflow: TextOverflow.ellipsis,
+                    'Up to ${CloudDeviceService.maxDevices} devices can sync '
+                    'your end-to-end encrypted data.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
                 ),
-                if (isCurrent) ...[
-                  const SizedBox(width: 8),
-                  Chip(
-                    label: const Text('This device'),
-                    labelStyle: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onPrimaryContainer,
-                    ),
-                    backgroundColor: theme.colorScheme.primaryContainer,
-                    padding: EdgeInsets.zero,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ],
               ],
             ),
-            subtitle: Text(
-              'Registered ${DateDisplay.formatMs(registeredMs, mode: calMode)}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          for (final device in _devices!) ...[
+            _DeviceCard(
+              device: device,
+              isCurrent: device.deviceId == _currentDeviceId,
+              registeredLabel:
+                  'Registered ${DateDisplay.formatMs(device.registeredAt.millisecondsSinceEpoch, mode: calMode)}',
+              onRemove: () => _removeDevice(device),
             ),
-            trailing: IconButton(
-              icon: const Icon(Icons.delete_outline),
-              tooltip: 'Remove device',
-              color: isCurrent ? null : theme.colorScheme.error,
-              onPressed: isCurrent ? null : () => _removeDevice(device),
+            const SizedBox(height: AppSpacing.sm),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            'Adding a second device requires email OTP verification.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: cs.onSurfaceVariant,
             ),
-          );
-        },
+          ),
+          const SizedBox(height: AppSpacing.xxl),
+        ],
       );
     }
 
@@ -299,6 +297,103 @@ class _DevicesScreenState extends ConsumerState<DevicesScreen> {
                   label: const Text('Add This Device'),
                 )
               : null,
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _DeviceCard — matches devices-light.html device rows
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _DeviceCard extends StatelessWidget {
+  const _DeviceCard({
+    required this.device,
+    required this.isCurrent,
+    required this.registeredLabel,
+    required this.onRemove,
+  });
+
+  final DeviceInfo device;
+  final bool isCurrent;
+  final String registeredLabel;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return AppPinCard(
+      enablePressScale: false,
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: (isCurrent ? cs.primary : cs.onSurfaceVariant)
+                  .withValues(alpha: 0.12),
+              borderRadius: AppRadii.borderMd,
+            ),
+            child: Icon(
+              Icons.phone_android_rounded,
+              color: isCurrent ? cs.primary : cs.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        device.deviceName,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (isCurrent) ...[
+                      const SizedBox(width: AppSpacing.sm),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: cs.primaryContainer,
+                          borderRadius: AppRadii.borderPill,
+                        ),
+                        child: Text(
+                          'This device',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: cs.onPrimaryContainer,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  registeredLabel,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!isCurrent)
+            TextButton(
+              onPressed: onRemove,
+              style: TextButton.styleFrom(foregroundColor: cs.error),
+              child: const Text('Remove'),
+            ),
+        ],
+      ),
     );
   }
 }

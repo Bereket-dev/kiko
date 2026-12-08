@@ -148,8 +148,20 @@ class _CallPlanBody extends ConsumerWidget {
               );
             }
 
+            final done = leads.where((l) => snoozed.contains(l.id)).length;
+            final total = leads.length;
+            final pct = total == 0 ? 0.0 : done / total;
+
             return Column(
               children: [
+                // Progress header — matches call-plan-execution-light.html
+                _ProgressHeader(
+                  title: schedule.notes ?? 'Call Plan',
+                  subtitle: _formatScheduleDate(schedule.triggerAt),
+                  done: done,
+                  total: total,
+                  progress: pct,
+                ),
                 if (schedule.filterBusinessType != null)
                   _FilterBanner(type: schedule.filterBusinessType!),
                 Expanded(
@@ -195,7 +207,7 @@ class _LeadCallTile extends ConsumerWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
-    return AppCard(
+    return AppPinCard(
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -424,3 +436,101 @@ extension _IterableExt<T> on Iterable<T> {
     return null;
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _ProgressHeader — matches call-plan-execution-light.html progress section
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _ProgressHeader extends StatelessWidget {
+  const _ProgressHeader({
+    required this.title,
+    required this.subtitle,
+    required this.done,
+    required this.total,
+    required this.progress,
+  });
+
+  final String title;
+  final String subtitle;
+  final int done;
+  final int total;
+  final double progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final pct = (progress * 100).round();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.md),
+      decoration: BoxDecoration(
+        color: cs.primaryContainer.withValues(alpha: 0.35),
+        border: Border(
+            bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5))),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: theme.textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.bold),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: AppRadii.borderPill,
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 6,
+                    backgroundColor: cs.outlineVariant.withValues(alpha: 0.3),
+                    valueColor: AlwaysStoppedAnimation(cs.primary),
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Text(
+                '$done / $total called · $pct%',
+                style: theme.textTheme.labelSmall
+                    ?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _formatScheduleDate(int triggerAtMs) {
+  final dt = DateTime.fromMillisecondsSinceEpoch(triggerAtMs).toLocal();
+  final now = DateTime.now();
+  final isToday = dt.year == now.year &&
+      dt.month == now.month &&
+      dt.day == now.day;
+  final dayLabel = isToday
+      ? 'Today'
+      : '${_weekday(dt.weekday)}, ${_monthAbbr(dt.month)} ${dt.day}';
+  final h = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+  final m = dt.minute.toString().padLeft(2, '0');
+  final ampm = dt.hour < 12 ? 'AM' : 'PM';
+  return '$dayLabel · $h:$m $ampm';
+}
+
+String _weekday(int d) =>
+    ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][d - 1];
+String _monthAbbr(int m) =>
+    ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1];

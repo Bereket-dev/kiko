@@ -223,59 +223,45 @@ class _LeadFilterSheetState extends State<LeadFilterSheet> {
 
                     // Created range
                     _sectionLabel(theme, 'Created date'),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(_formatRange(_filter.createdRange)),
-                      trailing: _filter.createdRange.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear_rounded, size: 18),
-                              onPressed: () => setState(() {
-                                _filter = _filter.copyWith(
-                                  createdRange: const DateRangeMs(),
-                                );
-                              }),
-                            )
-                          : const Icon(Icons.chevron_right_rounded),
+                    _DateRangeRow(
+                      label: _formatRange(_filter.createdRange),
+                      hasValue: _filter.createdRange.isNotEmpty,
                       onTap: () => _pickDateRange(
                         context,
                         current: _filter.createdRange,
-                        onPicked: (r) => setState(() => _filter =
-                            _filter.copyWith(createdRange: r)),
+                        onPicked: (r) => setState(
+                            () => _filter = _filter.copyWith(createdRange: r)),
                       ),
+                      onClear: _filter.createdRange.isNotEmpty
+                          ? () => setState(() => _filter = _filter.copyWith(
+                                createdRange: const DateRangeMs()))
+                          : null,
                     ),
 
                     // Last contact range
                     _sectionLabel(theme, 'Last contact date'),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(_formatRange(_filter.lastContactRange)),
-                      trailing: _filter.lastContactRange.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear_rounded, size: 18),
-                              onPressed: () => setState(() {
-                                _filter = _filter.copyWith(
-                                  lastContactRange: const DateRangeMs(),
-                                );
-                              }),
-                            )
-                          : const Icon(Icons.chevron_right_rounded),
+                    _DateRangeRow(
+                      label: _formatRange(_filter.lastContactRange),
+                      hasValue: _filter.lastContactRange.isNotEmpty,
                       onTap: () => _pickDateRange(
                         context,
                         current: _filter.lastContactRange,
                         onPicked: (r) => setState(() => _filter =
                             _filter.copyWith(lastContactRange: r)),
                       ),
+                      onClear: _filter.lastContactRange.isNotEmpty
+                          ? () => setState(() => _filter = _filter.copyWith(
+                                lastContactRange: const DateRangeMs()))
+                          : null,
                     ),
 
                     // Include archived
                     const SizedBox(height: AppSpacing.sm),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Include archived'),
+                    _ToggleRow(
+                      title: 'Show Archived',
                       value: _filter.includeArchived,
-                      onChanged: (v) => setState(() {
-                        _filter = _filter.copyWith(includeArchived: v);
-                      }),
+                      onChanged: (v) => setState(
+                          () => _filter = _filter.copyWith(includeArchived: v)),
                     ),
                   ],
                 ),
@@ -308,6 +294,107 @@ class _LeadFilterSheetState extends State<LeadFilterSheet> {
         style: theme.textTheme.labelMedium?.copyWith(
           color: theme.colorScheme.primary,
           fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _DateRangeRow
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _DateRangeRow extends StatelessWidget {
+  const _DateRangeRow({
+    required this.label,
+    required this.hasValue,
+    required this.onTap,
+    this.onClear,
+  });
+
+  final String label;
+  final bool hasValue;
+  final VoidCallback onTap;
+  final VoidCallback? onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: AppRadii.borderMd,
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerLow,
+          borderRadius: AppRadii.borderMd,
+          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6)),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.date_range_rounded,
+                size: 18, color: cs.primary),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                label,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: hasValue ? cs.onSurface : cs.onSurfaceVariant,
+                ),
+              ),
+            ),
+            if (onClear != null)
+              GestureDetector(
+                onTap: onClear,
+                child: Icon(Icons.clear_rounded,
+                    size: 16, color: cs.onSurfaceVariant),
+              )
+            else
+              Icon(Icons.chevron_right_rounded,
+                  size: 18, color: cs.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _ToggleRow
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _ToggleRow extends StatelessWidget {
+  const _ToggleRow({
+    required this.title,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String title;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: () => onChanged(!value),
+      borderRadius: AppRadii.borderMd,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            vertical: AppSpacing.sm, horizontal: AppSpacing.xs),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+            Switch(value: value, onChanged: onChanged),
+          ],
         ),
       ),
     );

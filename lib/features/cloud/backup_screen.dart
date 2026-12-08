@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../app/providers.dart';
+import '../../core/widgets/app_card.dart';
+import '../../core/theme/app_tokens.dart';
 import 'cloud_backup_service.dart';
 import 'e2e_key_service.dart';
 
@@ -217,6 +219,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final settings = ref.watch(appSettingsProvider);
 
     final lastBackupMs = settings.lastBackupMs;
@@ -224,118 +227,144 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         ? _dtFormat.format(
             DateTime.fromMillisecondsSinceEpoch(lastBackupMs).toLocal())
         : 'Never';
-    final nextBackupLabel =
-        settings.backupEnabled ? 'Automatic (daily)' : 'Manual only';
+    final nextBackupLabel = settings.backupEnabled
+        ? 'Daily at 2:00 AM'
+        : 'Manual only';
 
     return Scaffold(
       appBar: AppBar(title: const Text('Backup & Restore')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: AppSpacing.screenPadding,
         children: [
-          // ── Status card ────────────────────────────────────────────────────
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Backup status',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.bold,
-                    ),
+          // ── Backup Status card ────────────────────────────────────────────
+          AppSectionCard(
+            header: 'BACKUP STATUS',
+            child: Column(
+              children: [
+                _StatusRow(
+                  icon: Icons.history_outlined,
+                  label: 'Last Backup',
+                  value: lastBackupLabel,
+                ),
+                Divider(
+                    height: 1,
+                    indent: AppSpacing.lg + 30,
+                    color: cs.outlineVariant.withValues(alpha: 0.5)),
+                _StatusRow(
+                  icon: Icons.schedule_outlined,
+                  label: 'Next Backup',
+                  value: nextBackupLabel,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _backingUp ? null : _backupNow,
+                    icon: _backingUp
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.backup_outlined),
+                    label: Text(_backingUp ? 'Backing up…' : 'Back Up Now'),
                   ),
-                  const SizedBox(height: 12),
-                  _StatusRow(
-                    icon: Icons.history_outlined,
-                    label: 'Last backup',
-                    value: lastBackupLabel,
-                  ),
-                  const SizedBox(height: 6),
-                  _StatusRow(
-                    icon: Icons.schedule_outlined,
-                    label: 'Next backup',
-                    value: nextBackupLabel,
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: _backingUp ? null : _backupNow,
-                      icon: _backingUp
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Icon(Icons.backup_outlined),
-                      label: Text(_backingUp ? 'Backing up…' : 'Back Up Now'),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
 
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.md),
 
-          // ── Settings section ───────────────────────────────────────────────
-          _SectionHeader(title: 'Settings', theme: theme),
-
-          SwitchListTile(
-            title: const Text('Automatic backup'),
-            subtitle: const Text('Back up daily in the background'),
-            secondary: const Icon(Icons.cloud_sync_outlined),
-            value: settings.backupEnabled,
-            onChanged: (v) async {
-              await settings.setBackupEnabled(v);
-              if (v) {
-                await CloudBackupService.schedulePeriodicBackup(
-                  wifiOnly: settings.backupWifiOnly,
-                );
-              } else {
-                await CloudBackupService.cancelPeriodicBackup();
-              }
-              setState(() {});
-            },
-          ),
-
-          SwitchListTile(
-            title: const Text('Wi-Fi only'),
-            subtitle: const Text('Only run automatic backup on Wi-Fi'),
-            secondary: const Icon(Icons.wifi_outlined),
-            value: settings.backupWifiOnly,
-            onChanged: settings.backupEnabled
-                ? (v) async {
-                    await settings.setBackupWifiOnly(v);
-                    await CloudBackupService.schedulePeriodicBackup(
-                      wifiOnly: v,
-                    );
+          // ── Settings ──────────────────────────────────────────────────────
+          AppSectionCard(
+            header: 'SETTINGS',
+            child: Column(
+              children: [
+                _ToggleRow(
+                  icon: Icons.cloud_sync_outlined,
+                  title: 'Automatic Backup',
+                  subtitle: 'Back up daily in the background',
+                  value: settings.backupEnabled,
+                  onChanged: (v) async {
+                    await settings.setBackupEnabled(v);
+                    if (v) {
+                      await CloudBackupService.schedulePeriodicBackup(
+                        wifiOnly: settings.backupWifiOnly,
+                      );
+                    } else {
+                      await CloudBackupService.cancelPeriodicBackup();
+                    }
                     setState(() {});
-                  }
-                : null,
+                  },
+                ),
+                Divider(
+                    height: 1,
+                    indent: AppSpacing.lg + 30,
+                    color: cs.outlineVariant.withValues(alpha: 0.5)),
+                _ToggleRow(
+                  icon: Icons.wifi_outlined,
+                  title: 'Wi-Fi Only',
+                  subtitle: 'Only run automatic backup on Wi-Fi',
+                  value: settings.backupWifiOnly,
+                  onChanged: settings.backupEnabled
+                      ? (v) async {
+                          await settings.setBackupWifiOnly(v);
+                          await CloudBackupService.schedulePeriodicBackup(
+                            wifiOnly: v,
+                          );
+                          setState(() {});
+                        }
+                      : null,
+                ),
+              ],
+            ),
           ),
 
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.md),
 
-          // ── Backup history ─────────────────────────────────────────────────
+          // ── Backup History ────────────────────────────────────────────────
           if (_historyLoading)
-            const Center(child: Padding(
-              padding: EdgeInsets.all(16),
-              child: CircularProgressIndicator(),
-            ))
-          else if (_history.isNotEmpty) ...[
-            _SectionHeader(title: 'Backup History', theme: theme),
-            ..._history.map((entry) => _BackupHistoryTile(
-                  entry: entry,
-                  onRestore: () => _restoreEntry(entry),
-                )),
-          ],
+            const Padding(
+              padding: EdgeInsets.all(AppSpacing.lg),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_history.isNotEmpty)
+            AppSectionCard(
+              header: 'BACKUP HISTORY',
+              child: Column(
+                children: [
+                  for (int i = 0; i < _history.length; i++) ...[
+                    if (i > 0)
+                      Divider(
+                          height: 1,
+                          indent: AppSpacing.lg + 30,
+                          color: cs.outlineVariant.withValues(alpha: 0.5)),
+                    _BackupHistoryTile(
+                      entry: _history[i],
+                      onRestore: () => _restoreEntry(_history[i]),
+                    ),
+                  ],
+                ],
+              ),
+            ),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpacing.md),
+
+          // ── Restore CTA ───────────────────────────────────────────────────
+          if (!_historyLoading && _history.isNotEmpty)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.restore_rounded),
+              label: const Text('Restore from Backup'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              onPressed: _history.isNotEmpty
+                  ? () => _restoreEntry(_history.first)
+                  : null,
+            ),
+
+          const SizedBox(height: AppSpacing.xl),
         ],
       ),
     );
@@ -360,26 +389,98 @@ class _StatusRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
-        const SizedBox(width: 8),
-        Text(
-          '$label: ',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        Expanded(
-          child: Text(
-            value,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontWeight: FontWeight.w600,
+    final cs = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: cs.onSurfaceVariant),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+                Text(
+                  value,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
-            overflow: TextOverflow.ellipsis,
           ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _ToggleRow — settings toggle matching backup-restore-light.html
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _ToggleRow extends StatelessWidget {
+  const _ToggleRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final enabled = onChanged != null;
+    final opacity = enabled ? 1.0 : 0.45;
+
+    return InkWell(
+      onTap: enabled ? () => onChanged!(!value) : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+        child: Row(
+          children: [
+            Icon(icon,
+                size: 22,
+                color: cs.onSurfaceVariant.withValues(alpha: opacity)),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: cs.onSurface.withValues(alpha: opacity),
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant.withValues(alpha: opacity),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Switch(value: value, onChanged: onChanged),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
@@ -408,45 +509,39 @@ class _BackupHistoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final localTime = entry.timestamp.toLocal();
 
-    return ListTile(
-      leading: const Icon(Icons.cloud_done_outlined),
-      title: Text(_dtFormat.format(localTime)),
-      subtitle: Text(
-        _formatSize(entry.sizeBytes),
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
-      trailing: TextButton(
-        onPressed: onRestore,
-        child: const Text('Restore'),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _SectionHeader
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, required this.theme});
-  final String title;
-  final ThemeData theme;
-
-  @override
-  Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 8, 0, 4),
-      child: Text(
-        title,
-        style: theme.textTheme.labelMedium?.copyWith(
-          color: theme.colorScheme.primary,
-          fontWeight: FontWeight.bold,
-          letterSpacing: 0.8,
-        ),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: Row(
+        children: [
+          Icon(Icons.cloud_done_outlined, size: 22, color: cs.primary),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _dtFormat.format(localTime),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  _formatSize(entry.sizeBytes),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: onRestore,
+            child: const Text('Restore'),
+          ),
+        ],
       ),
     );
   }
