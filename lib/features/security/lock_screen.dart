@@ -45,6 +45,10 @@ class _LockScreenState extends ConsumerState<LockScreen>
 
   String? _errorMessage;
   bool _isBusy = false;
+  bool _isVerifying = false;
+
+  late final AnimationController _shakeController;
+  late final Animation<double> _shakeAnimation;
 
   // Lockout countdown
   LockoutState _lockout = LockoutState.none;
@@ -53,11 +57,36 @@ class _LockScreenState extends ConsumerState<LockScreen>
   @override
   void initState() {
     super.initState();
+    _shakeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    );
+    _shakeAnimation = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 0, end: -12), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: -12, end: 12), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: 12, end: -8), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: -8, end: 8), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: 8, end: 0), weight: 1),
+    ]).animate(CurvedAnimation(
+      parent: _shakeController,
+      curve: Curves.easeOut,
+    ));
     _updateLockout();
     // Try biometric automatically on first display.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _tryBiometric();
     });
+  }
+
+  @override
+  void dispose() {
+    _shakeController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _playShake() async {
+    _shakeController.reset();
+    await _shakeController.forward();
   }
 
   void _updateLockout() {
@@ -81,7 +110,7 @@ class _LockScreenState extends ConsumerState<LockScreen>
   // ── Biometric ─────────────────────────────────────────────────────────────
 
   Future<void> _tryBiometric() async {
-    if (_isBusy) return;
+    if (_isBusy || _lockout.isLockedOut) return;
     final canUseBio = await _canAuthWithBiometric();
     if (!canUseBio || !mounted) return;
 
@@ -90,7 +119,7 @@ class _LockScreenState extends ConsumerState<LockScreen>
       final authenticated = await _localAuth.authenticate(
         localizedReason: 'Unlock Kiko',
         options: const AuthenticationOptions(
-          biometricOnly: false, // Allow PIN fallback inside system dialog
+          biometricOnly: false, // Allow device PIN fallback in system dialog
           stickyAuth: true,
         ),
       );
@@ -98,10 +127,9 @@ class _LockScreenState extends ConsumerState<LockScreen>
         ref.read(pinServiceProvider).resetLockout();
         widget.onAuthenticated();
       }
-    } on PlatformException catch (e) {
-      if (mounted) {
-        setState(() => _errorMessage = e.message);
-      }
+    } on PlatformException {
+      // Biometric unavailable / cancelled / misconfigured — fall back to PIN.
+      // Never surface raw platform messages on the lock screen.
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -120,7 +148,7 @@ class _LockScreenState extends ConsumerState<LockScreen>
   // ── PIN entry ─────────────────────────────────────────────────────────────
 
   void _onDigitPressed(String digit) {
-    if (_isBusy || _lockout.isLockedOut) return;
+    if (_isBusy || _isVerifying || _lockout.isLockedOut) return;
     if (_enteredDigits.length >= 4) return;
     setState(() {
       _enteredDigits.add(digit);
@@ -132,7 +160,7 @@ class _LockScreenState extends ConsumerState<LockScreen>
   }
 
   void _onBackspace() {
-    if (_isBusy || _enteredDigits.isEmpty) return;
+    if (_isBusy || _isVerifying || _enteredDigits.isEmpty) return;
     setState(() {
       _enteredDigits.removeLast();
       _errorMessage = null;
@@ -140,42 +168,55 @@ class _LockScreenState extends ConsumerState<LockScreen>
   }
 
   Future<void> _submitPin() async {
-    if (_isBusy) return;
-    setState(() => _isBusy = true);
+    if (_isBusy || _isVerifying) return;
+    // Keep keypad visually active; only block further input while hashing.
+    setState(() {
+      _isVerifying = true;
+      _errorMessage = null;
+    });
 
     final pin = _enteredDigits.join();
     final pinService = ref.read(pinServiceProvider);
     final response = await pinService.verifyPin(pin);
 
     if (!mounted) return;
-    setState(() {
-      _isBusy = false;
-      _enteredDigits.clear();
-      _lockout = response.lockoutState;
-    });
 
     switch (response.result) {
       case PinVerifyResult.success:
+        setState(() {
+          _isVerifying = false;
+          _lockout = response.lockoutState;
+        });
         widget.onAuthenticated();
 
       case PinVerifyResult.wrongPin:
         final left = response.attemptsRemaining ?? 0;
         setState(() {
+          _isVerifying = false;
+          _enteredDigits.clear();
+          _lockout = response.lockoutState;
           _errorMessage = left > 0
               ? 'Incorrect PIN. $left attempt${left == 1 ? '' : 's'} remaining.'
               : 'Incorrect PIN.';
           _lockoutMessage = _buildLockoutMessage(_lockout);
         });
-        HapticFeedback.vibrate();
-        // Start countdown refresh if now locked out
+        HapticFeedback.heavyImpact();
+        await _playShake();
         if (_lockout.isLockedOut) _startLockoutRefresh();
 
       case PinVerifyResult.lockedOut:
-        setState(() => _lockoutMessage = _buildLockoutMessage(_lockout));
+        setState(() {
+          _isVerifying = false;
+          _enteredDigits.clear();
+          _lockout = response.lockoutState;
+          _lockoutMessage = _buildLockoutMessage(_lockout);
+        });
+        await _playShake();
         _startLockoutRefresh();
 
       case PinVerifyResult.noPinSet:
         // Should not happen on lock screen — treat as bypass.
+        setState(() => _isVerifying = false);
         widget.onAuthenticated();
     }
   }
@@ -228,8 +269,20 @@ class _LockScreenState extends ConsumerState<LockScreen>
 
               const SizedBox(height: AppSpacing.xl),
 
-              // PIN dots
-              _PinDots(length: _enteredDigits.length),
+              // PIN dots (shake on wrong PIN)
+              AnimatedBuilder(
+                animation: _shakeAnimation,
+                builder: (context, child) {
+                  return Transform.translate(
+                    offset: Offset(_shakeAnimation.value, 0),
+                    child: child,
+                  );
+                },
+                child: _PinDots(
+                  length: _enteredDigits.length,
+                  isVerifying: _isVerifying,
+                ),
+              ),
 
               const SizedBox(height: AppSpacing.md),
 
@@ -269,7 +322,9 @@ class _LockScreenState extends ConsumerState<LockScreen>
               AppKeypad(
                 onDigit: _lockout.isLockedOut ? null : _onDigitPressed,
                 onBackspace: _lockout.isLockedOut ? null : _onBackspace,
-                onBiometric: _tryBiometric,
+                onBiometric: _lockout.isLockedOut ? null : _tryBiometric,
+                // Only disable for biometric sheet — PIN verify keeps keypad look
+                // snappy while hashing runs off-isolate.
                 isBusy: _isBusy,
               ),
 
@@ -363,8 +418,13 @@ class _LockScreenState extends ConsumerState<LockScreen>
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _PinDots extends StatelessWidget {
-  const _PinDots({required this.length});
+  const _PinDots({
+    required this.length,
+    this.isVerifying = false,
+  });
+
   final int length;
+  final bool isVerifying;
 
   @override
   Widget build(BuildContext context) {
@@ -374,13 +434,15 @@ class _PinDots extends StatelessWidget {
       children: List.generate(4, (i) {
         final filled = i < length;
         return AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
+          duration: const Duration(milliseconds: 120),
           margin: const EdgeInsets.symmetric(horizontal: 10),
           width: 18,
           height: 18,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: filled ? cs.primary : Colors.transparent,
+            color: filled
+                ? (isVerifying ? cs.primary.withValues(alpha: 0.7) : cs.primary)
+                : Colors.transparent,
             border: Border.all(
               color: filled ? cs.primary : cs.outline,
               width: 2,

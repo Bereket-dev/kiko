@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -103,12 +104,6 @@ class PinService {
   static const int _saltLengthBytes = 16;
   static const int _hashLengthBytes = 32; // SHA-256 → 256 bits
 
-  static final Pbkdf2 _pbkdf2 = Pbkdf2(
-    macAlgorithm: Hmac.sha256(),
-    iterations: _pbkdf2Iterations,
-    bits: _hashLengthBytes * 8,
-  );
-
   // ── Setup / change ────────────────────────────────────────────────────────
 
   /// Returns true if a PIN has been stored.
@@ -201,13 +196,21 @@ class PinService {
         List<int>.generate(_saltLengthBytes, (_) => rng.nextInt(256)));
   }
 
-  static Future<Uint8List> _deriveHash(String pin, List<int> salt) async {
-    final secretKey = SecretKey(utf8.encode(pin));
-    final derived = await _pbkdf2.deriveKey(
-      secretKey: secretKey,
-      nonce: salt,
-    );
-    return Uint8List.fromList(await derived.extractBytes());
+  /// Runs PBKDF2 off the UI isolate so lock-screen PIN checks stay responsive.
+  static Future<Uint8List> _deriveHash(String pin, List<int> salt) {
+    return Isolate.run(() async {
+      final pbkdf2 = Pbkdf2(
+        macAlgorithm: Hmac.sha256(),
+        iterations: _pbkdf2Iterations,
+        bits: _hashLengthBytes * 8,
+      );
+      final secretKey = SecretKey(utf8.encode(pin));
+      final derived = await pbkdf2.deriveKey(
+        secretKey: secretKey,
+        nonce: salt,
+      );
+      return Uint8List.fromList(await derived.extractBytes());
+    });
   }
 
   /// Constant-time byte-slice comparison to resist timing attacks.

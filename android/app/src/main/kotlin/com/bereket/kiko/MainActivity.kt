@@ -2,11 +2,12 @@ package com.bereket.kiko
 
 import android.view.WindowManager
 import com.bereket.kiko.bridge.KikoApplication
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+// FlutterFragmentActivity is required by local_auth (BiometricPrompt needs a FragmentActivity).
+class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
