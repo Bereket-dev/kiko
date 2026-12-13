@@ -22,9 +22,17 @@ class AppKeypad extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Adapt button size based on available width/height
-        final availableWidth = constraints.maxWidth;
-        final buttonSize = (availableWidth / 4.5).clamp(48.0, 68.0);
+        // Adapt button size from width and (when bounded) height so short
+        // lock / PIN screens do not overflow.
+        final byWidth = (constraints.maxWidth / 4.5).clamp(40.0, 68.0);
+        final byHeight = constraints.hasBoundedHeight &&
+                constraints.maxHeight.isFinite &&
+                constraints.maxHeight > 0
+            ? ((constraints.maxHeight - 3 * AppSpacing.sm) / 4)
+                .clamp(40.0, 68.0)
+            : byWidth;
+        final buttonSize =
+            byWidth < byHeight ? byWidth : byHeight;
 
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
@@ -97,6 +105,8 @@ class AppKeypad extends StatelessWidget {
                 digit,
                 style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                       fontWeight: FontWeight.w600,
+                      fontSize: (size * 0.42).clamp(18.0, 28.0),
+                      height: 1,
                       color: enabled ? cs.onSurface : cs.outline,
                     ),
               ),

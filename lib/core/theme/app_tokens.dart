@@ -37,6 +37,26 @@ abstract final class AppSpacing {
   static const double pinAvatarSm = 40.0;
   static const double pinAvatarMd = 48.0;
   static const double pinAvatarLg = 56.0;
+
+  /// Height of the floating pill nav row inside [MainShellScreen].
+  static const double shellNavPillHeight = 64.0;
+
+  /// Extra gap under the pill (SafeArea minimum + inner padding).
+  static const double shellNavExtra = sm + xs;
+
+  /// Lift FABs above the floating pill bottom nav (`MainShellScreen`).
+  /// Prefer [shellFabBottomPadding] so safe-area insets are included.
+  static const double shellFabClearance =
+      shellNavPillHeight + shellNavExtra + lg;
+
+  /// List / scroll bottom padding so content clears the pill nav.
+  static const double shellListBottomPadding = 112.0;
+
+  /// FAB bottom padding that clears the pill nav + system gesture inset.
+  static EdgeInsets shellFabBottomPadding(BuildContext context) {
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    return EdgeInsets.only(bottom: shellFabClearance + safeBottom);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
