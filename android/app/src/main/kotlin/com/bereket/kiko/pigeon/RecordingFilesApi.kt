@@ -17,6 +17,14 @@ private fun wrapError(e: Throwable): List<Any?> = listOf(
     "Cause: " + e.cause + ", Stacktrace: " + Log.getStackTraceString(e)
 )
 
+/** StandardMessageCodec may decode small Dart ints as Int, not Long. */
+private fun Any?.pigeonLong(): Long = when (this) {
+    is Long -> this
+    is Int -> this.toLong()
+    is Number -> this.toLong()
+    else -> throw ClassCastException("Expected Number, got ${this?.javaClass?.name}")
+}
+
 // ── RecordingFile ─────────────────────────────────────────────────────────────
 
 data class RecordingFile(
@@ -84,11 +92,15 @@ interface RecordingFilesApi {
                 val ch = BasicMessageChannel<Any?>(binaryMessenger,
                     "dev.flutter.pigeon.kiko.RecordingFilesApi.getRecordingsSince$sfx", codec)
                 if (api != null) ch.setMessageHandler { msg, reply ->
-                    val args = msg as List<Any?>
-                    api.getRecordingsSince(args[0] as Long) { r ->
-                        val e = r.exceptionOrNull()
-                        if (e != null) reply.reply(wrapError(e))
-                        else reply.reply(wrapResult(r.getOrNull()))
+                    try {
+                        val args = msg as List<Any?>
+                        api.getRecordingsSince(args[0].pigeonLong()) { r ->
+                            val e = r.exceptionOrNull()
+                            if (e != null) reply.reply(wrapError(e))
+                            else reply.reply(wrapResult(r.getOrNull()))
+                        }
+                    } catch (e: Throwable) {
+                        reply.reply(wrapError(e))
                     }
                 } else ch.setMessageHandler(null)
             }

@@ -26,11 +26,13 @@ class AddEditLeadScreen extends ConsumerStatefulWidget {
     super.key,
     this.editLeadId,
     this.prefillPhone,
+    this.prefillName,
     this.initialDraft,
   });
 
   final String? editLeadId;
   final String? prefillPhone;
+  final String? prefillName;
   final LeadDraft? initialDraft;
 
   bool get isEdit => editLeadId != null;
@@ -59,6 +61,7 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
     super.initState();
     _draft = widget.initialDraft ??
         LeadDraft(
+          name: widget.prefillName?.trim() ?? '',
           phones: widget.prefillPhone != null
               ? [PhoneEntry(raw: widget.prefillPhone!, isPrimary: true)]
               : [],

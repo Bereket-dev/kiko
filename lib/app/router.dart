@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/calls/recent_calls_screen.dart';
+import '../features/calls/unregistered_call_screen.dart';
 import '../features/cloud/backup_screen.dart';
 import '../features/cloud/devices_screen.dart';
 import '../features/cloud/onboarding_screen.dart';
@@ -103,7 +104,23 @@ final appRouter = GoRouter(
       parentNavigatorKey: appNavigatorKey,
       builder: (_, state) {
         final phone = state.uri.queryParameters['phone'];
-        return AddEditLeadScreen(prefillPhone: phone);
+        final name = state.uri.queryParameters['name'];
+        return AddEditLeadScreen(
+          prefillPhone: phone,
+          prefillName: name,
+        );
+      },
+    ),
+    GoRoute(
+      path: '/recent-calls/unregistered',
+      parentNavigatorKey: appNavigatorKey,
+      builder: (_, state) {
+        final phone = state.uri.queryParameters['phone'] ?? '';
+        final name = state.uri.queryParameters['name'];
+        return UnregisteredCallScreen(
+          phone: phone,
+          commonName: name,
+        );
       },
     ),
     GoRoute(

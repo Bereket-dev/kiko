@@ -19,6 +19,76 @@ import '../../core/widgets/app_card.dart';
 //   - Shows a "Remove link" action (triggers onRemove callback).
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// Compact play control for list cards — opens [uri] in an external player.
+class RecordingPlayIconButton extends StatefulWidget {
+  const RecordingPlayIconButton({
+    super.key,
+    required this.uri,
+    this.tooltip = 'Play recording',
+  });
+
+  final String uri;
+  final String tooltip;
+
+  @override
+  State<RecordingPlayIconButton> createState() =>
+      _RecordingPlayIconButtonState();
+}
+
+class _RecordingPlayIconButtonState extends State<RecordingPlayIconButton> {
+  bool _launching = false;
+
+  Future<void> _openExternal() async {
+    if (_launching) return;
+    setState(() => _launching = true);
+    try {
+      final uri = Uri.parse(widget.uri);
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No app found to play this recording.'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open recording: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _launching = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return IconButton.filledTonal(
+      icon: _launching
+          ? SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: cs.primary,
+              ),
+            )
+          : const Icon(Icons.play_arrow_rounded, size: 22),
+      onPressed: _launching ? null : _openExternal,
+      tooltip: widget.tooltip,
+      style: IconButton.styleFrom(
+        minimumSize: const Size(40, 40),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+    );
+  }
+}
+
 class RecordingPlayerWidget extends StatefulWidget {
   const RecordingPlayerWidget({
     super.key,

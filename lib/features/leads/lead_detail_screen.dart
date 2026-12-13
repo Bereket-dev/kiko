@@ -9,6 +9,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/providers.dart';
 import '../../core/db/database.dart';
 import '../../core/models/lead_status.dart';
+import '../../core/pigeon/call_log_api.g.dart';
+import '../../core/pigeon/recording_files_api.g.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/date_display.dart';
 import '../../core/utils/secure_flag.dart';
@@ -17,6 +19,8 @@ import '../../core/widgets/app_error_state.dart';
 import '../../core/widgets/app_status_pill.dart';
 import '../../core/widgets/lead_avatar.dart';
 import '../../core/widgets/relative_time_label.dart';
+import '../calls/recording_match_engine.dart';
+import '../calls/recording_player_widget.dart';
 import '../reminders/set_reminder_widget.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -340,6 +344,7 @@ class _LeadDetailContent extends ConsumerWidget {
     final imagesAsync = ref.watch(leadImagesProvider(lead.id));
     final reminderAsync = ref.watch(leadReminderProvider(lead.id));
     final callsAsync = ref.watch(leadCallsProvider(lead.id));
+    final deviceCallsAsync = ref.watch(leadDeviceCallLogProvider(lead.id));
 
     // Determine hero image: first lead image file that exists on disk.
     final Widget? heroImageWidget = imagesAsync.whenOrNull(
@@ -803,41 +808,14 @@ class _LeadDetailContent extends ConsumerWidget {
             orElse: () => const SizedBox.shrink(),
           ),
 
-          // ── 7. Call history ────────────────────────────────────────────────
-          callsAsync.maybeWhen(
-            data: (calls) {
-              if (calls.isEmpty) return const SizedBox.shrink();
-              return Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.md),
-                child: AppSectionCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Call History',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      ...calls.take(10).map((call) {
-                        final dateStr = DateDisplay.formatMs(
-                          call.startedAt,
-                          mode: settings.calendarDisplayMode,
-                          amharic: settings.language == 'am',
-                        );
-                        return _CallHistoryRow(
-                          call: call,
-                          dateStr: dateStr,
-                          leadStatus: status,
-                        );
-                      }),
-                    ],
-                  ),
-                ),
-              );
-            },
-            orElse: () => const SizedBox.shrink(),
+          // ── 7. Call history (device log preferred; CallEvents as fallback)
+          _LeadCallHistorySection(
+            leadId: lead.id,
+            leadStatus: status,
+            deviceCallsAsync: deviceCallsAsync,
+            callsAsync: callsAsync,
+            calendarMode: settings.calendarDisplayMode,
+            amharic: settings.language == 'am',
           ),
 
           const SizedBox(height: AppSpacing.xxl),
@@ -959,6 +937,247 @@ class _PhoneRow extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// _LeadCallHistorySection — device call log + recording play
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _LeadCallHistorySection extends ConsumerStatefulWidget {
+  const _LeadCallHistorySection({
+    required this.leadId,
+    required this.leadStatus,
+    required this.deviceCallsAsync,
+    required this.callsAsync,
+    required this.calendarMode,
+    required this.amharic,
+  });
+
+  final String leadId;
+  final LeadStatus leadStatus;
+  final AsyncValue<List<CallLogEntry>> deviceCallsAsync;
+  final AsyncValue<List<CallEvent>> callsAsync;
+  final String calendarMode;
+  final bool amharic;
+
+  @override
+  ConsumerState<_LeadCallHistorySection> createState() =>
+      _LeadCallHistorySectionState();
+}
+
+class _LeadCallHistorySectionState
+    extends ConsumerState<_LeadCallHistorySection> {
+  static const _engine = RecordingMatchEngine();
+  Map<int, RecordingFile> _recordingByTs = const {};
+  bool _matched = false;
+
+  @override
+  void didUpdateWidget(covariant _LeadCallHistorySection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.deviceCallsAsync != widget.deviceCallsAsync) {
+      _matched = false;
+      _maybeMatchRecordings();
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _maybeMatchRecordings();
+  }
+
+  Future<void> _maybeMatchRecordings() async {
+    final entries = widget.deviceCallsAsync.asData?.value;
+    if (entries == null || entries.isEmpty || _matched) return;
+    _matched = true;
+    try {
+      final oldest =
+          entries.map((e) => e.timestampMs).reduce((a, b) => a < b ? a : b);
+      final files =
+          await RecordingFilesApiClient().getRecordingsSince(oldest);
+      if (!mounted || files.isEmpty) return;
+      final map = <int, RecordingFile>{};
+      for (final e in entries) {
+        final match = _engine.findBestMatchForCallLog(files, e);
+        if (match != null) map[e.timestampMs] = match.file;
+      }
+      setState(() => _recordingByTs = map);
+    } catch (_) {
+      // SAF folder optional.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final device = widget.deviceCallsAsync.asData?.value;
+    final events = widget.callsAsync.asData?.value;
+
+    if (device != null && device.isNotEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.md),
+        child: AppSectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Call History',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              ...device.take(20).map((entry) {
+                final dateStr = DateDisplay.formatMs(
+                  entry.timestampMs,
+                  mode: widget.calendarMode,
+                  amharic: widget.amharic,
+                );
+                return _DeviceCallHistoryRow(
+                  entry: entry,
+                  dateStr: dateStr,
+                  leadStatus: widget.leadStatus,
+                  recording: _recordingByTs[entry.timestampMs],
+                );
+              }),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (events != null && events.isNotEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.md),
+        child: AppSectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Call History',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              ...events.take(10).map((call) {
+                final dateStr = DateDisplay.formatMs(
+                  call.startedAt,
+                  mode: widget.calendarMode,
+                  amharic: widget.amharic,
+                );
+                return _CallHistoryRow(
+                  call: call,
+                  dateStr: dateStr,
+                  leadStatus: widget.leadStatus,
+                );
+              }),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return const SizedBox.shrink();
+  }
+}
+
+class _DeviceCallHistoryRow extends StatelessWidget {
+  const _DeviceCallHistoryRow({
+    required this.entry,
+    required this.dateStr,
+    required this.leadStatus,
+    this.recording,
+  });
+
+  final CallLogEntry entry;
+  final String dateStr;
+  final LeadStatus leadStatus;
+  final RecordingFile? recording;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isMissed = entry.callType == 'MISSED';
+    final isOutgoing = entry.callType == 'OUTGOING';
+    final directionIcon = isOutgoing
+        ? Icons.call_made_rounded
+        : (isMissed ? Icons.call_missed_rounded : Icons.call_received_rounded);
+    final iconColor =
+        isMissed ? cs.error : (isOutgoing ? cs.primary : cs.secondary);
+    final durationText = entry.durationSec > 0
+        ? '${entry.durationSec ~/ 60 > 0 ? '${entry.durationSec ~/ 60}m ' : ''}${entry.durationSec % 60}s'
+        : 'Missed';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: iconColor.withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(directionIcon, color: iconColor, size: 20),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            entry.e164,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerHighest,
+                            borderRadius: AppRadii.borderPill,
+                          ),
+                          child: Text(
+                            leadStatus.label,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 10,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$dateStr · $durationText',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (recording != null)
+                RecordingPlayIconButton(uri: recording!.uri),
+            ],
+          ),
+          const Divider(height: AppSpacing.lg),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // _CallHistoryRow
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1057,193 +1276,36 @@ class _CallHistoryRow extends ConsumerWidget {
             ],
           ),
 
-          // Linked recording player (compact + expandable)
+          // Linked recording — open in external player
           FutureBuilder<List<CallRecording>>(
             future: recordingsAsync,
             builder: (context, snapshot) {
               final recordings = snapshot.data ?? [];
               if (recordings.isEmpty) return const SizedBox.shrink();
+              final rec = recordings.first;
               return Padding(
                 padding:
                     const EdgeInsets.only(top: AppSpacing.xs, left: 44),
-                child: _ExpandableRecordingPlayer(
-                  recording: recordings.first,
+                child: Row(
+                  children: [
+                    RecordingPlayIconButton(uri: rec.uri),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        rec.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               );
             },
           ),
           const Divider(height: AppSpacing.lg),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _ExpandableRecordingPlayer — unchanged from previous version
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _ExpandableRecordingPlayer extends StatefulWidget {
-  const _ExpandableRecordingPlayer({required this.recording});
-
-  final CallRecording recording;
-
-  @override
-  State<_ExpandableRecordingPlayer> createState() =>
-      _ExpandableRecordingPlayerState();
-}
-
-class _ExpandableRecordingPlayerState
-    extends State<_ExpandableRecordingPlayer> {
-  bool _expanded = false;
-  bool _isPlaying = false;
-  double _positionSec = 0.0;
-  double _speed = 1.0;
-
-  String _formatTime(int seconds) {
-    final m = (seconds ~/ 60).toString().padLeft(2, '0');
-    final s = (seconds % 60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final totalSec = widget.recording.durationMs > 0
-        ? widget.recording.durationMs ~/ 1000
-        : 90;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHigh,
-        borderRadius: AppRadii.borderMd,
-        border: Border.all(
-          color: cs.outlineVariant.withValues(alpha: 0.5),
-        ),
-      ),
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Compact player row
-          LayoutBuilder(
-            builder: (context, constraints) {
-              return Row(
-                children: [
-                  IconButton.filledTonal(
-                    icon: Icon(
-                      _isPlaying
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      size: 20,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                    tooltip: _isPlaying ? 'Pause' : 'Play',
-                    onPressed: () {
-                      setState(() => _isPlaying = !_isPlaying);
-                    },
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          widget.recording.displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          '${_formatTime(_positionSec.toInt())} / ${_formatTime(totalSec)}',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                            fontSize: 10,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: Icon(
-                      _expanded
-                          ? Icons.expand_less_rounded
-                          : Icons.expand_more_rounded,
-                      size: 20,
-                    ),
-                    tooltip:
-                        _expanded ? 'Collapse player' : 'Expand player',
-                    onPressed: () =>
-                        setState(() => _expanded = !_expanded),
-                  ),
-                ],
-              );
-            },
-          ),
-
-          // Expanded: seek slider + speed controls
-          if (_expanded) ...[
-            const SizedBox(height: AppSpacing.xs),
-            SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 3,
-                thumbShape:
-                    const RoundSliderThumbShape(enabledThumbRadius: 6),
-                overlayShape:
-                    const RoundSliderOverlayShape(overlayRadius: 12),
-              ),
-              child: Slider(
-                value: _positionSec.clamp(0.0, totalSec.toDouble()),
-                min: 0.0,
-                max: totalSec.toDouble(),
-                onChanged: (val) => setState(() => _positionSec = val),
-              ),
-            ),
-            Wrap(
-              spacing: AppSpacing.xs,
-              runSpacing: AppSpacing.xs,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  'Speed:',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                for (final s in [0.75, 1.0, 1.25, 1.5, 2.0])
-                  InkWell(
-                    onTap: () => setState(() => _speed = s),
-                    borderRadius: AppRadii.borderPill,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: _speed == s
-                            ? cs.primary
-                            : cs.surfaceContainerHighest,
-                        borderRadius: AppRadii.borderPill,
-                      ),
-                      child: Text(
-                        '${s}x',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: _speed == s
-                              ? cs.onPrimary
-                              : cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ],
         ],
       ),
     );

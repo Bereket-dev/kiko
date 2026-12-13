@@ -9,6 +9,7 @@ import '../core/db/database.dart';
 import '../core/db/leads_repository.dart';
 import '../core/db/pending_drain_service.dart';
 import '../core/db/reminders_repository.dart';
+import '../core/pigeon/call_log_api.g.dart';
 import '../core/settings/app_settings.dart';
 export '../features/settings/permission_status_controller.dart'
     show BridgeHealth, bridgeHealthProvider, permissionStatusProvider;
@@ -132,6 +133,28 @@ final leadListExtrasProvider =
 final leadCallsProvider =
     StreamProvider.family<List<CallEvent>, String>((ref, leadId) {
   return ref.watch(callEventsRepositoryProvider).watchCallsForLead(leadId);
+});
+
+/// Device call-log rows for a lead's phones (newest first, up to 100).
+///
+/// Used by lead detail so registered leads show full phone history, not only
+/// screening-persisted [CallEvent]s.
+final leadDeviceCallLogProvider =
+    FutureProvider.family<List<CallLogEntry>, String>((ref, leadId) async {
+  final phones =
+      await ref.watch(leadsRepositoryProvider).getPhonesForLead(leadId);
+  if (phones.isEmpty) return const [];
+
+  final e164s = phones.map((p) => p.e164).toSet();
+  try {
+    final raw = await CallLogApiClient().getRecentCalls(0, 100);
+    return raw
+        .whereType<CallLogEntry>()
+        .where((e) => e164s.contains(e.e164))
+        .toList();
+  } catch (_) {
+    return const [];
+  }
 });
 
 /// Distinct non-null business types (trimmed, case-insensitive deduped).

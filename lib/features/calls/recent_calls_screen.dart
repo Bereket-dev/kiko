@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
 import '../../core/pigeon/call_log_api.g.dart';
+import '../../core/pigeon/recording_files_api.g.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_content_container.dart';
@@ -11,12 +13,14 @@ import '../../core/widgets/app_empty_state.dart';
 import '../../core/widgets/app_error_state.dart';
 import '../../core/widgets/app_loading_state.dart';
 import '../../core/widgets/relative_time_label.dart';
+import 'recording_match_engine.dart';
+import 'recording_player_widget.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// RecentCallsScreen — Stitch recent-calls layout (Option B tokens)
+// RecentCallsScreen — lead-focused call history + unregistered intake
 // ─────────────────────────────────────────────────────────────────────────────
 
-enum _CallFilter { all, answered, missed, unsaved }
+enum _CallFilter { leads, unregistered }
 
 class RecentCallsScreen extends ConsumerStatefulWidget {
   const RecentCallsScreen({super.key});
@@ -28,11 +32,12 @@ class RecentCallsScreen extends ConsumerStatefulWidget {
 class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
   static const _limit = 100;
   static const _sinceMs = 0;
+  static const _engine = RecordingMatchEngine();
 
   List<_EnrichedEntry>? _entries;
   bool _loading = false;
   String? _error;
-  _CallFilter _filter = _CallFilter.all;
+  _CallFilter _filter = _CallFilter.leads;
 
   @override
   void initState() {
@@ -47,17 +52,73 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
       _error = null;
     });
     try {
+      try {
+        await ref.read(permissionStatusProvider.notifier).refresh(quiet: true);
+      } catch (_) {
+        // Permissions bridge may be down independently; still try call log.
+      }
+      final hasCallLog =
+          ref.read(permissionStatusProvider).asData?.value.hasCallLog;
+      if (hasCallLog == false) {
+        if (mounted) {
+          setState(() {
+            _entries = const [];
+            _loading = false;
+          });
+        }
+        return;
+      }
+
       final callApi = CallLogApiClient();
       final leadsRepo = ref.read(leadsRepositoryProvider);
       final raw = await callApi.getRecentCalls(_sinceMs, _limit);
-      final enriched = <_EnrichedEntry>[];
-      for (final entry in raw.whereType<CallLogEntry>()) {
+      final entries = raw.whereType<CallLogEntry>().toList();
+
+      // Batch lead lookup for all numbers in one query.
+      final phones =
+          entries.map((e) => e.e164).where((p) => p.isNotEmpty).toSet();
+      final phoneToLead = <String, ({String id, String name})>{};
+      if (phones.isNotEmpty) {
         final dupes =
-            await leadsRepo.findDuplicatesByPhones([entry.e164]);
+            await leadsRepo.findDuplicatesByPhones(phones.toList());
+        for (final lead in dupes) {
+          final leadPhones = await leadsRepo.getPhonesForLead(lead.id);
+          for (final ph in leadPhones) {
+            phoneToLead.putIfAbsent(
+              ph.e164,
+              () => (id: lead.id, name: lead.name),
+            );
+          }
+        }
+      }
+
+      // Best-effort recording match from the SAF folder (optional).
+      List<RecordingFile?> recordingFiles = const [];
+      try {
+        final oldest = entries.isEmpty
+            ? DateTime.now()
+                .subtract(const Duration(days: 30))
+                .millisecondsSinceEpoch
+            : entries
+                .map((e) => e.timestampMs)
+                .reduce((a, b) => a < b ? a : b);
+        recordingFiles =
+            await RecordingFilesApiClient().getRecordingsSince(oldest);
+      } catch (_) {
+        // Folder may be unset; cards simply omit play.
+      }
+
+      final enriched = <_EnrichedEntry>[];
+      for (final entry in entries) {
+        final lead = phoneToLead[entry.e164];
+        final match = recordingFiles.isEmpty
+            ? null
+            : _engine.findBestMatchForCallLog(recordingFiles, entry);
         enriched.add(_EnrichedEntry(
           raw: entry,
-          leadId: dupes.isNotEmpty ? dupes.first.id : null,
-          leadName: dupes.isNotEmpty ? dupes.first.name : null,
+          leadId: lead?.id,
+          leadName: lead?.name,
+          recording: match?.file,
         ));
       }
       if (mounted) {
@@ -69,11 +130,28 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = _friendlyError(e);
           _loading = false;
         });
       }
     }
+  }
+
+  String _friendlyError(Object e) {
+    if (e is PlatformException && e.code == 'channel-error') {
+      return 'Could not reach the call log. Fully restart the app and try again.';
+    }
+    if (e is PlatformException && e.message != null && e.message!.isNotEmpty) {
+      return e.message!;
+    }
+    return e.toString();
+  }
+
+  bool get _needsCallLogPermission {
+    return ref.watch(permissionStatusProvider).maybeWhen(
+          data: (s) => !s.hasCallLog,
+          orElse: () => false,
+        );
   }
 
   int get _todayCount {
@@ -86,12 +164,8 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
 
   List<_EnrichedEntry> _filtered(List<_EnrichedEntry> entries) {
     return switch (_filter) {
-      _CallFilter.all => entries,
-      _CallFilter.answered =>
-        entries.where((e) => e.raw.callType != 'MISSED').toList(),
-      _CallFilter.missed =>
-        entries.where((e) => e.raw.callType == 'MISSED').toList(),
-      _CallFilter.unsaved => entries.where((e) => !e.isKnown).toList(),
+      _CallFilter.leads => entries.where((e) => e.isKnown).toList(),
+      _CallFilter.unregistered => entries.where((e) => !e.isKnown).toList(),
     };
   }
 
@@ -171,6 +245,20 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
     if (_error != null) {
       return AppErrorState(error: _error!, onRetry: _load);
     }
+    if (_needsCallLogPermission) {
+      return AppEmptyState(
+        icon: Icons.lock_outline_rounded,
+        title: 'Call log permission needed',
+        message: 'Allow call log access to see recent calls here.',
+        primaryActionLabel: 'Grant access',
+        onPrimaryAction: () async {
+          final granted = await ref
+              .read(permissionStatusProvider.notifier)
+              .requestCallLog();
+          if (granted && mounted) _load();
+        },
+      );
+    }
     if (_entries == null || _entries!.isEmpty) {
       return AppEmptyState(
         icon: Icons.phone_missed_rounded,
@@ -182,10 +270,8 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
     }
 
     final all = _entries!;
-    final answered =
-        all.where((e) => e.raw.callType != 'MISSED').length;
-    final missed = all.where((e) => e.raw.callType == 'MISSED').length;
-    final unsaved = all.where((e) => !e.isKnown).length;
+    final leadsCount = all.where((e) => e.isKnown).length;
+    final unregisteredCount = all.where((e) => !e.isKnown).length;
     final visible = _filtered(all);
 
     return Column(
@@ -197,27 +283,16 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
             children: [
               _filterChip(
-                label: 'All · ${all.length}',
-                selected: _filter == _CallFilter.all,
-                onSelected: () => setState(() => _filter = _CallFilter.all),
+                label: 'Leads · $leadsCount',
+                selected: _filter == _CallFilter.leads,
+                onSelected: () =>
+                    setState(() => _filter = _CallFilter.leads),
               ),
               _filterChip(
-                label: 'Answered · $answered',
-                selected: _filter == _CallFilter.answered,
+                label: 'Unregistered · $unregisteredCount',
+                selected: _filter == _CallFilter.unregistered,
                 onSelected: () =>
-                    setState(() => _filter = _CallFilter.answered),
-              ),
-              _filterChip(
-                label: 'Missed · $missed',
-                selected: _filter == _CallFilter.missed,
-                onSelected: () =>
-                    setState(() => _filter = _CallFilter.missed),
-              ),
-              _filterChip(
-                label: 'Unsaved · $unsaved',
-                selected: _filter == _CallFilter.unsaved,
-                onSelected: () =>
-                    setState(() => _filter = _CallFilter.unsaved),
+                    setState(() => _filter = _CallFilter.unregistered),
               ),
             ],
           ),
@@ -225,12 +300,23 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
         Expanded(
           child: visible.isEmpty
               ? AppEmptyState(
-                  icon: Icons.filter_list_off_rounded,
-                  title: 'No matching calls',
-                  message: 'Try a different filter.',
-                  primaryActionLabel: 'Clear filter',
-                  onPrimaryAction: () =>
-                      setState(() => _filter = _CallFilter.all),
+                  icon: _filter == _CallFilter.leads
+                      ? Icons.people_outline_rounded
+                      : Icons.person_add_alt_1_rounded,
+                  title: _filter == _CallFilter.leads
+                      ? 'No lead calls yet'
+                      : 'No unregistered calls',
+                  message: _filter == _CallFilter.leads
+                      ? 'Calls with registered leads show up here. Check Unregistered to add new ones.'
+                      : 'Unknown callers from your call log will show here so you can add them as leads.',
+                  primaryActionLabel: _filter == _CallFilter.leads
+                      ? 'Show unregistered'
+                      : 'Show leads',
+                  onPrimaryAction: () => setState(() {
+                    _filter = _filter == _CallFilter.leads
+                        ? _CallFilter.unregistered
+                        : _CallFilter.leads;
+                  }),
                 )
               : RefreshIndicator(
                   onRefresh: _load,
@@ -248,7 +334,8 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
                       entry: visible[i],
                       onTap: () => _onTap(context, visible[i]),
                       onAddLead: () => context.push(
-                        '/leads/add?phone=${Uri.encodeComponent(visible[i].raw.e164)}',
+                        '/leads/add?phone=${Uri.encodeComponent(visible[i].raw.e164)}'
+                        '${visible[i].commonName != null ? '&name=${Uri.encodeComponent(visible[i].commonName!)}' : ''}',
                       ),
                     ),
                   ),
@@ -276,11 +363,14 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
   void _onTap(BuildContext context, _EnrichedEntry entry) {
     if (entry.leadId != null) {
       context.push('/leads/${entry.leadId}');
-    } else {
-      context.push(
-        '/leads/add?phone=${Uri.encodeComponent(entry.raw.e164)}',
-      );
+      return;
     }
+    final name = entry.commonName;
+    final nameQuery =
+        name != null ? '&name=${Uri.encodeComponent(name)}' : '';
+    context.push(
+      '/recent-calls/unregistered?phone=${Uri.encodeComponent(entry.raw.e164)}$nameQuery',
+    );
   }
 }
 
@@ -289,13 +379,26 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _EnrichedEntry {
-  const _EnrichedEntry({required this.raw, this.leadId, this.leadName});
+  const _EnrichedEntry({
+    required this.raw,
+    this.leadId,
+    this.leadName,
+    this.recording,
+  });
 
   final CallLogEntry raw;
   final String? leadId;
   final String? leadName;
+  final RecordingFile? recording;
 
   bool get isKnown => leadId != null;
+
+  /// Contact / carrier cached name — used to identify unregistered callers.
+  String? get commonName {
+    final n = raw.name?.trim();
+    if (n == null || n.isEmpty) return null;
+    return n;
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -322,11 +425,19 @@ class _CallTile extends StatelessWidget {
     final dirFg = _dirFg(raw.callType, cs);
     final dirIcon = _dirIcon(raw.callType);
 
-    final title = entry.leadName ?? entry.raw.name ?? raw.e164;
+    // Registered → lead name; unregistered → common name, else number.
+    final title = entry.isKnown
+        ? (entry.leadName ?? entry.commonName ?? raw.e164)
+        : (entry.commonName ?? raw.e164);
+
     final rel = formatRelativeContact(raw.timestampMs);
     final metaParts = <String>[
-      if (entry.leadName != null || entry.raw.name != null) raw.e164,
-      if (!entry.isKnown && entry.raw.name == null) 'Unknown',
+      if (entry.isKnown) ...[
+        if (entry.leadName != null || entry.commonName != null) raw.e164,
+      ] else ...[
+        'Unregistered',
+        if (entry.commonName != null) raw.e164,
+      ],
       ?rel,
       if (raw.callType == 'MISSED' && raw.durationSec <= 0)
         'Missed'
@@ -360,7 +471,7 @@ class _CallTile extends StatelessWidget {
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: cs.onSurface,
-                    fontFeatures: entry.isKnown
+                    fontFeatures: entry.isKnown || entry.commonName != null
                         ? null
                         : const [FontFeature.tabularFigures()],
                   ),
@@ -371,7 +482,9 @@ class _CallTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
+                    color: entry.isKnown
+                        ? cs.onSurfaceVariant
+                        : cs.primary,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -379,6 +492,10 @@ class _CallTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: AppSpacing.sm),
+          if (entry.recording != null) ...[
+            RecordingPlayIconButton(uri: entry.recording!.uri),
+            const SizedBox(width: AppSpacing.xs),
+          ],
           if (!entry.isKnown)
             FilledButton.tonal(
               onPressed: onAddLead,
@@ -396,7 +513,10 @@ class _CallTile extends StatelessWidget {
                 children: [
                   Icon(Icons.person_add_rounded, size: 18),
                   SizedBox(width: AppSpacing.xs),
-                  Text('Add', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  Text(
+                    'Add',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
                 ],
               ),
             )

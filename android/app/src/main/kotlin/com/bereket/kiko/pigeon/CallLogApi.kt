@@ -17,6 +17,14 @@ private fun wrapError(e: Throwable): List<Any?> = listOf(
     "Cause: " + e.cause + ", Stacktrace: " + Log.getStackTraceString(e)
 )
 
+/** StandardMessageCodec may decode small Dart ints as Int, not Long. */
+private fun Any?.pigeonLong(): Long = when (this) {
+    is Long -> this
+    is Int -> this.toLong()
+    is Number -> this.toLong()
+    else -> throw ClassCastException("Expected Number, got ${this?.javaClass?.name}")
+}
+
 // ── CallLogEntry ──────────────────────────────────────────────────────────────
 
 data class CallLogEntry(
@@ -71,13 +79,17 @@ interface CallLogApi {
                 "dev.flutter.pigeon.kiko.CallLogApi.getRecentCalls$sfx", codec)
             if (api != null) {
                 ch.setMessageHandler { msg, reply ->
-                    val args = msg as List<Any?>
-                    val sinceMs = args[0] as Long
-                    val limit   = args[1] as Long
-                    api.getRecentCalls(sinceMs, limit) { r ->
-                        val e = r.exceptionOrNull()
-                        if (e != null) reply.reply(wrapError(e))
-                        else reply.reply(wrapResult(r.getOrNull()))
+                    try {
+                        val args = msg as List<Any?>
+                        val sinceMs = args[0].pigeonLong()
+                        val limit = args[1].pigeonLong()
+                        api.getRecentCalls(sinceMs, limit) { r ->
+                            val e = r.exceptionOrNull()
+                            if (e != null) reply.reply(wrapError(e))
+                            else reply.reply(wrapResult(r.getOrNull()))
+                        }
+                    } catch (e: Throwable) {
+                        reply.reply(wrapError(e))
                     }
                 }
             } else {

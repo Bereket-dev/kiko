@@ -87,28 +87,36 @@ class KikoApplication : Application() {
         val messenger = engine.dartExecutor.binaryMessenger
 
         // ── Instantiate impl classes ──────────────────────────────────────────
-        callLogApi       = CallLogApiImpl(this)
+        callLogApi        = CallLogApiImpl(this)
         recordingFilesApi = RecordingFilesApiImpl(this)
 
-        val lookupImpl      = LookupIndexApiImpl(lookupStore)
-        val pendingImpl     = PendingEventsApiImpl(pendingQueue)
-        val settingsImpl    = SettingsSyncApiImpl(pendingQueue)
-        // ComponentActivity required for Activity Result permission/role flows.
-        val permissionsImpl = PermissionsApiImpl(activity)
+        val lookupImpl       = LookupIndexApiImpl(lookupStore)
+        val pendingImpl      = PendingEventsApiImpl(pendingQueue)
+        val settingsImpl     = SettingsSyncApiImpl(pendingQueue)
         val alarmsImplPigeon = AlarmsApiPigeonImpl(alarmsApi)
 
-        // ── Register HostApi handlers (Dart calls → Kotlin) ───────────────────
+        // ── Register HostApi handlers that must not depend on permissions init ─
+        // CallLog and friends are registered BEFORE PermissionsApiImpl so a
+        // failure constructing Activity Result launchers cannot leave Recent
+        // Calls with an unregistered pigeon channel (channel-error).
         LookupIndexApi.setUp(messenger, lookupImpl)
         PendingEventsApi.setUp(messenger, pendingImpl)
         SettingsSyncApi.setUp(messenger, settingsImpl)
-        PermissionsApi.setUp(messenger, permissionsImpl)
         CallLogApi.setUp(messenger, callLogApi!!)
         RecordingFilesApi.setUp(messenger, recordingFilesApi!!)
         AlarmsApi.setUp(messenger, alarmsImplPigeon)
 
+        // ComponentActivity required for Activity Result permission/role flows.
+        try {
+            val permissionsImpl = PermissionsApiImpl(activity)
+            PermissionsApi.setUp(messenger, permissionsImpl)
+        } catch (e: Exception) {
+            Log.e(TAG, "PermissionsApi registration failed — other channels still live", e)
+        }
+
         // ── Create FlutterApi sender (Kotlin calls → Dart) ────────────────────
         nativeEventsSender = NativeEventsFlutterApi(messenger)
 
-        Log.d(TAG, "All 8 Pigeon channels registered.")
+        Log.d(TAG, "Pigeon channels registered.")
     }
 }
