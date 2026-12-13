@@ -46,17 +46,17 @@ enum LeadStatus {
   Color get color {
     switch (this) {
       case LeadStatus.newLead:
-        return const Color(0xFF0D47A1);
+        return const Color(0xFF1E40AF);
       case LeadStatus.contacted:
-        return const Color(0xFF4A148C);
+        return const Color(0xFF5B21B6);
       case LeadStatus.interested:
-        return const Color(0xFF00695C);
+        return const Color(0xFF3730A3);
       case LeadStatus.followUp:
-        return const Color(0xFF2D6A4F);
+        return const Color(0xFF0F766E);
       case LeadStatus.won:
-        return const Color(0xFF1B5E20);
+        return const Color(0xFF15803D);
       case LeadStatus.lost:
-        return const Color(0xFF9E3D1C); // darkened to match AppStatusColors.lightLostFg (WCAG 4.5:1)
+        return const Color(0xFFB91C1C);
     }
   }
 
@@ -65,17 +65,17 @@ enum LeadStatus {
   Color get backgroundColor {
     switch (this) {
       case LeadStatus.newLead:
-        return const Color(0xFFE3F2FD);
+        return const Color(0xFFDBEAFE);
       case LeadStatus.contacted:
-        return const Color(0xFFF3E5F5);
+        return const Color(0xFFEDE9FE);
       case LeadStatus.interested:
-        return const Color(0xFFE0F2F1);
+        return const Color(0xFFE0E7FF);
       case LeadStatus.followUp:
-        return const Color(0xFFD8EFDF);
+        return const Color(0xFFCCFBF1);
       case LeadStatus.won:
-        return const Color(0xFFE8F5E9);
+        return const Color(0xFFDCFCE7);
       case LeadStatus.lost:
-        return const Color(0xFFFAE0D6);
+        return const Color(0xFFFEE2E2);
     }
   }
 }

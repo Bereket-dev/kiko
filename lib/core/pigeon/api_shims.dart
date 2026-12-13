@@ -10,7 +10,7 @@
 //   • PendingEventsApiClient   (lib/core/pigeon/pending_events.g.dart)
 //   • CallLogApiClient         (lib/core/pigeon/call_log_api.g.dart)
 //   • RecordingFilesApiClient  (lib/core/pigeon/recording_files_api.g.dart)
-//   • PermissionsApiClient     (lib/core/pigeon/permissions_api.g.dart)
+//   • PermissionsApi           (lib/core/pigeon/permissions_api.g.dart)
 //   • SettingsSyncApiClient    (lib/core/pigeon/settings_sync.g.dart)
 //   • LookupIndexApiClient     (lib/core/pigeon/lookup_index.g.dart)
 //
@@ -125,12 +125,12 @@ class FakeRecordingFilesApiClient extends RecordingFilesApiClient {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// FakePermissionsApiClient
+// FakePermissionsApi — TEST ONLY (never used in production)
 // ─────────────────────────────────────────────────────────────────────────────
 
-class FakePermissionsApiClient extends PermissionsApiClient {
-  FakePermissionsApiClient({PermissionStatus? status})
-      : _status = status ??
+class FakePermissionsApi extends PermissionsApi {
+  FakePermissionsApi({PermissionStatus? status})
+      : status = status ??
             PermissionStatus(
               hasCallScreening: false,
               hasOverlay: false,
@@ -141,23 +141,60 @@ class FakePermissionsApiClient extends PermissionsApiClient {
             ),
         super(binaryMessenger: _noOpMessenger);
 
-  final PermissionStatus _status;
+  /// Mutable snapshot — tests flip fields to simulate Android grants.
+  PermissionStatus status;
+  bool openAppSettingsCalled = false;
+
+  /// When true, the next request* call grants the corresponding field.
+  bool grantOnRequest = true;
 
   @override
-  Future<PermissionStatus> checkPermissions() async => _status;
+  Future<PermissionStatus> checkPermissions() async => status;
 
   @override
-  Future<bool> requestCallScreeningRole() async => _status.hasCallScreening;
+  Future<bool> requestCallScreeningRole() async {
+    if (grantOnRequest) status.hasCallScreening = true;
+    return status.hasCallScreening;
+  }
 
   @override
-  Future<bool> requestOverlayPermission() async => _status.hasOverlay;
+  Future<bool> requestOverlayPermission() async {
+    if (grantOnRequest) status.hasOverlay = true;
+    return status.hasOverlay;
+  }
 
   @override
-  Future<bool> requestCallLogPermission() async => _status.hasCallLog;
+  Future<bool> requestCallLogPermission() async {
+    if (grantOnRequest) status.hasCallLog = true;
+    return status.hasCallLog;
+  }
 
   @override
-  Future<void> requestBatteryOptimizationExemption() async {}
+  Future<bool> requestPhoneStatePermission() async {
+    if (grantOnRequest) status.hasPhoneState = true;
+    return status.hasPhoneState;
+  }
+
+  @override
+  Future<bool> requestNotificationsPermission() async {
+    if (grantOnRequest) status.hasNotifications = true;
+    return status.hasNotifications;
+  }
+
+  @override
+  Future<bool> requestBatteryOptimizationExemption() async {
+    if (grantOnRequest) status.hasBatteryOptimizationExempt = true;
+    return status.hasBatteryOptimizationExempt;
+  }
+
+  @override
+  Future<void> openAppSettings() async {
+    openAppSettingsCalled = true;
+  }
 }
+
+/// Deprecated alias — prefer [FakePermissionsApi].
+typedef FakePermissionsApiClient = FakePermissionsApi;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FakeSettingsSyncApiClient

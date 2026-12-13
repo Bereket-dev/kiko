@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/pigeon/permissions_api.g.dart';
+import 'permission_status_controller.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // OEM battery guidance
@@ -34,8 +35,7 @@ class OemBatteryGuide {
   static Future<OemBatteryGuide> detect() async {
     String? manufacturer;
     try {
-      manufacturer =
-          await _channel.invokeMethod<String>('getManufacturer');
+      manufacturer = await _channel.invokeMethod<String>('getManufacturer');
     } catch (_) {
       // Platform channel not available (test or desktop) — use generic.
     }
@@ -45,7 +45,6 @@ class OemBatteryGuide {
   static OemBatteryGuide _guideFor(String? manufacturer) {
     final m = (manufacturer ?? '').toLowerCase();
 
-    // Samsung
     if (m.contains('samsung')) {
       return const OemBatteryGuide._(
         manufacturer: 'Samsung',
@@ -59,7 +58,6 @@ class OemBatteryGuide {
       );
     }
 
-    // Xiaomi / Redmi / Poco
     if (m.contains('xiaomi') || m.contains('redmi') || m.contains('poco')) {
       return const OemBatteryGuide._(
         manufacturer: 'Xiaomi',
@@ -75,7 +73,6 @@ class OemBatteryGuide {
       );
     }
 
-    // Tecno (Transsion)
     if (m.contains('tecno') || m.contains('transsion')) {
       return const OemBatteryGuide._(
         manufacturer: 'Tecno',
@@ -90,7 +87,6 @@ class OemBatteryGuide {
       );
     }
 
-    // Infinix (also Transsion)
     if (m.contains('infinix') || m.contains('infinix mobility')) {
       return const OemBatteryGuide._(
         manufacturer: 'Infinix',
@@ -105,7 +101,6 @@ class OemBatteryGuide {
       );
     }
 
-    // Generic fallback
     return const OemBatteryGuide._(
       manufacturer: 'Unknown',
       autostartLabel: 'Autostart',
@@ -205,6 +200,17 @@ const _steps = <_PermissionStep>[
   ),
 ];
 
+bool _isGranted(PermissionStatus status, _PermissionId id) {
+  return switch (id) {
+    _PermissionId.callScreening => status.hasCallScreening,
+    _PermissionId.overlay => status.hasOverlay,
+    _PermissionId.callLog => status.hasCallLog,
+    _PermissionId.phoneState => status.hasPhoneState,
+    _PermissionId.notifications => status.hasNotifications,
+    _PermissionId.batteryExemption => status.hasBatteryOptimizationExempt,
+  };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // PermissionsWizardScreen
 // ─────────────────────────────────────────────────────────────────────────────
@@ -228,6 +234,7 @@ class _PermissionsWizardScreenState
     extends ConsumerState<PermissionsWizardScreen> {
   int _currentStep = 0;
   bool _requesting = false;
+  bool _attemptedCurrent = false;
 
   // OEM battery guide loaded when the battery step is reached.
   OemBatteryGuide? _batteryGuide;
@@ -237,56 +244,72 @@ class _PermissionsWizardScreenState
   _PermissionStep get _step => _steps[_currentStep];
   bool get _isLast => _currentStep == _steps.length - 1;
 
+  void _finishWizard() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/');
+    }
+  }
+
   void _advance() {
     if (_isLast) {
-      // Wizard complete — go back (or to home).
-      if (context.canPop()) {
-        context.pop();
-      } else {
-        context.go('/');
-      }
+      _finishWizard();
     } else {
-      setState(() => _currentStep++);
+      setState(() {
+        _currentStep++;
+        _attemptedCurrent = false;
+        _showOemInstructions = false;
+      });
     }
   }
 
   Future<void> _onGrant() async {
     if (_requesting) return;
-    setState(() => _requesting = true);
+    final controller = ref.read(permissionStatusProvider.notifier);
+    final status = ref.read(permissionStatusProvider).valueOrNull;
+
+    // Already granted — advance without re-prompting.
+    if (status != null && _isGranted(status, _step.id)) {
+      _advance();
+      return;
+    }
+
+    setState(() {
+      _requesting = true;
+      _attemptedCurrent = true;
+    });
     try {
-      await _requestPermission(_step.id);
+      final granted = await _requestPermission(_step.id, controller);
+      if (!mounted) return;
+      if (granted) {
+        _advance();
+      } else {
+        setState(() {});
+      }
     } finally {
       if (mounted) setState(() => _requesting = false);
     }
-    // Move to next step regardless of outcome — user can skip.
-    _advance();
   }
 
-  Future<void> _requestPermission(_PermissionId id) async {
-    final api = PermissionsApiClient();
-
-    switch (id) {
-      case _PermissionId.callScreening:
-        await api.requestCallScreeningRole();
-      case _PermissionId.overlay:
-        await api.requestOverlayPermission();
-      case _PermissionId.callLog:
-        await api.requestCallLogPermission();
-      case _PermissionId.phoneState:
-        // READ_PHONE_STATE is implicitly granted with call screening role;
-        // fall through to battery exemption handler.
-        await api.requestBatteryOptimizationExemption();
-      case _PermissionId.notifications:
-        // POST_NOTIFICATIONS uses standard runtime permission;
-        // the system will show the dialog on first request automatically.
-        // Nothing needed here beyond the advance() call.
-        break;
-      case _PermissionId.batteryExemption:
-        await api.requestBatteryOptimizationExemption();
-    }
+  Future<bool> _requestPermission(
+    _PermissionId id,
+    PermissionStatusController controller,
+  ) {
+    return switch (id) {
+      _PermissionId.callScreening => controller.requestCallScreening(),
+      _PermissionId.overlay => controller.requestOverlay(),
+      _PermissionId.callLog => controller.requestCallLog(),
+      _PermissionId.phoneState => controller.requestPhoneState(),
+      _PermissionId.notifications => controller.requestNotifications(),
+      _PermissionId.batteryExemption => controller.requestBatteryExemption(),
+    };
   }
 
-  /// Loads the OEM-specific battery guide when the battery step is shown.
+  Future<void> _openAppSettings() async {
+    await ref.read(permissionStatusProvider.notifier).openAppSettings();
+  }
+
   Future<void> _maybeLoadBatteryGuide() async {
     if (_step.id != _PermissionId.batteryExemption) return;
     if (_batteryGuide != null || _batteryGuideLoading) return;
@@ -304,8 +327,10 @@ class _PermissionsWizardScreenState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final statusAsync = ref.watch(permissionStatusProvider);
+    final status = statusAsync.valueOrNull;
+    final granted = status != null && _isGranted(status, _step.id);
 
-    // Load battery guide when entering that step.
     if (_step.id == _PermissionId.batteryExemption &&
         _batteryGuide == null &&
         !_batteryGuideLoading) {
@@ -320,13 +345,15 @@ class _PermissionsWizardScreenState
         leading: _currentStep > 0
             ? IconButton(
                 icon: const Icon(Icons.arrow_back),
-                onPressed: () => setState(() => _currentStep--),
+                onPressed: () => setState(() {
+                  _currentStep--;
+                  _attemptedCurrent = false;
+                }),
               )
             : null,
       ),
       body: Column(
         children: [
-          // ── Step progress indicator (hidden when embedded in onboarding) ───
           if (!widget.embedded) ...[
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
@@ -360,7 +387,6 @@ class _PermissionsWizardScreenState
             const SizedBox(height: 8),
           ],
 
-          // ── Step content ───────────────────────────────────────────────────
           Expanded(
             child: Padding(
               padding: const EdgeInsets.all(32),
@@ -378,6 +404,11 @@ class _PermissionsWizardScreenState
                     style: theme.textTheme.headlineSmall,
                     textAlign: TextAlign.center,
                   ),
+                  const SizedBox(height: 12),
+                  _PermissionStatusBadge(
+                    loading: statusAsync.isLoading && status == null,
+                    granted: granted,
+                  ),
                   const SizedBox(height: 16),
                   Text(
                     _step.rationale,
@@ -385,8 +416,17 @@ class _PermissionsWizardScreenState
                         ?.copyWith(color: cs.onSurfaceVariant),
                     textAlign: TextAlign.center,
                   ),
+                  if (_attemptedCurrent && !granted && status != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      'Permission not granted. You can try again or open '
+                      'system settings if the prompt no longer appears.',
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: cs.error),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
 
-                  // ── OEM battery instructions ──────────────────────────────
                   if (_step.id == _PermissionId.batteryExemption) ...[
                     const SizedBox(height: 16),
                     if (_batteryGuideLoading)
@@ -423,8 +463,7 @@ class _PermissionsWizardScreenState
                           decoration: BoxDecoration(
                             color: cs.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(12),
-                            border:
-                                Border.all(color: cs.outlineVariant),
+                            border: Border.all(color: cs.outlineVariant),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -474,7 +513,6 @@ class _PermissionsWizardScreenState
             ),
           ),
 
-          // ── Action buttons ────────────────────────────────────────────────
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
@@ -489,16 +527,73 @@ class _PermissionsWizardScreenState
                             width: 20,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : Text(_step.buttonLabel),
+                        : Text(
+                            granted ? 'Continue' : _step.buttonLabel,
+                          ),
                   ),
+                  if (_attemptedCurrent && !granted) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                      onPressed: _requesting ? null : _openAppSettings,
+                      child: const Text('Open app settings'),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   TextButton(
-                    onPressed: _advance,
+                    onPressed: _requesting ? null : _advance,
                     child: Text(_isLast ? 'Done' : 'Skip for now'),
                   ),
                 ],
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PermissionStatusBadge extends StatelessWidget {
+  const _PermissionStatusBadge({
+    required this.loading,
+    required this.granted,
+  });
+
+  final bool loading;
+  final bool granted;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    if (loading) {
+      return Text(
+        'Checking…',
+        style: theme.textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant),
+      );
+    }
+
+    final bg = granted ? cs.primaryContainer : cs.errorContainer;
+    final fg = granted ? cs.onPrimaryContainer : cs.onErrorContainer;
+    final label = granted ? 'Granted' : 'Not granted';
+    final icon = granted ? Icons.check_circle_rounded : Icons.cancel_rounded;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: fg),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: theme.textTheme.labelLarge
+                ?.copyWith(color: fg, fontWeight: FontWeight.w700),
           ),
         ],
       ),

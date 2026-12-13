@@ -7,8 +7,8 @@ import '../theme/app_tokens.dart';
 /// Hashed-colour initials circle, or photo when [imagePath] exists on disk.
 ///
 /// Shared across leads list, search, detail, merge, and duplicate dialogs.
-/// Light mode uses soft pastel fills; dark mode uses muted board-toned fills
-/// so avatars don't glow on dark pin cards.
+/// Light mode uses cool Signal Field pastels; dark mode uses muted slate fills
+/// so avatars don't glow on dark cards.
 class LeadAvatar extends StatelessWidget {
   const LeadAvatar({
     super.key,
@@ -22,22 +22,22 @@ class LeadAvatar extends StatelessWidget {
   final double size;
 
   static const _lightPairs = <(Color, Color)>[
-    (Color(0xFFD8EFDF), Color(0xFF2D6A4F)),
-    (Color(0xFFE3F2FD), Color(0xFF0D47A1)),
-    (Color(0xFFFAE0D6), Color(0xFFC45C3A)),
-    (Color(0xFFF3E5F5), Color(0xFF4A148C)),
-    (Color(0xFFE0F2F1), Color(0xFF00695C)),
-    (Color(0xFFFFF3E0), Color(0xFFE65100)),
+    (Color(0xFFEFF6FF), Color(0xFF1D4ED8)), // cobalt
+    (Color(0xFFCCFBF1), Color(0xFF0F766E)), // teal
+    (Color(0xFFDBEAFE), Color(0xFF1E40AF)), // status-new
+    (Color(0xFFEDE9FE), Color(0xFF5B21B6)), // status-contacted
+    (Color(0xFFE0E7FF), Color(0xFF3730A3)), // status-interested
+    (Color(0xFFDCFCE7), Color(0xFF15803D)), // status-won
   ];
 
-  /// Dark pairs: muted fills + lightened foregrounds for WCAG on dark pins.
+  /// Dark pairs: muted fills + lightened foregrounds for WCAG on dark cards.
   static const _darkPairs = <(Color, Color)>[
-    (Color(0xFF1B4332), Color(0xFF95D5B2)),
-    (Color(0xFF0A2B60), Color(0xFF90CAF9)),
-    (Color(0xFF4A1E0D), Color(0xFFE8956C)),
-    (Color(0xFF380E54), Color(0xFFCE93D8)),
-    (Color(0xFF00332E), Color(0xFF80CBC4)),
-    (Color(0xFF4A2800), Color(0xFFFFB74D)),
+    (Color(0xFF172554), Color(0xFF93C5FD)), // cobalt
+    (Color(0xFF0F2F2E), Color(0xFF5EEAD4)), // teal
+    (Color(0xFF1E1B4B), Color(0xFFC7D2FE)), // interested
+    (Color(0xFF2E1065), Color(0xFFDDD6FE)), // contacted
+    (Color(0xFF052E16), Color(0xFF86EFAC)), // won
+    (Color(0xFF0C4A6E), Color(0xFF7DD3FC)), // info
   ];
 
   static (Color, Color) colorsFor(String name, {required bool isDark}) {

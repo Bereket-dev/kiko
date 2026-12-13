@@ -210,8 +210,8 @@ class _KikoAppState extends ConsumerState<KikoApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // 1. Register the Kotlin→Dart callback handler (NativeEventsFlutterApi).
       _registerNativeEventHandler();
-      // 2. Ping the bridge; result is cached in bridgeHealthProvider.
-      ref.read(bridgeHealthProvider);
+      // 2. Load live Android permission status (also feeds bridgeHealthProvider).
+      ref.read(permissionStatusProvider);
       // 3. Drain pending call events, then reschedule alarms/reminders.
       _rescheduleAll(ref);
       // 4. Show onboarding / PIN setup if needed.

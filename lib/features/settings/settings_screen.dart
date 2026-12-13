@@ -24,7 +24,7 @@ const _autoLockOptions = <({String label, int ms})>[
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SettingsScreen — Stitch settings layout (Option B Forest Green tokens)
+// SettingsScreen — Stitch settings layout (Option A Signal Field tokens)
 // ─────────────────────────────────────────────────────────────────────────────
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -381,7 +381,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final bridgeOk = health?.healthy ?? true;
     final permsOk = status == null
         ? bridgeOk
-        : status.hasOverlay &&
+        : status.hasCallScreening &&
+            status.hasOverlay &&
             status.hasCallLog &&
             status.hasPhoneState &&
             status.hasNotifications;

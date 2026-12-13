@@ -11,11 +11,13 @@ import 'package:pigeon/pigeon.dart';
 ))
 
 /// Snapshot of every permission/role Kiko needs at runtime.
+///
+/// Values always reflect the current Android grant state — never simulated.
 class PermissionStatus {
-  /// Whether Kiko holds the ROLE_CALL_SCREENING system role.
+  /// Whether Kiko holds [RoleManager.ROLE_CALL_SCREENING].
   late bool hasCallScreening;
 
-  /// Whether the SYSTEM_ALERT_WINDOW (overlay) permission is granted.
+  /// Whether [Settings.canDrawOverlays] is true (SYSTEM_ALERT_WINDOW).
   late bool hasOverlay;
 
   /// Whether READ_CALL_LOG is granted.
@@ -24,37 +26,55 @@ class PermissionStatus {
   /// Whether READ_PHONE_STATE is granted.
   late bool hasPhoneState;
 
-  /// Whether POST_NOTIFICATIONS is granted (Android 13+).
+  /// Whether POST_NOTIFICATIONS is granted (always true below Android 13).
   late bool hasNotifications;
 
-  /// Whether the battery-optimisation exemption is active.
+  /// Whether the app is exempt from battery optimisation.
   late bool hasBatteryOptimizationExempt;
 }
 
 @HostApi()
 abstract class PermissionsApi {
-  /// Return the current state of all required permissions/roles.
+  /// Return the current state of all required permissions/roles from Android.
   @async
   PermissionStatus checkPermissions();
 
-  /// Launch the system dialog to request ROLE_CALL_SCREENING.
+  /// Request ROLE_CALL_SCREENING via RoleManager.
   ///
-  /// Returns true if the role was granted after the request.
+  /// Returns true only if the role is held after the system UI returns.
   @async
   bool requestCallScreeningRole();
 
-  /// Launch the Settings overlay-permission screen.
+  /// Open the system overlay-permission screen.
   ///
-  /// Returns true if SYSTEM_ALERT_WINDOW was granted.
+  /// Returns true only if [Settings.canDrawOverlays] is true afterwards.
   @async
   bool requestOverlayPermission();
 
   /// Request the READ_CALL_LOG runtime permission.
   ///
-  /// Returns true if the permission was granted.
+  /// Returns true only if Android reports the permission as granted.
   @async
   bool requestCallLogPermission();
 
-  /// Open battery-optimisation settings so the user can exempt Kiko.
-  void requestBatteryOptimizationExemption();
+  /// Request the READ_PHONE_STATE runtime permission.
+  ///
+  /// Returns true only if Android reports the permission as granted.
+  @async
+  bool requestPhoneStatePermission();
+
+  /// Request POST_NOTIFICATIONS on Android 13+ (no-op / true on older APIs).
+  ///
+  /// Returns true only if notifications are allowed afterwards.
+  @async
+  bool requestNotificationsPermission();
+
+  /// Request battery-optimisation exemption via PowerManager / Settings.
+  ///
+  /// Returns true only if the app is ignoring battery optimisations afterwards.
+  @async
+  bool requestBatteryOptimizationExemption();
+
+  /// Open the app's system settings page (for permanently denied permissions).
+  void openAppSettings();
 }

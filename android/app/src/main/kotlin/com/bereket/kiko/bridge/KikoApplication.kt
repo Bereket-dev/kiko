@@ -1,8 +1,8 @@
 package com.bereket.kiko.bridge
 
-import android.app.Activity
 import android.app.Application
 import android.util.Log
+import androidx.activity.ComponentActivity
 import com.bereket.kiko.alarms.AlarmsApiImpl
 import com.bereket.kiko.alarms.AlarmsApiPigeonImpl
 import com.bereket.kiko.alarms.NotificationHelper
@@ -83,7 +83,7 @@ class KikoApplication : Application() {
      * Registers all Pigeon HostApi handlers and the FlutterApi sender.
      * Called once from MainActivity.configureFlutterEngine.
      */
-    fun registerActivityHandlers(activity: Activity, engine: FlutterEngine) {
+    fun registerActivityHandlers(activity: ComponentActivity, engine: FlutterEngine) {
         val messenger = engine.dartExecutor.binaryMessenger
 
         // ── Instantiate impl classes ──────────────────────────────────────────
@@ -93,7 +93,8 @@ class KikoApplication : Application() {
         val lookupImpl      = LookupIndexApiImpl(lookupStore)
         val pendingImpl     = PendingEventsApiImpl(pendingQueue)
         val settingsImpl    = SettingsSyncApiImpl(pendingQueue)
-        val permissionsImpl = PermissionsApiImpl(this, activity)
+        // ComponentActivity required for Activity Result permission/role flows.
+        val permissionsImpl = PermissionsApiImpl(activity)
         val alarmsImplPigeon = AlarmsApiPigeonImpl(alarmsApi)
 
         // ── Register HostApi handlers (Dart calls → Kotlin) ───────────────────

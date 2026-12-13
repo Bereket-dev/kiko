@@ -40,7 +40,7 @@ abstract final class AppSpacing {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AppRadii — Pinterest-influenced: softer, larger-radius cards
+// AppRadii — Signal Field: generous rounding on flat bordered surfaces
 // ─────────────────────────────────────────────────────────────────────────────
 
 abstract final class AppRadii {
@@ -66,8 +66,8 @@ abstract final class AppRadii {
   static const BorderRadius borderPill = BorderRadius.all(rPill);
   static const BorderRadius borderSheet = BorderRadius.vertical(top: rXxl);
 
-  /// Pin card radius — the defining shape of the board language.
-  static const BorderRadius pinCard = BorderRadius.all(rXl);
+  /// Card radius — Signal Field xl (24dp).
+  static const BorderRadius pinCard = BorderRadius.all(rXxl);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -103,80 +103,104 @@ abstract final class AppDurations {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AppPinboardColors — warm off-white board / deep charcoal surfaces
+// AppPinboardColors — Kiko Signal Field (Stitch Option A)
 //
-// Light:
-//   Board surface  #FAF8F5  warm off-white (uncoated paper feel)
-//   Pin card       #FFFFFF  white pins on the board
-//   Forest accent  #2D6A4F  one restrained green — not purple, not M3 mint
-//   Terracotta     #C45C3A  status-only warm accent
-//
-// Dark mirrors the board as deep warm charcoal canvas.
+// Cool-toned flat utility palette:
+//   Glacier slate ground  #EDF2F7  / Midnight navy  #080C14
+//   Electric Cobalt       #2563EB  primary CTAs & nav
+//   Signal Teal           #0D9488  call actions & follow-ups
 // ─────────────────────────────────────────────────────────────────────────────
 
 abstract final class AppPinboardColors {
-  // Light surfaces
-  static const Color boardLight     = Color(0xFFFAF8F5);
-  static const Color pinLight       = Color(0xFFFFFFFF);
-  static const Color pinTonalLight  = Color(0xFFF5F3F0);
-  static const Color charcoalLight  = Color(0xFF1A1A1A);
+  // Light surfaces — Glacier
+  static const Color boardLight = Color(0xFFEDF2F7);
+  static const Color pinLight = Color(0xFFFFFFFF);
+  static const Color pinTonalLight = Color(0xFFE2E8F0);
+  static const Color charcoalLight = Color(0xFF0F172A);
 
-  // Dark surfaces
-  static const Color boardDark      = Color(0xFF141210);
-  static const Color pinDark        = Color(0xFF201E1B);
-  static const Color pinTonalDark   = Color(0xFF2A2724);
-  static const Color charcoalDark   = Color(0xFFECE8E3);
+  // Dark surfaces — Midnight Slate
+  static const Color boardDark = Color(0xFF080C14);
+  static const Color pinDark = Color(0xFF111827);
+  static const Color pinTonalDark = Color(0xFF182234);
+  static const Color charcoalDark = Color(0xFFF1F5F9);
 
-  // Forest accent
-  static const Color accentForest      = Color(0xFF2D6A4F);
-  static const Color accentForestLight = Color(0xFFD8EFDF);
-  static const Color accentForestOnDark = Color(0xFF0A3622);
-  static const Color accentForestDark  = Color(0xFF52B788);
+  // Primary — Electric Cobalt
+  static const Color accentCobalt = Color(0xFF2563EB);
+  static const Color accentCobaltContainerLight = Color(0xFFEFF6FF);
+  static const Color accentCobaltOnContainerLight = Color(0xFF1D4ED8);
+  static const Color accentCobaltContainerDark = Color(0xFF172554);
+  static const Color accentCobaltOnContainerDark = Color(0xFF93C5FD);
 
-  // Terracotta — status only
-  static const Color terracotta      = Color(0xFFC45C3A);
-  static const Color terracottaLight = Color(0xFFFAE0D6);
-  static const Color terracottaDark  = Color(0xFFE8956C);
+  // Secondary — Signal Teal (call actions)
+  static const Color accentTeal = Color(0xFF0D9488);
+  static const Color accentTealOn = Color(0xFF1D1D1D);
+  static const Color accentTealContainerLight = Color(0xFFCCFBF1);
+  static const Color accentTealOnContainerLight = Color(0xFF0F766E);
+  static const Color accentTealContainerDark = Color(0xFF0F2F2E);
+  static const Color accentTealOnContainerDark = Color(0xFF5EEAD4);
+
+  // Error
+  static const Color error = Color(0xFFDC2626);
+  static const Color errorContainerLight = Color(0xFFFEE2E2);
+  static const Color errorOnContainerLight = Color(0xFFB91C1C);
+  static const Color errorContainerDark = Color(0xFF450A0A);
+  static const Color errorOnContainerDark = Color(0xFFFCA5A5);
+
+  // Info
+  static const Color infoContainerLight = Color(0xFFE0F2FE);
+  static const Color infoOnContainerLight = Color(0xFF0369A1);
+  static const Color infoContainerDark = Color(0xFF0C4A6E);
+  static const Color infoOnContainerDark = Color(0xFF7DD3FC);
 
   // Neutrals
-  static const Color borderLight = Color(0xFFE8E4DF);
-  static const Color borderDark  = Color(0xFF3A3530);
-  static const Color metaLight   = Color(0xFF7A746E);
-  static const Color metaDark    = Color(0xFF9C958E);
+  static const Color borderLight = Color(0xFFDCE4EE);
+  static const Color borderDark = Color(0xFF1E293B);
+  static const Color metaLight = Color(0xFF475569);
+  static const Color metaDark = Color(0xFF94A3B8);
+
+  // ── Legacy aliases (Option B Forest/Terracotta names) ──────────────────────
+  // Kept so existing call sites compile; prefer accentCobalt / accentTeal.
+  static const Color accentForest = accentCobalt;
+  static const Color accentForestLight = accentCobaltContainerLight;
+  static const Color accentForestOnDark = accentCobaltContainerDark;
+  static const Color accentForestDark = accentCobaltOnContainerDark;
+  static const Color terracotta = accentTeal;
+  static const Color terracottaLight = accentTealContainerLight;
+  static const Color terracottaDark = accentTealOnContainerDark;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AppStatusColors — WCAG 4.5:1 compliant semantic status tokens
+// AppStatusColors — Signal Field status tokens (light + dark)
 // ─────────────────────────────────────────────────────────────────────────────
 
 abstract final class AppStatusColors {
   // Light
-  static const Color lightNewFg        = Color(0xFF0D47A1);
-  static const Color lightNewBg        = Color(0xFFE3F2FD);
-  static const Color lightContactedFg  = Color(0xFF4A148C);
-  static const Color lightContactedBg  = Color(0xFFF3E5F5);
-  static const Color lightInterestedFg = Color(0xFF00695C);
-  static const Color lightInterestedBg = Color(0xFFE0F2F1);
-  static const Color lightFollowUpFg   = Color(0xFF2D6A4F);
-  static const Color lightFollowUpBg   = Color(0xFFD8EFDF);
-  static const Color lightWonFg        = Color(0xFF1B5E20);
-  static const Color lightWonBg        = Color(0xFFE8F5E9);
-  static const Color lightLostFg       = Color(0xFF9E3D1C); // darkened for WCAG 4.5:1 on lightLostBg (#5.32:1 vs prior 3.38:1)
-  static const Color lightLostBg       = Color(0xFFFAE0D6);
+  static const Color lightNewFg = Color(0xFF1E40AF);
+  static const Color lightNewBg = Color(0xFFDBEAFE);
+  static const Color lightContactedFg = Color(0xFF5B21B6);
+  static const Color lightContactedBg = Color(0xFFEDE9FE);
+  static const Color lightInterestedFg = Color(0xFF3730A3);
+  static const Color lightInterestedBg = Color(0xFFE0E7FF);
+  static const Color lightFollowUpFg = Color(0xFF0F766E);
+  static const Color lightFollowUpBg = Color(0xFFCCFBF1);
+  static const Color lightWonFg = Color(0xFF15803D);
+  static const Color lightWonBg = Color(0xFFDCFCE7);
+  static const Color lightLostFg = Color(0xFFB91C1C);
+  static const Color lightLostBg = Color(0xFFFEE2E2);
 
   // Dark
-  static const Color darkNewFg         = Color(0xFF90CAF9);
-  static const Color darkNewBg         = Color(0xFF0A2B60);
-  static const Color darkContactedFg   = Color(0xFFCE93D8);
-  static const Color darkContactedBg   = Color(0xFF380E54);
-  static const Color darkInterestedFg  = Color(0xFF80CBC4);
-  static const Color darkInterestedBg  = Color(0xFF00332E);
-  static const Color darkFollowUpFg    = Color(0xFF52B788);
-  static const Color darkFollowUpBg    = Color(0xFF0A3622);
-  static const Color darkWonFg         = Color(0xFFA5D6A7);
-  static const Color darkWonBg         = Color(0xFF0C3810);
-  static const Color darkLostFg        = Color(0xFFE8956C);
-  static const Color darkLostBg        = Color(0xFF4A1E0D);
+  static const Color darkNewFg = Color(0xFF93C5FD);
+  static const Color darkNewBg = Color(0xFF172554);
+  static const Color darkContactedFg = Color(0xFFDDD6FE);
+  static const Color darkContactedBg = Color(0xFF2E1065);
+  static const Color darkInterestedFg = Color(0xFFC7D2FE);
+  static const Color darkInterestedBg = Color(0xFF1E1B4B);
+  static const Color darkFollowUpFg = Color(0xFF5EEAD4);
+  static const Color darkFollowUpBg = Color(0xFF0F2F2E);
+  static const Color darkWonFg = Color(0xFF86EFAC);
+  static const Color darkWonBg = Color(0xFF052E16);
+  static const Color darkLostFg = Color(0xFFFCA5A5);
+  static const Color darkLostBg = Color(0xFF450A0A);
 
   static ({Color foreground, Color background}) forStatus(
     LeadStatus status, {
@@ -184,21 +208,27 @@ abstract final class AppStatusColors {
   }) {
     if (isDark) {
       return switch (status) {
-        LeadStatus.newLead    => (foreground: darkNewFg,        background: darkNewBg),
-        LeadStatus.contacted  => (foreground: darkContactedFg,  background: darkContactedBg),
-        LeadStatus.interested => (foreground: darkInterestedFg, background: darkInterestedBg),
-        LeadStatus.followUp   => (foreground: darkFollowUpFg,   background: darkFollowUpBg),
-        LeadStatus.won        => (foreground: darkWonFg,        background: darkWonBg),
-        LeadStatus.lost       => (foreground: darkLostFg,       background: darkLostBg),
+        LeadStatus.newLead => (foreground: darkNewFg, background: darkNewBg),
+        LeadStatus.contacted =>
+          (foreground: darkContactedFg, background: darkContactedBg),
+        LeadStatus.interested =>
+          (foreground: darkInterestedFg, background: darkInterestedBg),
+        LeadStatus.followUp =>
+          (foreground: darkFollowUpFg, background: darkFollowUpBg),
+        LeadStatus.won => (foreground: darkWonFg, background: darkWonBg),
+        LeadStatus.lost => (foreground: darkLostFg, background: darkLostBg),
       };
     } else {
       return switch (status) {
-        LeadStatus.newLead    => (foreground: lightNewFg,        background: lightNewBg),
-        LeadStatus.contacted  => (foreground: lightContactedFg,  background: lightContactedBg),
-        LeadStatus.interested => (foreground: lightInterestedFg, background: lightInterestedBg),
-        LeadStatus.followUp   => (foreground: lightFollowUpFg,   background: lightFollowUpBg),
-        LeadStatus.won        => (foreground: lightWonFg,        background: lightWonBg),
-        LeadStatus.lost       => (foreground: lightLostFg,       background: lightLostBg),
+        LeadStatus.newLead => (foreground: lightNewFg, background: lightNewBg),
+        LeadStatus.contacted =>
+          (foreground: lightContactedFg, background: lightContactedBg),
+        LeadStatus.interested =>
+          (foreground: lightInterestedFg, background: lightInterestedBg),
+        LeadStatus.followUp =>
+          (foreground: lightFollowUpFg, background: lightFollowUpBg),
+        LeadStatus.won => (foreground: lightWonFg, background: lightWonBg),
+        LeadStatus.lost => (foreground: lightLostFg, background: lightLostBg),
       };
     }
   }
