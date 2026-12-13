@@ -7,6 +7,7 @@ import '../../app/providers.dart';
 import '../../core/pigeon/call_log_api.g.dart';
 import '../../core/pigeon/recording_files_api.g.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/app_bar_count_title.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_content_container.dart';
 import '../../core/widgets/app_empty_state.dart';
@@ -239,40 +240,9 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          children: [
-            Text(
-              'Recent Calls',
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: cs.onSurface,
-              ),
-            ),
-            if (_entries != null) ...[
-              const SizedBox(width: AppSpacing.sm),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.xs,
-                ),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerLowest,
-                  borderRadius: AppRadii.borderPill,
-                  border: Border.all(
-                    color: cs.outlineVariant.withValues(alpha: 0.6),
-                  ),
-                ),
-                child: Text(
-                  '$today today',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-            ],
-          ],
+        title: AppBarCountTitle(
+          title: 'Recent Calls',
+          countLabel: _entries != null ? '$today today' : null,
         ),
         actions: [
           IconButton(
@@ -300,7 +270,7 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
           AppSpacing.lg,
           AppSpacing.md,
           AppSpacing.lg,
-          112,
+          AppSpacing.shellListBottomPadding,
         ),
       );
     }
@@ -338,25 +308,27 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
 
     return Column(
       children: [
-        SizedBox(
-          height: 48,
-          child: ListView(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+          child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-            children: [
-              _filterChip(
-                label: 'Leads · $leadsCount',
-                selected: _filter == _CallFilter.leads,
-                onSelected: () =>
-                    setState(() => _filter = _CallFilter.leads),
-              ),
-              _filterChip(
-                label: 'Unregistered · $unregisteredCount',
-                selected: _filter == _CallFilter.unregistered,
-                onSelected: () =>
-                    setState(() => _filter = _CallFilter.unregistered),
-              ),
-            ],
+            child: Row(
+              children: [
+                _filterChip(
+                  label: 'Leads · $leadsCount',
+                  selected: _filter == _CallFilter.leads,
+                  onSelected: () =>
+                      setState(() => _filter = _CallFilter.leads),
+                ),
+                _filterChip(
+                  label: 'Unregistered · $unregisteredCount',
+                  selected: _filter == _CallFilter.unregistered,
+                  onSelected: () =>
+                      setState(() => _filter = _CallFilter.unregistered),
+                ),
+              ],
+            ),
           ),
         ),
         Expanded(
@@ -387,7 +359,7 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
                       AppSpacing.lg,
                       AppSpacing.xs,
                       AppSpacing.lg,
-                      112,
+                      AppSpacing.shellListBottomPadding,
                     ),
                     itemCount: visible.length,
                     separatorBuilder: (_, _) =>
@@ -415,6 +387,8 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
     return Padding(
       padding: const EdgeInsets.only(right: AppSpacing.sm),
       child: FilterChip(
+        visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         selected: selected,
         label: Text(label),
         onSelected: (_) => onSelected(),

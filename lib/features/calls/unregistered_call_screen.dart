@@ -238,7 +238,7 @@ class _UnregisteredCallScreenState
                       AppSpacing.lg,
                       AppSpacing.md,
                       AppSpacing.lg,
-                      112,
+                      AppSpacing.shellListBottomPadding,
                     ),
                     children: [
                       AppSectionCard(

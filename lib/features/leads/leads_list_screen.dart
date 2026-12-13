@@ -9,6 +9,7 @@ import '../../core/db/database.dart';
 import '../../core/db/leads_repository.dart';
 import '../../core/models/lead_status.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/app_bar_count_title.dart';
 import '../../core/widgets/app_bottom_sheet.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_content_container.dart';
@@ -143,45 +144,13 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
       appBar: AppBar(
         titleSpacing: AppSpacing.lg,
         title: leadsAsync.maybeWhen(
-          data: (allLeads) => Row(
-            children: [
-              Text(
-                l10n?.appTitle ?? 'Kiko',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: cs.onSurface,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: AppSpacing.xs,
-                ),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerLowest,
-                  borderRadius: AppRadii.borderPill,
-                  border: Border.all(
-                    color: cs.outlineVariant.withValues(alpha: 0.6),
-                  ),
-                ),
-                child: Text(
-                  '${allLeads.where((l) => !l.archived).length} leads',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-            ],
+          data: (allLeads) => AppBarCountTitle(
+            title: l10n?.appTitle ?? 'Kiko',
+            countLabel:
+                '${allLeads.where((l) => !l.archived).length} leads',
           ),
-          orElse: () => Text(
-            l10n?.appTitle ?? 'Kiko',
-            style: theme.textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: cs.onSurface,
-            ),
+          orElse: () => AppBarCountTitle(
+            title: l10n?.appTitle ?? 'Kiko',
           ),
         ),
         actions: [
@@ -271,7 +240,11 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                 onRefresh: () async => ref.invalidate(watchLeadsProvider),
                 child: ListView.separated(
                   padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, 112),
+                    AppSpacing.lg,
+                    AppSpacing.xs,
+                    AppSpacing.lg,
+                    AppSpacing.shellListBottomPadding,
+                  ),
                   itemCount: visible.length,
                   separatorBuilder: (_, _) =>
                       const SizedBox(height: AppSpacing.pinCardGap),
@@ -365,72 +338,88 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                 ),
 
                 // ── Filter chips ───────────────────────────────────────────
-                SizedBox(
-                  height: 48,
-                  child: ListView(
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                  child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.lg),
-                    children: [
-                      Padding(
-                        padding:
-                            const EdgeInsets.only(right: AppSpacing.sm),
-                        child: FilterChip(
-                          selected: _selectedStatusFilter == null,
-                          label: Text('All · ${allLeads.length}'),
-                          onSelected: (_) => setState(
-                              () => _selectedStatusFilter = null),
-                        ),
-                      ),
-                      ...LeadStatus.values.map((status) {
-                        final count = allLeads
-                            .where((l) =>
-                                LeadStatus.fromDb(l.status) == status)
-                            .length;
-                        return Padding(
-                          padding: const EdgeInsets.only(
-                              right: AppSpacing.sm),
-                          child: FilterChip(
-                            selected: _selectedStatusFilter == status,
-                            label: Text('${status.label} · $count'),
-                            onSelected: (selected) => setState(() =>
-                                _selectedStatusFilter =
-                                    selected ? status : null),
-                          ),
-                        );
-                      }),
-                      ...businessTypes.map((biz) {
-                        final selected = _selectedBusinessType == biz;
-                        return Padding(
-                          padding: const EdgeInsets.only(
-                              right: AppSpacing.sm),
-                          child: FilterChip(
-                            selected: selected,
-                            avatar: const Icon(
-                                Icons.business_outlined,
-                                size: 16),
-                            label: Text(biz),
-                            onSelected: (v) => setState(() =>
-                                _selectedBusinessType = v ? biz : null),
-                          ),
-                        );
-                      }),
-                      if (hasAnyFilter)
+                      horizontal: AppSpacing.lg,
+                    ),
+                    child: Row(
+                      children: [
                         Padding(
-                          padding: const EdgeInsets.only(
-                              right: AppSpacing.sm),
-                          child: ActionChip(
-                            avatar: const Icon(
-                                Icons.filter_alt_off_rounded,
-                                size: 16),
-                            label: const Text('Clear All'),
-                            onPressed: _clearSearchAndFilters,
+                          padding:
+                              const EdgeInsets.only(right: AppSpacing.sm),
+                          child: FilterChip(
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            selected: _selectedStatusFilter == null,
+                            label: Text('All · ${allLeads.length}'),
+                            onSelected: (_) => setState(
+                                () => _selectedStatusFilter = null),
                           ),
                         ),
-                    ],
+                        ...LeadStatus.values.map((status) {
+                          final count = allLeads
+                              .where((l) =>
+                                  LeadStatus.fromDb(l.status) == status)
+                              .length;
+                          return Padding(
+                            padding: const EdgeInsets.only(
+                                right: AppSpacing.sm),
+                            child: FilterChip(
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              selected: _selectedStatusFilter == status,
+                              label: Text('${status.label} · $count'),
+                              onSelected: (selected) => setState(() =>
+                                  _selectedStatusFilter =
+                                      selected ? status : null),
+                            ),
+                          );
+                        }),
+                        ...businessTypes.map((biz) {
+                          final selected = _selectedBusinessType == biz;
+                          return Padding(
+                            padding: const EdgeInsets.only(
+                                right: AppSpacing.sm),
+                            child: FilterChip(
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              selected: selected,
+                              avatar: const Icon(
+                                Icons.business_outlined,
+                                size: 16,
+                              ),
+                              label: Text(biz),
+                              onSelected: (v) => setState(() =>
+                                  _selectedBusinessType = v ? biz : null),
+                            ),
+                          );
+                        }),
+                        if (hasAnyFilter)
+                          Padding(
+                            padding: const EdgeInsets.only(
+                                right: AppSpacing.sm),
+                            child: ActionChip(
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              avatar: const Icon(
+                                Icons.filter_alt_off_rounded,
+                                size: 16,
+                              ),
+                              label: const Text('Clear All'),
+                              onPressed: _clearSearchAndFilters,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: AppSpacing.xs),
 
                 // ── Lead list ──────────────────────────────────────────────
                 Expanded(
@@ -469,12 +458,16 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
           },
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_add_lead',
-        onPressed: _showAddLeadOptions,
-        tooltip: 'Add or paste lead',
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add / Paste'),
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+      floatingActionButton: Padding(
+        padding: AppSpacing.shellFabBottomPadding(context),
+        child: FloatingActionButton.extended(
+          heroTag: 'fab_add_lead',
+          onPressed: _showAddLeadOptions,
+          tooltip: 'Add or paste lead',
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Add / Paste'),
+        ),
       ),
     );
   }

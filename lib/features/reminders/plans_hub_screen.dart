@@ -64,7 +64,7 @@ class PlansHubScreen extends ConsumerWidget {
               AppSpacing.lg,
               AppSpacing.md,
               AppSpacing.lg,
-              112,
+              AppSpacing.shellListBottomPadding,
             ),
           ),
           error: (err, _) => AppErrorState(
@@ -77,7 +77,7 @@ class PlansHubScreen extends ConsumerWidget {
                 AppSpacing.lg,
                 AppSpacing.md,
                 AppSpacing.lg,
-                112,
+                AppSpacing.shellListBottomPadding,
               ),
             ),
             error: (err, _) => AppErrorState(
@@ -157,8 +157,9 @@ class PlansHubScreen extends ConsumerWidget {
           ),
         ),
       ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       floatingActionButton: Padding(
-        padding: const EdgeInsets.only(bottom: 72),
+        padding: AppSpacing.shellFabBottomPadding(context),
         child: FloatingActionButton.extended(
           heroTag: 'fab_new_call_plan',
           onPressed: () => context.push('/call-plan/new'),
