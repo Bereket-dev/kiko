@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -52,24 +54,48 @@ void callbackDispatcher() {
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // ignore: avoid_print
+  print('[Kiko] main: binding ready');
 
   // Initialise Firebase before anything else.
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+  // ignore: avoid_print
+  print('[Kiko] main: Firebase ready');
 
   // Background backup scheduler (Android WorkManager via workmanager plugin).
-  await Workmanager().initialize(
-    callbackDispatcher,
-  );
-
-  final boot = await bootstrap();
-
-  // Ensure the periodic task matches the current backup preference.
-  if (boot.settings.backupEnabled) {
-    await CloudBackupService.schedulePeriodicBackup();
+  // Never block first paint on WorkManager — OEM/WorkManager init can hang.
+  try {
+    await Workmanager()
+        .initialize(callbackDispatcher)
+        .timeout(const Duration(seconds: 8));
+    // ignore: avoid_print
+    print('[Kiko] main: Workmanager ready');
+  } catch (e) {
+    // ignore: avoid_print
+    print('[Kiko] main: Workmanager init skipped: $e');
   }
 
+  // ignore: avoid_print
+  print('[Kiko] main: bootstrap start');
+  final boot = await bootstrap();
+  // ignore: avoid_print
+  print('[Kiko] main: bootstrap done');
+
+  // Ensure the periodic task matches the current backup preference.
+  // Fire-and-forget so a stuck WorkManager register cannot freeze launch.
+  if (boot.settings.backupEnabled) {
+    unawaited(
+      CloudBackupService.schedulePeriodicBackup().catchError((Object e) {
+        // ignore: avoid_print
+        print('[Kiko] main: schedulePeriodicBackup failed: $e');
+      }),
+    );
+  }
+
+  // ignore: avoid_print
+  print('[Kiko] main: runApp');
   runApp(
     ProviderScope(
       overrides: [

@@ -203,16 +203,54 @@ class AppDatabase extends _$AppDatabase {
   // ── FTS5 gate ────────────────────────────────────────────────────────────
 
   /// Throws [StateError] if FTS5 is not available.
+  /// Throws [DatabaseDecryptException] if the SQLCipher key cannot open the file.
   Future<void> verifyFts5Available() async {
     try {
       await customStatement(
           'CREATE VIRTUAL TABLE IF NOT EXISTS _fts5_probe USING fts5(x)');
       await customStatement('DROP TABLE IF EXISTS _fts5_probe');
     } catch (e) {
+      if (isSqlCipherDecryptError(e)) {
+        throw DatabaseDecryptException(e);
+      }
       throw StateError(
         'FTS5 is not available in this SQLite build. '
         'Cannot proceed. Error: $e',
       );
+    }
+  }
+}
+
+/// Thrown when the on-disk SQLCipher DB cannot be decrypted with the stored key.
+class DatabaseDecryptException implements Exception {
+  DatabaseDecryptException(this.cause);
+  final Object cause;
+
+  @override
+  String toString() => 'DatabaseDecryptException: $cause';
+}
+
+bool isSqlCipherDecryptError(Object e) {
+  final s = e.toString();
+  return s.contains('file is not a database') ||
+      s.contains('SqliteException(26)') ||
+      s.contains('hmac check failed') ||
+      s.contains('error decrypting');
+}
+
+/// Absolute path to the encrypted Drift/SQLCipher file.
+Future<File> kikoDatabaseFile() async {
+  final dbFolder = await getApplicationDocumentsDirectory();
+  return File(p.join(dbFolder.path, 'kiko.db'));
+}
+
+/// Deletes [kiko.db] and sidecar WAL/SHM/journal files if present.
+Future<void> deleteKikoDatabaseFiles() async {
+  final file = await kikoDatabaseFile();
+  for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+    final f = File('${file.path}$suffix');
+    if (await f.exists()) {
+      await f.delete();
     }
   }
 }
@@ -225,8 +263,7 @@ class AppDatabase extends _$AppDatabase {
 /// [hexKey] is a 64-char hex string (32-byte key).
 QueryExecutor openEncryptedDatabase(String hexKey) {
   return LazyDatabase(() async {
-    final dbFolder = await getApplicationDocumentsDirectory();
-    final file = File(p.join(dbFolder.path, 'kiko.db'));
+    final file = await kikoDatabaseFile();
 
     if (Platform.isAndroid) {
       await applyWorkaroundToOpenSqlCipherOnOldAndroidVersions();
@@ -236,6 +273,17 @@ QueryExecutor openEncryptedDatabase(String hexKey) {
     final cipherDb = sqlite3.open(file.path);
     cipherDb.execute("PRAGMA key = \"x'$hexKey'\"");
     cipherDb.execute('PRAGMA cipher_compatibility = 4');
+
+    // Fail fast on wrong key — otherwise later statements look like "not a DB".
+    try {
+      cipherDb.select('SELECT count(*) FROM sqlite_master;');
+    } catch (e) {
+      cipherDb.dispose();
+      if (isSqlCipherDecryptError(e)) {
+        throw DatabaseDecryptException(e);
+      }
+      rethrow;
+    }
 
     return NativeDatabase.opened(cipherDb);
   });

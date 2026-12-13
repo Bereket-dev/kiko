@@ -398,9 +398,25 @@ Future<BootstrapResult> bootstrap() async {
   final settings = AppSettings(prefs: prefs);
   final keyManager = DbKeyManager();
   final hexKey = await keyManager.getOrCreateKey();
-  final executor = openEncryptedDatabase(hexKey);
-  final db = AppDatabase(executor);
-  await db.verifyFts5Available();
+
+  Future<AppDatabase> openVerified() async {
+    final db = AppDatabase(openEncryptedDatabase(hexKey));
+    await db.verifyFts5Available();
+    return db;
+  }
+
+  AppDatabase db;
+  try {
+    db = await openVerified();
+  } on DatabaseDecryptException catch (e) {
+    // Keystore key rotated / DB orphaned after wipe → recreate empty DB so
+    // launch is not stuck on the splash forever.
+    // ignore: avoid_print
+    print('[Kiko] bootstrap: DB decrypt failed ($e) — recreating empty DB');
+    await deleteKikoDatabaseFiles();
+    db = await openVerified();
+  }
+
   await settings.getOrCreateDeviceId();
   return BootstrapResult(db: db, settings: settings);
 }
