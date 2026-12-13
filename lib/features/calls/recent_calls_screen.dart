@@ -13,6 +13,7 @@ import '../../core/widgets/app_empty_state.dart';
 import '../../core/widgets/app_error_state.dart';
 import '../../core/widgets/app_loading_state.dart';
 import '../../core/widgets/relative_time_label.dart';
+import 'lead_recording_archive_service.dart';
 import 'recording_match_engine.dart';
 import 'recording_player_widget.dart';
 
@@ -38,6 +39,7 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
   bool _loading = false;
   String? _error;
   _CallFilter _filter = _CallFilter.leads;
+  bool _askedAudio = false;
 
   @override
   void initState() {
@@ -92,9 +94,18 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
         }
       }
 
-      // Best-effort recording match from the SAF folder (optional).
-      List<RecordingFile?> recordingFiles = const [];
+      // Best-effort recording match (MediaStore + optional SAF folder).
+      List<RecordingFile> recordingFiles = const [];
       try {
+        final hasAudio = ref
+            .read(permissionStatusProvider)
+            .asData
+            ?.value
+            .hasAudioAccess;
+        if (hasAudio == false && !_askedAudio) {
+          _askedAudio = true;
+          await ref.read(permissionStatusProvider.notifier).requestAudio();
+        }
         final oldest = entries.isEmpty
             ? DateTime.now()
                 .subtract(const Duration(days: 30))
@@ -105,20 +116,64 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
         recordingFiles =
             await RecordingFilesApiClient().getRecordingsSince(oldest);
       } catch (_) {
-        // Folder may be unset; cards simply omit play.
+        // Audio permission / folder may be unset; cards simply omit play.
       }
 
+      final callEvents = ref.read(callEventsRepositoryProvider);
+      final archive = ref.read(leadRecordingArchiveServiceProvider);
       final enriched = <_EnrichedEntry>[];
+      final toArchive = <({
+        String leadId,
+        CallLogEntry entry,
+        RecordingFile file,
+      })>[];
+
       for (final entry in entries) {
         final lead = phoneToLead[entry.e164];
-        final match = recordingFiles.isEmpty
-            ? null
-            : _engine.findBestMatchForCallLog(recordingFiles, entry);
+        RecordingFile? recording;
+
+        // Prefer already-locked lead copies from DB.
+        if (lead != null) {
+          try {
+            final event = await callEvents.findByLeadAndStartedAt(
+              lead.id,
+              entry.timestampMs,
+            );
+            if (event != null) {
+              final attached =
+                  await callEvents.getRecordingsForCall(event.id);
+              final r = LeadRecordingArchiveService.preferLocked(attached);
+              if (r != null) {
+                recording = RecordingFile(
+                  uri: r.uri,
+                  displayName: r.displayName,
+                  durationMs: r.durationMs,
+                  sizeBytes: r.sizeBytes,
+                  lastModifiedMs: entry.timestampMs,
+                );
+              }
+            }
+          } catch (_) {}
+        }
+
+        final match = recording == null && recordingFiles.isNotEmpty
+            ? _engine.findBestMatchForCallLog(recordingFiles, entry)
+            : null;
+        recording ??= match?.file;
+
+        if (lead != null &&
+            match != null &&
+            match.isPossibleMatch &&
+            (recording == null ||
+                !LeadRecordingArchiveService.isLockedUri(recording.uri))) {
+          toArchive.add((leadId: lead.id, entry: entry, file: match.file));
+        }
+
         enriched.add(_EnrichedEntry(
           raw: entry,
           leadId: lead?.id,
           leadName: lead?.name,
-          recording: match?.file,
+          recording: recording,
         ));
       }
       if (mounted) {
@@ -126,6 +181,20 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
           _entries = enriched;
           _loading = false;
         });
+      }
+
+      // Copy OEM matches into locked lead storage (survives OEM cleanup).
+      for (final item in toArchive) {
+        try {
+          await archive.archiveMatchedFile(
+            leadId: item.leadId,
+            e164: item.entry.e164,
+            callType: item.entry.callType,
+            startedAtMs: item.entry.timestampMs,
+            durationSec: item.entry.durationSec,
+            file: item.file,
+          );
+        } catch (_) {}
       }
     } catch (e) {
       if (mounted) {

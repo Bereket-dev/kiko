@@ -99,6 +99,16 @@ class CallEventsRepository {
         .getSingleOrNull();
   }
 
+  /// Find a call event for [leadId] that started at exactly [startedAtMs].
+  Future<CallEvent?> findByLeadAndStartedAt(String leadId, int startedAtMs) {
+    return (_db.select(_db.callEvents)
+          ..where(
+            (t) => t.leadId.equals(leadId) & t.startedAt.equals(startedAtMs),
+          )
+          ..limit(1))
+        .getSingleOrNull();
+  }
+
   /// Returns call events since [sinceMs] that have no attached recording.
   Future<List<CallEvent>> getCallEventsWithNoRecordingSince(
       int sinceMs) async {

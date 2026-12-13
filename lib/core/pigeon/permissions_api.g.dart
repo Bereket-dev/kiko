@@ -26,6 +26,7 @@ class PermissionStatus {
     required this.hasPhoneState,
     required this.hasNotifications,
     required this.hasBatteryOptimizationExempt,
+    required this.hasAudioAccess,
   });
 
   /// Whether Kiko holds [RoleManager.ROLE_CALL_SCREENING].
@@ -46,6 +47,11 @@ class PermissionStatus {
   /// Whether the app is exempt from battery optimisation.
   bool hasBatteryOptimizationExempt;
 
+  /// Whether READ_MEDIA_AUDIO (API 33+) or READ_EXTERNAL_STORAGE is granted.
+  ///
+  /// Used to discover OEM call recordings via MediaStore on any device.
+  bool hasAudioAccess;
+
   Object encode() {
     return <Object?>[
       hasCallScreening,
@@ -54,6 +60,7 @@ class PermissionStatus {
       hasPhoneState,
       hasNotifications,
       hasBatteryOptimizationExempt,
+      hasAudioAccess,
     ];
   }
 
@@ -66,6 +73,7 @@ class PermissionStatus {
       hasPhoneState: result[3]! as bool,
       hasNotifications: result[4]! as bool,
       hasBatteryOptimizationExempt: result[5]! as bool,
+      hasAudioAccess: result[6]! as bool,
     );
   }
 }
@@ -293,6 +301,36 @@ class PermissionsApi {
   /// Returns true only if the app is ignoring battery optimisations afterwards.
   Future<bool> requestBatteryOptimizationExemption() async {
     final String pigeonVar_channelName = 'dev.flutter.pigeon.kiko.PermissionsApi.requestBatteryOptimizationExemption$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final List<Object?>? pigeonVar_replyList =
+        await pigeonVar_channel.send(null) as List<Object?>?;
+    if (pigeonVar_replyList == null) {
+      throw _createConnectionError(pigeonVar_channelName);
+    } else if (pigeonVar_replyList.length > 1) {
+      throw PlatformException(
+        code: pigeonVar_replyList[0]! as String,
+        message: pigeonVar_replyList[1] as String?,
+        details: pigeonVar_replyList[2],
+      );
+    } else if (pigeonVar_replyList[0] == null) {
+      throw PlatformException(
+        code: 'null-error',
+        message: 'Host platform returned null value for non-null return value.',
+      );
+    } else {
+      return (pigeonVar_replyList[0] as bool?)!;
+    }
+  }
+
+  /// Request READ_MEDIA_AUDIO (API 33+) or READ_EXTERNAL_STORAGE (API 29–32).
+  ///
+  /// Returns true only if Android reports the permission as granted.
+  Future<bool> requestAudioPermission() async {
+    final String pigeonVar_channelName = 'dev.flutter.pigeon.kiko.PermissionsApi.requestAudioPermission$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,

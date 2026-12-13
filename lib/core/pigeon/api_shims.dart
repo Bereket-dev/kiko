@@ -103,7 +103,7 @@ class FakeCallLogApiClient extends CallLogApiClient {
 // FakeRecordingFilesApiClient
 // ─────────────────────────────────────────────────────────────────────────────
 
-class FakeRecordingFilesApiClient extends RecordingFilesApiClient {
+class FakeRecordingFilesApiClient extends RecordingFilesApi {
   FakeRecordingFilesApiClient({List<RecordingFile>? files})
       : _files = files ?? [],
         super(binaryMessenger: _noOpMessenger);
@@ -117,10 +117,46 @@ class FakeRecordingFilesApiClient extends RecordingFilesApiClient {
   }
 
   @override
-  Future<List<RecordingFile?>> getRecordingsSince(int sinceTimestampMs) async {
+  Future<String?> pickRecordingsFolder() async {
+    const uri =
+        'content://com.android.externalstorage.documents/tree/primary%3ARecordings%2FCall';
+    savedFolderUri = uri;
+    return uri;
+  }
+
+  @override
+  Future<String?> getRecordingsFolderUri() async => savedFolderUri;
+
+  @override
+  Future<List<RecordingFile>> getRecordingsSince(int sinceTimestampMs) async {
     return _files
         .where((f) => f.lastModifiedMs >= sinceTimestampMs)
         .toList();
+  }
+
+  final imported = <String, String>{};
+  final deletedLeadIds = <String>[];
+  final opened = <String>[];
+
+  @override
+  Future<String?> importRecordingToLeadStorage(
+    String sourceUri,
+    String leadId,
+    String fileKey,
+  ) async {
+    final path = '/fake/lead_recordings/$leadId/$fileKey.m4a';
+    imported['$leadId/$fileKey'] = path;
+    return path;
+  }
+
+  @override
+  Future<void> deleteLeadRecordings(String leadId) async {
+    deletedLeadIds.add(leadId);
+  }
+
+  @override
+  Future<void> openRecording(String uriOrPath) async {
+    opened.add(uriOrPath);
   }
 }
 
@@ -138,6 +174,7 @@ class FakePermissionsApi extends PermissionsApi {
               hasPhoneState: false,
               hasNotifications: false,
               hasBatteryOptimizationExempt: false,
+              hasAudioAccess: false,
             ),
         super(binaryMessenger: _noOpMessenger);
 
@@ -185,6 +222,12 @@ class FakePermissionsApi extends PermissionsApi {
   Future<bool> requestBatteryOptimizationExemption() async {
     if (grantOnRequest) status.hasBatteryOptimizationExempt = true;
     return status.hasBatteryOptimizationExempt;
+  }
+
+  @override
+  Future<bool> requestAudioPermission() async {
+    if (grantOnRequest) status.hasAudioAccess = true;
+    return status.hasAudioAccess;
   }
 
   @override

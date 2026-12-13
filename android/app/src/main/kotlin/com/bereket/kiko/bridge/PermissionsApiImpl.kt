@@ -75,7 +75,17 @@ class PermissionsApiImpl(
             hasPhoneState = isPermissionGranted(Manifest.permission.READ_PHONE_STATE),
             hasNotifications = hasNotificationsPermission(),
             hasBatteryOptimizationExempt = isBatteryExempt(),
+            hasAudioAccess = hasAudioPermission(),
         )
+    }
+
+    private fun hasAudioPermission(): Boolean {
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return isPermissionGranted(permission)
     }
 
     private fun isCallScreeningHeld(): Boolean {
@@ -184,6 +194,15 @@ class PermissionsApiImpl(
                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
             }
         launchSettings(PendingKind.BATTERY, intent, callback)
+    }
+
+    override fun requestAudioPermission(callback: (Result<Boolean>) -> Unit) {
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        requestRuntimePermission(permission, callback)
     }
 
     override fun openAppSettings() {

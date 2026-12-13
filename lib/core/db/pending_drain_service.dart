@@ -2,6 +2,7 @@ import 'dart:developer' as dev;
 
 import 'package:drift/drift.dart' show Variable;
 
+import '../../features/calls/recording_scan_service.dart';
 import 'call_events_repository.dart';
 import 'database.dart';
 import 'leads_repository.dart';
@@ -24,15 +25,18 @@ class PendingDrainService {
     required LeadsRepository leadsRepository,
     required LookupIndexService lookupIndexService,
     required AppDatabase db,
+    RecordingScanService? recordingScanService,
   })  : _callEvents = callEventsRepository,
         _leads = leadsRepository,
         _lookupIndex = lookupIndexService,
-        _db = db;
+        _db = db,
+        _recordingScan = recordingScanService;
 
   final CallEventsRepository _callEvents;
   final LeadsRepository _leads;
   final LookupIndexService _lookupIndex;
   final AppDatabase _db;
+  final RecordingScanService? _recordingScan;
 
   /// Drains the native pending-events queue, persists them to Drift, then
   /// refreshes the native lookup index for all affected leads.
@@ -41,19 +45,34 @@ class PendingDrainService {
   Future<void> drain() async {
     try {
       final count = await _callEvents.drainAndPersistPending();
-      if (count == 0) return;
 
-      dev.log(
-        'PendingDrainService: persisted $count event(s); '
-        'refreshing lookup index for affected leads.',
-        name: 'PendingDrainService',
-      );
+      if (count > 0) {
+        dev.log(
+          'PendingDrainService: persisted $count event(s); '
+          'refreshing lookup index for affected leads.',
+          name: 'PendingDrainService',
+        );
 
-      // Upsert the lookup index for all leads that have recently had calls
-      // drained — we rebuild by fetching leads whose lastContactAt is within
-      // the last hour (a conservative window that covers all freshly drained
-      // events without requiring us to track individual lead IDs here).
-      await _upsertLookupIndexForRecentLeads();
+        // Upsert the lookup index for all leads that have recently had calls
+        // drained — we rebuild by fetching leads whose lastContactAt is within
+        // the last hour (a conservative window that covers all freshly drained
+        // events without requiring us to track individual lead IDs here).
+        await _upsertLookupIndexForRecentLeads();
+      }
+
+      // Always try to copy OEM recordings into locked lead storage for any
+      // call events still missing an attachment (including prior drains).
+      final scan = _recordingScan;
+      if (scan != null) {
+        try {
+          await scan.scanAll();
+        } catch (e) {
+          dev.log(
+            'PendingDrainService recording scan error: $e',
+            name: 'PendingDrainService',
+          );
+        }
+      }
     } catch (e, st) {
       dev.log(
         'PendingDrainService.drain() error: $e',

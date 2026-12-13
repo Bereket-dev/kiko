@@ -588,8 +588,13 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
       }
     }
 
-    final source = widget.initialDraft != null ? 'PASTE' : 'MANUAL';
+    final source = widget.initialDraft != null
+        ? LeadSource.paste.dbValue
+        : (widget.prefillPhone != null && widget.prefillPhone!.isNotEmpty)
+            ? LeadSource.call.dbValue
+            : LeadSource.manual.dbValue;
     String leadId;
+    final wasCreate = !widget.isEdit;
     if (widget.isEdit) {
       final saved = await repo.updateLead(
         widget.editLeadId!,
@@ -632,6 +637,18 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
     final phones = await repo.getPhonesForLead(leadId);
     if (lead != null) {
       await lookupService.upsertLead(lead: lead, phones: phones);
+    }
+
+    // Copy OEM call recordings into locked app-private lead storage.
+    if (wasCreate || widget.prefillPhone != null) {
+      try {
+        await ref.read(leadRecordingArchiveServiceProvider).archiveForLead(
+              leadId: leadId,
+              e164s: phones.map((p) => p.e164).toList(),
+            );
+      } catch (e) {
+        debugPrint('Lead recording archive error: $e');
+      }
     }
 
     _hasUnsavedChanges = false;

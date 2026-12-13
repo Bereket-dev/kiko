@@ -88,7 +88,7 @@ class KikoApplication : Application() {
 
         // ── Instantiate impl classes ──────────────────────────────────────────
         callLogApi        = CallLogApiImpl(this)
-        recordingFilesApi = RecordingFilesApiImpl(this)
+        recordingFilesApi = RecordingFilesApiImpl(this).also { it.attachActivity(activity) }
 
         val lookupImpl       = LookupIndexApiImpl(lookupStore)
         val pendingImpl      = PendingEventsApiImpl(pendingQueue)

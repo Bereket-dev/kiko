@@ -12,9 +12,14 @@ import '../core/db/reminders_repository.dart';
 import '../core/pigeon/call_log_api.g.dart';
 import '../core/settings/app_settings.dart';
 export '../features/settings/permission_status_controller.dart'
-    show BridgeHealth, bridgeHealthProvider, permissionStatusProvider;
+    show
+        BridgeHealth,
+        PermissionStatusController,
+        bridgeHealthProvider,
+        permissionStatusProvider;
 import '../core/utils/image_service.dart';
 import '../core/utils/lookup_index_service.dart';
+import '../features/calls/lead_recording_archive_service.dart';
 import '../features/calls/recording_scan_service.dart';
 import '../features/cloud/cloud_auth_service.dart';
 import '../features/cloud/cloud_backup_service.dart';
@@ -69,18 +74,27 @@ final callPlanRepositoryProvider = Provider<CallPlanRepository>((ref) {
   return CallPlanRepository(ref.watch(appDatabaseProvider));
 });
 
-final pendingDrainServiceProvider = Provider<PendingDrainService>((ref) {
-  return PendingDrainService(
-    callEventsRepository: ref.watch(callEventsRepositoryProvider),
-    leadsRepository: ref.watch(leadsRepositoryProvider),
-    lookupIndexService: ref.watch(lookupIndexServiceProvider),
-    db: ref.watch(appDatabaseProvider),
+final leadRecordingArchiveServiceProvider =
+    Provider<LeadRecordingArchiveService>((ref) {
+  return LeadRecordingArchiveService(
+    callEventsRepo: ref.watch(callEventsRepositoryProvider),
   );
 });
 
 final recordingScanServiceProvider = Provider<RecordingScanService>((ref) {
   return RecordingScanService(
     callEventsRepo: ref.watch(callEventsRepositoryProvider),
+    archiveService: ref.watch(leadRecordingArchiveServiceProvider),
+  );
+});
+
+final pendingDrainServiceProvider = Provider<PendingDrainService>((ref) {
+  return PendingDrainService(
+    callEventsRepository: ref.watch(callEventsRepositoryProvider),
+    leadsRepository: ref.watch(leadsRepositoryProvider),
+    lookupIndexService: ref.watch(lookupIndexServiceProvider),
+    db: ref.watch(appDatabaseProvider),
+    recordingScanService: ref.watch(recordingScanServiceProvider),
   );
 });
 

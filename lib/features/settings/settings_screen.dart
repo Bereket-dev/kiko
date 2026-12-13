@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
+import '../../core/pigeon/recording_files_api.g.dart';
 import '../../core/pigeon/settings_sync.g.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/widgets/app_bottom_sheet.dart';
@@ -37,17 +38,59 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _syncing = false;
   bool? _hasPinSet;
+  String? _recordingsFolderUri;
+  bool _pickingFolder = false;
 
   @override
   void initState() {
     super.initState();
     _loadPinState();
+    _loadRecordingsFolder();
   }
 
   Future<void> _loadPinState() async {
     final settings = ref.read(appSettingsProvider);
     final has = await settings.hasPinSet();
     if (mounted) setState(() => _hasPinSet = has);
+  }
+
+  Future<void> _loadRecordingsFolder() async {
+    try {
+      final uri = await RecordingFilesApiClient().getRecordingsFolderUri();
+      if (mounted) setState(() => _recordingsFolderUri = uri);
+    } catch (_) {
+      // Channel may be unavailable in tests / desktop.
+    }
+  }
+
+  Future<void> _pickRecordingsFolder() async {
+    if (_pickingFolder) return;
+    setState(() => _pickingFolder = true);
+    try {
+      final uri = await RecordingFilesApiClient().pickRecordingsFolder();
+      if (!mounted) return;
+      if (uri != null) {
+        final settings = ref.read(appSettingsProvider);
+        await settings.setRecordingsFolderUri(uri);
+        if (!mounted) return;
+        setState(() => _recordingsFolderUri = uri);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Recordings folder linked. Kiko will also auto-scan common paths.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open folder picker: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _pickingFolder = false);
+    }
   }
 
   // ── Overlay sync ──────────────────────────────────────────────────────────
@@ -685,6 +728,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     onTap: () => context.push('/permissions-wizard'),
                   ),
                   const _SettingsDivider(),
+                  _SettingsNavRow(
+                    icon: Icons.folder_outlined,
+                    iconColor: cs.primary,
+                    title: 'Call recordings folder',
+                    subtitle: _recordingsFolderUri == null
+                        ? 'Auto-scan + optional folder for uncommon paths'
+                        : 'Custom folder linked',
+                    onTap: _pickingFolder ? null : _pickRecordingsFolder,
+                  ),
+                  const _SettingsDivider(),
                   Padding(
                     padding: const EdgeInsets.all(AppSpacing.lg),
                     child: Row(
@@ -698,10 +751,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         const SizedBox(width: AppSpacing.md),
                         Expanded(
                           child: Text(
-                            'Kiko does not record calls. It links to your '
-                            'phone\'s built-in call recordings. You are '
-                            'responsible for complying with local recording '
-                            'consent laws.',
+                            'Kiko does not record calls. It finds your '
+                            'phone\'s built-in recordings (e.g. Recordings/Call '
+                            'and other OEM folders) and links them to calls. '
+                            'You are responsible for complying with local '
+                            'recording consent laws.',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: cs.onSurfaceVariant,
                             ),

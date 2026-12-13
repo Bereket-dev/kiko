@@ -19,6 +19,7 @@ import '../../core/widgets/app_error_state.dart';
 import '../../core/widgets/app_status_pill.dart';
 import '../../core/widgets/lead_avatar.dart';
 import '../../core/widgets/relative_time_label.dart';
+import '../calls/lead_recording_archive_service.dart';
 import '../calls/recording_match_engine.dart';
 import '../calls/recording_player_widget.dart';
 import '../reminders/set_reminder_widget.dart';
@@ -988,19 +989,58 @@ class _LeadCallHistorySectionState
     if (entries == null || entries.isEmpty || _matched) return;
     _matched = true;
     try {
+      // Prefer locked copies already attached in DB.
+      final callEvents = ref.read(callEventsRepositoryProvider);
+      final map = <int, RecordingFile>{};
+      for (final e in entries) {
+        try {
+          final event = await callEvents.findByLeadAndStartedAt(
+            widget.leadId,
+            e.timestampMs,
+          );
+          if (event == null) continue;
+          final attached = await callEvents.getRecordingsForCall(event.id);
+          final r = LeadRecordingArchiveService.preferLocked(attached);
+          if (r == null) continue;
+          map[e.timestampMs] = RecordingFile(
+            uri: r.uri,
+            displayName: r.displayName,
+            durationMs: r.durationMs,
+            sizeBytes: r.sizeBytes,
+            lastModifiedMs: e.timestampMs,
+          );
+        } catch (_) {}
+      }
+
       final oldest =
           entries.map((e) => e.timestampMs).reduce((a, b) => a < b ? a : b);
       final files =
           await RecordingFilesApiClient().getRecordingsSince(oldest);
-      if (!mounted || files.isEmpty) return;
-      final map = <int, RecordingFile>{};
-      for (final e in entries) {
-        final match = _engine.findBestMatchForCallLog(files, e);
-        if (match != null) map[e.timestampMs] = match.file;
+      final archive = ref.read(leadRecordingArchiveServiceProvider);
+      if (files.isNotEmpty) {
+        for (final e in entries) {
+          if (map.containsKey(e.timestampMs)) continue;
+          final match = _engine.findBestMatchForCallLog(files, e);
+          if (match == null || !match.isPossibleMatch) continue;
+          map[e.timestampMs] = match.file;
+          // Import into locked lead storage.
+          try {
+            await archive.archiveMatchedFile(
+              leadId: widget.leadId,
+              e164: e.e164,
+              callType: e.callType,
+              startedAtMs: e.timestampMs,
+              durationSec: e.durationSec,
+              file: match.file,
+            );
+          } catch (_) {}
+        }
       }
+
+      if (!mounted) return;
       setState(() => _recordingByTs = map);
     } catch (_) {
-      // SAF folder optional.
+      // Audio / folder optional.
     }
   }
 
@@ -1281,8 +1321,9 @@ class _CallHistoryRow extends ConsumerWidget {
             future: recordingsAsync,
             builder: (context, snapshot) {
               final recordings = snapshot.data ?? [];
-              if (recordings.isEmpty) return const SizedBox.shrink();
-              final rec = recordings.first;
+              final rec =
+                  LeadRecordingArchiveService.preferLocked(recordings);
+              if (rec == null) return const SizedBox.shrink();
               return Padding(
                 padding:
                     const EdgeInsets.only(top: AppSpacing.xs, left: 44),

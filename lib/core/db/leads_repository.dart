@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../features/search/lead_filter.dart';
 import '../db/database.dart';
+import '../pigeon/recording_files_api.g.dart';
 import '../utils/lookup_index_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -424,7 +425,7 @@ class LeadsRepository {
       await (_db.delete(_db.leads)..where((t) => t.id.equals(id))).go();
     });
 
-    // 3. Delete stored image files (never touch recording audio files)
+    // 3. Delete stored image files
     for (final img in images) {
       final file = File(img.filePath);
       if (file.existsSync()) {
@@ -434,7 +435,12 @@ class LeadsRepository {
       }
     }
 
-    // 4. Remove entries from native lookup index
+    // 4. Delete app-private locked call recordings for this lead
+    try {
+      await RecordingFilesApiClient().deleteLeadRecordings(id);
+    } catch (_) {}
+
+    // 5. Remove entries from native lookup index
     if (lookupIndexService != null && phones.isNotEmpty) {
       await lookupIndexService.removeLead(phones.map((p) => p.e164).toList());
     }

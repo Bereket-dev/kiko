@@ -36,11 +36,44 @@ abstract class RecordingFilesApi {
   /// survives process death.
   void setRecordingsFolderUri(String uri);
 
-  /// List all audio files in the persisted recordings folder that were
-  /// last modified after [sinceTimestampMs] (Unix epoch ms).
+  /// Open the system folder picker (SAF) so the user can grant access to
+  /// their OEM call-recordings directory.
   ///
-  /// Returns an empty list when no folder has been configured or no new
-  /// files are found.
+  /// Returns the persisted tree URI, or null if the user cancelled.
+  @async
+  String? pickRecordingsFolder();
+
+  /// Return the currently configured SAF folder URI, or null.
+  String? getRecordingsFolderUri();
+
+  /// List call-recording audio files modified after [sinceTimestampMs].
+  ///
+  /// Discovers files via MediaStore across common OEM paths (e.g.
+  /// Recordings/Call, MIUI call_recorder) and merges any user-selected
+  /// SAF folder. Returns an empty list when nothing is found or audio
+  /// permission is missing.
   @async
   List<RecordingFile> getRecordingsSince(int sinceTimestampMs);
+
+  /// Copy an OEM/SAF recording into app-private locked storage for a lead.
+  ///
+  /// Files land under the app's internal `filesDir/lead_recordings/<leadId>/`
+  /// directory — other apps cannot browse or delete them. Returns the
+  /// absolute local file path, or null on failure.
+  @async
+  String? importRecordingToLeadStorage(
+    String sourceUri,
+    String leadId,
+    String fileKey,
+  );
+
+  /// Delete the locked recordings directory for [leadId] (best-effort).
+  void deleteLeadRecordings(String leadId);
+
+  /// Open [uriOrPath] in an external audio player.
+  ///
+  /// Supports OEM `content://` URIs and app-private absolute paths (via
+  /// FileProvider with a temporary read grant).
+  @async
+  void openRecording(String uriOrPath);
 }

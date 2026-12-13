@@ -31,6 +31,11 @@ class PermissionStatus {
 
   /// Whether the app is exempt from battery optimisation.
   late bool hasBatteryOptimizationExempt;
+
+  /// Whether READ_MEDIA_AUDIO (API 33+) or READ_EXTERNAL_STORAGE is granted.
+  ///
+  /// Used to discover OEM call recordings via MediaStore on any device.
+  late bool hasAudioAccess;
 }
 
 @HostApi()
@@ -74,6 +79,12 @@ abstract class PermissionsApi {
   /// Returns true only if the app is ignoring battery optimisations afterwards.
   @async
   bool requestBatteryOptimizationExemption();
+
+  /// Request READ_MEDIA_AUDIO (API 33+) or READ_EXTERNAL_STORAGE (API 29–32).
+  ///
+  /// Returns true only if Android reports the permission as granted.
+  @async
+  bool requestAudioPermission();
 
   /// Open the app's system settings page (for permanently denied permissions).
   void openAppSettings();

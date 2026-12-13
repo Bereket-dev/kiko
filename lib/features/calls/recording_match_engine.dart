@@ -9,10 +9,13 @@ import '../../core/pigeon/recording_files_api.g.dart';
 // Scores a [RecordingFile] against a call (event or system log) using:
 //
 //   Signal                              Weight
-//   Timestamp within 5 minutes          0.40
-//   Duration within 15 seconds          0.40
+//   Timestamp within 5 minutes          0.40  (vs call end when duration known)
+//   Duration within 15 seconds          0.40  (skipped when file duration unknown)
 //   Display name contains last 9 digits 0.20
 //   Maximum                             1.00
+//
+// When file duration is unknown, timestamp weight is boosted so a tight
+// time match alone can still reach the possible-match threshold.
 //
 // Thresholds:
 //   score >= 0.85  → auto-attach (no confirmation needed)
@@ -42,6 +45,9 @@ class RecordingMatchEngine {
   static const double _timestampWeight = 0.40;
   static const double _durationWeight = 0.40;
   static const double _nameWeight = 0.20;
+  /// When duration metadata is missing, raise timestamp contribution so a
+  /// near-exact end-of-call file still clears the 0.60 possible-match bar.
+  static const double _timestampWeightWithoutDuration = 0.70;
   static const Duration _timestampTolerance = Duration(minutes: 5);
   static const int _durationToleranceSec = 15;
 
@@ -73,18 +79,28 @@ class RecordingMatchEngine {
     required int durationSec,
   }) {
     double s = 0.0;
+    final hasFileDuration = file.durationMs > 0;
+    final timestampWeight =
+        hasFileDuration ? _timestampWeight : _timestampWeightWithoutDuration;
 
-    final diffMs = (file.lastModifiedMs - startedAtMs).abs();
+    // Prefer call-end time: OEM recorders write the file when the call hangs up.
+    final callEndMs = startedAtMs + (durationSec > 0 ? durationSec * 1000 : 0);
+    final diffEnd = (file.lastModifiedMs - callEndMs).abs();
+    final diffStart = (file.lastModifiedMs - startedAtMs).abs();
+    final diffMs = diffEnd < diffStart ? diffEnd : diffStart;
+
     if (diffMs <= _timestampTolerance.inMilliseconds) {
       final ratio = 1.0 - (diffMs / _timestampTolerance.inMilliseconds);
-      s += _timestampWeight * ratio;
+      s += timestampWeight * ratio;
     }
 
-    final fileDurSec = file.durationMs ~/ 1000;
-    final durDiff = (fileDurSec - durationSec).abs();
-    if (durDiff <= _durationToleranceSec) {
-      final ratio = 1.0 - (durDiff / _durationToleranceSec);
-      s += _durationWeight * ratio;
+    if (hasFileDuration) {
+      final fileDurSec = file.durationMs ~/ 1000;
+      final durDiff = (fileDurSec - durationSec).abs();
+      if (durDiff <= _durationToleranceSec) {
+        final ratio = 1.0 - (durDiff / _durationToleranceSec);
+        s += _durationWeight * ratio;
+      }
     }
 
     final digits = e164.replaceAll(RegExp(r'\D'), '');
@@ -102,24 +118,23 @@ class RecordingMatchEngine {
   ///
   /// Returns null if no file scores at or above the possible-match threshold.
   RecordingMatchResult? findBestMatch(
-      List<RecordingFile?> files, CallEvent callEvent) {
+      List<RecordingFile> files, CallEvent callEvent) {
     return _bestOf(files, (f) => score(f, callEvent));
   }
 
   /// Finds the best-scoring file from [files] for a [CallLogEntry].
   RecordingMatchResult? findBestMatchForCallLog(
-      List<RecordingFile?> files, CallLogEntry entry) {
+      List<RecordingFile> files, CallLogEntry entry) {
     return _bestOf(files, (f) => scoreCallLog(f, entry));
   }
 
   RecordingMatchResult? _bestOf(
-    List<RecordingFile?> files,
+    List<RecordingFile> files,
     RecordingMatchResult Function(RecordingFile) scorer,
   ) {
     if (files.isEmpty) return null;
 
     final results = files
-        .whereType<RecordingFile>()
         .map(scorer)
         .where((r) => r.isPossibleMatch)
         .toList()

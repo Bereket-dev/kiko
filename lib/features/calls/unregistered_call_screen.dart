@@ -58,7 +58,7 @@ class _UnregisteredCallScreenState extends State<UnregisteredCallScreen> {
           .where((e) => e.e164 == widget.phone)
           .toList();
 
-      List<RecordingFile?> files = const [];
+      List<RecordingFile> files = const [];
       try {
         final oldest = forPhone.isEmpty
             ? DateTime.now()

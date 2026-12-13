@@ -4,6 +4,7 @@ import 'dart:developer' as dev;
 import '../../core/db/call_events_repository.dart';
 import '../../core/db/database.dart';
 import '../../core/pigeon/recording_files_api.g.dart';
+import 'lead_recording_archive_service.dart';
 import 'recording_match_engine.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -49,9 +50,13 @@ class PossibleRecordingMatch {
 class RecordingScanService {
   RecordingScanService({
     required CallEventsRepository callEventsRepo,
-  }) : _callEvents = callEventsRepo;
+    LeadRecordingArchiveService? archiveService,
+  })  : _callEvents = callEventsRepo,
+        _archive = archiveService ??
+            LeadRecordingArchiveService(callEventsRepo: callEventsRepo);
 
   final CallEventsRepository _callEvents;
+  final LeadRecordingArchiveService _archive;
   final _engine = const RecordingMatchEngine();
 
   // Pending delayed scans: callEventId → timer
@@ -114,14 +119,11 @@ class RecordingScanService {
 
       if (match.isAutoMatch) {
         try {
-          await _callEvents.attachRecording(
-            callEventId: event.id,
-            uri: match.file.uri,
-            displayName: match.file.displayName,
-            durationMs: match.file.durationMs,
-            sizeBytes: match.file.sizeBytes,
+          final attached = await _archive.archiveForCallEvent(
+            event: event,
+            file: match.file,
           );
-          autoAttached++;
+          if (attached != null) autoAttached++;
         } catch (e) {
           dev.log('Auto-attach failed for event ${event.id}: $e',
               name: 'RecordingScanService');
@@ -158,14 +160,11 @@ class RecordingScanService {
       if (match == null) return null;
 
       if (match.isAutoMatch) {
-        await _callEvents.attachRecording(
-          callEventId: event.id,
-          uri: match.file.uri,
-          displayName: match.file.displayName,
-          durationMs: match.file.durationMs,
-          sizeBytes: match.file.sizeBytes,
+        final attached = await _archive.archiveForCallEvent(
+          event: event,
+          file: match.file,
         );
-        return match;
+        return attached != null ? match : null;
       }
 
       // Possible match — caller must show confirm UI.

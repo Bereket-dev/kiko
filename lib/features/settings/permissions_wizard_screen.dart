@@ -124,6 +124,7 @@ enum _PermissionId {
   callLog,
   phoneState,
   notifications,
+  audioAccess,
   batteryExemption,
 }
 
@@ -190,6 +191,16 @@ const _steps = <_PermissionStep>[
     buttonLabel: 'Allow',
   ),
   _PermissionStep(
+    id: _PermissionId.audioAccess,
+    icon: Icons.audio_file_outlined,
+    title: 'Call Recordings',
+    rationale:
+        'Lets Kiko find your phone\'s built-in call recordings (for example '
+        'under Recordings/Call) and link them to recent calls and leads. '
+        'Kiko never records calls itself.',
+    buttonLabel: 'Allow',
+  ),
+  _PermissionStep(
     id: _PermissionId.batteryExemption,
     icon: Icons.battery_charging_full_outlined,
     title: 'Battery Optimisation',
@@ -207,6 +218,7 @@ bool _isGranted(PermissionStatus status, _PermissionId id) {
     _PermissionId.callLog => status.hasCallLog,
     _PermissionId.phoneState => status.hasPhoneState,
     _PermissionId.notifications => status.hasNotifications,
+    _PermissionId.audioAccess => status.hasAudioAccess,
     _PermissionId.batteryExemption => status.hasBatteryOptimizationExempt,
   };
 }
@@ -302,6 +314,7 @@ class _PermissionsWizardScreenState
       _PermissionId.callLog => controller.requestCallLog(),
       _PermissionId.phoneState => controller.requestPhoneState(),
       _PermissionId.notifications => controller.requestNotifications(),
+      _PermissionId.audioAccess => controller.requestAudio(),
       _PermissionId.batteryExemption => controller.requestBatteryExemption(),
     };
   }

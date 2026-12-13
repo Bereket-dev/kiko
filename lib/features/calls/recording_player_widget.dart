@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/pigeon/recording_files_api.g.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/widgets/app_card.dart';
 
@@ -42,18 +43,7 @@ class _RecordingPlayIconButtonState extends State<RecordingPlayIconButton> {
     if (_launching) return;
     setState(() => _launching = true);
     try {
-      final uri = Uri.parse(widget.uri);
-      final launched = await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
-      );
-      if (!launched && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('No app found to play this recording.'),
-          ),
-        );
-      }
+      await openRecordingUri(widget.uri);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -86,6 +76,27 @@ class _RecordingPlayIconButtonState extends State<RecordingPlayIconButton> {
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
     );
+  }
+}
+
+/// Opens an OEM content URI or an app-private locked path for playback.
+Future<void> openRecordingUri(String uriOrPath) async {
+  try {
+    await RecordingFilesApiClient().openRecording(uriOrPath);
+    return;
+  } catch (_) {
+    // Fall back for tests / platforms without the native bridge.
+  }
+
+  final parsed = uriOrPath.startsWith('/')
+      ? Uri.file(uriOrPath)
+      : Uri.parse(uriOrPath);
+  final launched = await launchUrl(
+    parsed,
+    mode: LaunchMode.externalApplication,
+  );
+  if (!launched) {
+    throw Exception('No app found to play this recording.');
   }
 }
 
@@ -137,17 +148,7 @@ class _RecordingPlayerWidgetState extends State<RecordingPlayerWidget> {
     if (_launching) return;
     setState(() => _launching = true);
     try {
-      final uri = Uri.parse(widget.uri);
-      final launched = await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
-      );
-      if (!launched && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('No app found to play this recording.')),
-        );
-      }
+      await openRecordingUri(widget.uri);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
