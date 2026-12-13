@@ -77,7 +77,10 @@ class AppPinCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: cardColor,
         borderRadius: borderRadius,
-        border: Border.all(color: cs.outline, width: 1),
+        border: Border.all(
+          color: cs.outline.withValues(alpha: 0.7),
+          width: 0.5,
+        ),
       ),
       child: Material(
         color: Colors.transparent,

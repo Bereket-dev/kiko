@@ -23,15 +23,15 @@ abstract final class AppSpacing {
   static const double maxContentWidth = 600.0;
 
   static const EdgeInsets screenPadding = EdgeInsets.all(lg);
-  static const EdgeInsets cardPadding = EdgeInsets.all(lg);
-  static const EdgeInsets compactCardPadding = EdgeInsets.all(md);
+  static const EdgeInsets cardPadding = EdgeInsets.symmetric(horizontal: lg, vertical: md);
+  static const EdgeInsets compactCardPadding = EdgeInsets.symmetric(horizontal: md, vertical: sm);
   static const EdgeInsets horizontalScreenPadding =
       EdgeInsets.symmetric(horizontal: lg);
   static const EdgeInsets bottomSheetPadding =
       EdgeInsets.fromLTRB(lg, sm, lg, xl);
 
   /// Vertical spacing between pin cards in a list.
-  static const double pinCardGap = 10.0;
+  static const double pinCardGap = 8.0;
 
   /// Pin avatar / image dimensions.
   static const double pinAvatarSm = 40.0;
@@ -39,7 +39,7 @@ abstract final class AppSpacing {
   static const double pinAvatarLg = 56.0;
 
   /// Height of the floating pill nav row inside [MainShellScreen].
-  static const double shellNavPillHeight = 64.0;
+  static const double shellNavPillHeight = 60.0;
 
   /// Extra gap under the pill (SafeArea minimum + inner padding).
   static const double shellNavExtra = sm + xs;
@@ -130,26 +130,29 @@ abstract final class AppDurations {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AppPinboardColors — Kiko Signal Field (Stitch Option A)
+// AppPinboardColors — Kiko Signal Field
 //
-// Cool-toned flat utility palette:
-//   Glacier slate ground  #EDF2F7  / Midnight navy  #080C14
-//   Electric Cobalt       #2563EB  primary CTAs & nav
-//   Signal Teal           #0D9488  call actions & follow-ups
+// Warm-white ground with Electric Cobalt primary — intentionally lighter
+// than typical CRM apps.  Borders are almost invisible on light surfaces;
+// tonal fills carry hierarchy instead.
+//
+//   Warm white ground  #F8F9FB  / Deep ink  #0D1117
+//   Electric Cobalt    #2563EB  primary CTAs & nav
+//   Signal Teal        #0D9488  call actions & follow-ups
 // ─────────────────────────────────────────────────────────────────────────────
 
 abstract final class AppPinboardColors {
-  // Light surfaces — Glacier
-  static const Color boardLight = Color(0xFFEDF2F7);
+  // Light surfaces — Warm White
+  static const Color boardLight = Color(0xFFF8F9FB);   // warmer, less grey
   static const Color pinLight = Color(0xFFFFFFFF);
-  static const Color pinTonalLight = Color(0xFFE2E8F0);
-  static const Color charcoalLight = Color(0xFF0F172A);
+  static const Color pinTonalLight = Color(0xFFF0F2F5); // softer tonal
+  static const Color charcoalLight = Color(0xFF0D1117); // deeper ink
 
-  // Dark surfaces — Midnight Slate
-  static const Color boardDark = Color(0xFF080C14);
-  static const Color pinDark = Color(0xFF111827);
-  static const Color pinTonalDark = Color(0xFF182234);
-  static const Color charcoalDark = Color(0xFFF1F5F9);
+  // Dark surfaces — Deep Ink
+  static const Color boardDark = Color(0xFF0A0D14);
+  static const Color pinDark = Color(0xFF111520);
+  static const Color pinTonalDark = Color(0xFF181D2C);
+  static const Color charcoalDark = Color(0xFFF0F4FA);
 
   // Primary — Electric Cobalt
   static const Color accentCobalt = Color(0xFF2563EB);
@@ -160,8 +163,8 @@ abstract final class AppPinboardColors {
 
   // Secondary — Signal Teal (call actions)
   static const Color accentTeal = Color(0xFF0D9488);
-  static const Color accentTealOn = Color(0xFF1D1D1D);
-  static const Color accentTealContainerLight = Color(0xFFCCFBF1);
+  static const Color accentTealOn = Color(0xFFFFFFFF);
+  static const Color accentTealContainerLight = Color(0xFFE6FAF8);  // softer
   static const Color accentTealOnContainerLight = Color(0xFF0F766E);
   static const Color accentTealContainerDark = Color(0xFF0F2F2E);
   static const Color accentTealOnContainerDark = Color(0xFF5EEAD4);
@@ -179,11 +182,11 @@ abstract final class AppPinboardColors {
   static const Color infoContainerDark = Color(0xFF0C4A6E);
   static const Color infoOnContainerDark = Color(0xFF7DD3FC);
 
-  // Neutrals
-  static const Color borderLight = Color(0xFFDCE4EE);
-  static const Color borderDark = Color(0xFF1E293B);
-  static const Color metaLight = Color(0xFF475569);
-  static const Color metaDark = Color(0xFF94A3B8);
+  // Neutrals — lighter borders, more readable meta text
+  static const Color borderLight = Color(0xFFE8ECF2);  // was DCE4EE, softer
+  static const Color borderDark = Color(0xFF1A2235);
+  static const Color metaLight = Color(0xFF64748B);    // was 475569, slightly lighter
+  static const Color metaDark = Color(0xFF8899B0);
 
   // ── Legacy aliases (Option B Forest/Terracotta names) ──────────────────────
   // Kept so existing call sites compile; prefer accentCobalt / accentTeal.
@@ -198,22 +201,24 @@ abstract final class AppPinboardColors {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AppStatusColors — Signal Field status tokens (light + dark)
+// Backgrounds are intentionally low-saturation so they don't fight the
+// lead name on a white card; foreground carries the status identity.
 // ─────────────────────────────────────────────────────────────────────────────
 
 abstract final class AppStatusColors {
-  // Light
-  static const Color lightNewFg = Color(0xFF1E40AF);
-  static const Color lightNewBg = Color(0xFFDBEAFE);
-  static const Color lightContactedFg = Color(0xFF5B21B6);
-  static const Color lightContactedBg = Color(0xFFEDE9FE);
-  static const Color lightInterestedFg = Color(0xFF3730A3);
-  static const Color lightInterestedBg = Color(0xFFE0E7FF);
-  static const Color lightFollowUpFg = Color(0xFF0F766E);
-  static const Color lightFollowUpBg = Color(0xFFCCFBF1);
-  static const Color lightWonFg = Color(0xFF15803D);
-  static const Color lightWonBg = Color(0xFFDCFCE7);
-  static const Color lightLostFg = Color(0xFFB91C1C);
-  static const Color lightLostBg = Color(0xFFFEE2E2);
+  // Light — softer fills, legible foregrounds
+  static const Color lightNewFg = Color(0xFF2563EB);       // cobalt
+  static const Color lightNewBg = Color(0xFFEFF6FF);
+  static const Color lightContactedFg = Color(0xFF7C3AED); // violet
+  static const Color lightContactedBg = Color(0xFFF5F3FF);
+  static const Color lightInterestedFg = Color(0xFF4338CA); // indigo
+  static const Color lightInterestedBg = Color(0xFFEEF2FF);
+  static const Color lightFollowUpFg = Color(0xFF0D9488);   // teal
+  static const Color lightFollowUpBg = Color(0xFFE6FAF8);
+  static const Color lightWonFg = Color(0xFF16A34A);        // green
+  static const Color lightWonBg = Color(0xFFF0FDF4);
+  static const Color lightLostFg = Color(0xFFDC2626);       // red
+  static const Color lightLostBg = Color(0xFFFFF1F2);
 
   // Dark
   static const Color darkNewFg = Color(0xFF93C5FD);

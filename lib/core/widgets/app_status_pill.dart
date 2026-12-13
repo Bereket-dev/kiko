@@ -25,8 +25,8 @@ class AppStatusPill extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final colors = AppStatusColors.forStatus(status, isDark: isDark);
 
-    final hPad = compact ? AppSpacing.sm : AppSpacing.md;
-    final vPad = compact ? AppSpacing.xs : (AppSpacing.xs + 2.0);
+    final hPad = compact ? 7.0 : AppSpacing.md;
+    final vPad = compact ? 3.0 : (AppSpacing.xs + 2.0);
 
     Widget pill = AnimatedContainer(
       duration: AppDurations.pillMorph,
@@ -35,10 +35,13 @@ class AppStatusPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors.background,
         borderRadius: AppRadii.borderPill,
-        border: Border.all(
-          color: colors.foreground.withValues(alpha: 0.3),
-          width: 1,
-        ),
+        // No border on compact — the fill color is distinct enough
+        border: compact
+            ? null
+            : Border.all(
+                color: colors.foreground.withValues(alpha: 0.25),
+                width: 1,
+              ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -46,14 +49,14 @@ class AppStatusPill extends StatelessWidget {
           AnimatedContainer(
             duration: AppDurations.pillMorph,
             curve: Curves.easeInOut,
-            width: 7,
-            height: 7,
+            width: compact ? 6 : 7,
+            height: compact ? 6 : 7,
             decoration: BoxDecoration(
               color: colors.foreground,
               shape: BoxShape.circle,
             ),
           ),
-          const SizedBox(width: AppSpacing.xs + 2),
+          const SizedBox(width: AppSpacing.xs + 1),
           Flexible(
             child: AnimatedDefaultTextStyle(
               duration: AppDurations.pillMorph,
@@ -61,8 +64,8 @@ class AppStatusPill extends StatelessWidget {
               style: TextStyle(
                 color: colors.foreground,
                 fontWeight: FontWeight.w600,
-                fontSize: compact ? 11 : 12,
-                letterSpacing: 0.2,
+                fontSize: compact ? 10.5 : 12,
+                letterSpacing: 0.1,
               ),
               child: Text(
                 status.label,
@@ -74,7 +77,7 @@ class AppStatusPill extends StatelessWidget {
           if (onTap != null) ...[
             const SizedBox(width: AppSpacing.xs),
             Icon(Icons.keyboard_arrow_down_rounded,
-                size: 14, color: colors.foreground),
+                size: 13, color: colors.foreground),
           ],
         ],
       ),

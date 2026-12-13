@@ -138,36 +138,23 @@ class _BootstrapAppState extends State<_BootstrapApp> {
       );
     }
 
+    final cs = AppTheme.light.colorScheme;
+    final tt = AppTheme.light.textTheme;
+
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       home: Scaffold(
-        backgroundColor: AppTheme.light.colorScheme.surface,
+        backgroundColor: cs.surface,
         body: Center(
           child: _error == null
-              ? Text(
-                  'Kiko',
-                  style: AppTheme.light.textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.5,
-                  ),
-                )
-              : Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('Could not start Kiko'),
-                      const SizedBox(height: 12),
-                      TextButton(
-                        onPressed: () {
-                          setState(() => _error = null);
-                          unawaited(_init());
-                        },
-                        child: const Text('Retry'),
-                      ),
-                    ],
-                  ),
+              ? _SplashLogo(textTheme: tt, colorScheme: cs)
+              : _SplashError(
+                  error: _error!,
+                  onRetry: () {
+                    setState(() => _error = null);
+                    unawaited(_init());
+                  },
                 ),
         ),
       ),
@@ -176,7 +163,126 @@ class _BootstrapAppState extends State<_BootstrapApp> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// _scheduleReschedule
+// _SplashLogo — brand wordmark shown during bootstrap
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _SplashLogo extends StatefulWidget {
+  const _SplashLogo({required this.textTheme, required this.colorScheme});
+  final TextTheme textTheme;
+  final ColorScheme colorScheme;
+
+  @override
+  State<_SplashLogo> createState() => _SplashLogoState();
+}
+
+class _SplashLogoState extends State<_SplashLogo>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _fade;
+  late final Animation<Offset> _slide;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    );
+    _fade = CurvedAnimation(parent: _ctrl, curve: Curves.easeOut);
+    _slide = Tween(begin: const Offset(0, 0.08), end: Offset.zero)
+        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
+    _ctrl.forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = widget.colorScheme;
+    final tt = widget.textTheme;
+    return FadeTransition(
+      opacity: _fade,
+      child: SlideTransition(
+        position: _slide,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Icon mark — cobalt rounded square
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: cs.primary,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Center(
+                child: Text(
+                  'K',
+                  style: tt.headlineLarge?.copyWith(
+                    color: cs.onPrimary,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1,
+                    fontSize: 36,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            // Wordmark
+            Text(
+              'Kiko',
+              style: tt.headlineMedium?.copyWith(
+                color: cs.onSurface,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.5,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Your sales field, simplified',
+              style: tt.bodySmall?.copyWith(
+                color: cs.onSurfaceVariant,
+                letterSpacing: 0.1,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SplashError extends StatelessWidget {
+  const _SplashError({required this.error, required this.onRetry});
+  final Object error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.error_outline_rounded, size: 40, color: cs.error),
+          const SizedBox(height: 12),
+          Text('Could not start Kiko',
+              style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
+      ),
+    );
+  }
+}
+
+
 // ─────────────────────────────────────────────────────────────────────────────
 //
 // Re-arms all PENDING reminders and call-plan schedules whose native

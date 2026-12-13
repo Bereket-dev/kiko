@@ -40,21 +40,21 @@ abstract final class AppTheme {
 
     surface: AppPinboardColors.boardLight,
     onSurface: AppPinboardColors.charcoalLight,
-    surfaceDim: Color(0xFFE2E8F0),
+    surfaceDim: Color(0xFFEBEEF3),
     surfaceBright: AppPinboardColors.boardLight,
     surfaceContainerLowest: AppPinboardColors.pinLight,
-    surfaceContainerLow: Color(0xFFF8FAFC),
+    surfaceContainerLow: Color(0xFFFAFBFC),
     surfaceContainer: AppPinboardColors.pinTonalLight,
-    surfaceContainerHigh: Color(0xFFE8EEF5),
+    surfaceContainerHigh: Color(0xFFEBEEF3),
     surfaceContainerHighest: AppPinboardColors.borderLight,
 
     onSurfaceVariant: AppPinboardColors.metaLight,
     outline: AppPinboardColors.borderLight,
-    outlineVariant: AppPinboardColors.borderLight,
+    outlineVariant: Color(0xFFF0F2F5),
     shadow: Color(0xFF000000),
     scrim: Color(0xFF000000),
-    inverseSurface: Color(0xFF0F172A),
-    onInverseSurface: Color(0xFFF1F5F9),
+    inverseSurface: Color(0xFF0D1117),
+    onInverseSurface: Color(0xFFF0F4FA),
     inversePrimary: AppPinboardColors.accentCobaltOnContainerDark,
   );
 
@@ -181,13 +181,15 @@ abstract final class AppTheme {
         backgroundColor: cs.surface,
         foregroundColor: cs.onSurface,
         elevation: 0,
-        scrolledUnderElevation: 0,
+        scrolledUnderElevation: 0.5,     // hairline shadow only on scroll
+        shadowColor: cs.outline.withValues(alpha: 0.5),
         centerTitle: false,
         surfaceTintColor: Colors.transparent,
         titleTextStyle: textTheme.titleLarge?.copyWith(
           color: cs.onSurface,
           fontWeight: FontWeight.w700,
           fontFamily: fontFamily,
+          letterSpacing: -0.3,
         ),
       ),
 

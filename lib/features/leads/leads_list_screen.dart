@@ -465,9 +465,14 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
         child: FloatingActionButton.extended(
           heroTag: 'fab_add_lead',
           onPressed: _showAddLeadOptions,
-          tooltip: 'Add or paste lead',
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Add / Paste'),
+          tooltip: 'Add lead',
+          elevation: 2,
+          highlightElevation: 4,
+          icon: const Icon(Icons.add_rounded, size: 20),
+          label: const Text(
+            'Add Lead',
+            style: TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.2),
+          ),
         ),
       ),
     );
@@ -824,15 +829,15 @@ class _SwipeableLeadCard extends ConsumerWidget {
         onLongPress: () => _showContextSheet(context, ref),
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.md,
-          vertical: AppSpacing.md,
+          vertical: AppSpacing.sm + 2,
         ),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             LeadAvatar(
               name: lead.name,
               imagePath: extras.firstImagePath,
-              size: AppSpacing.pinAvatarLg,
+              size: AppSpacing.pinAvatarMd,
             ),
             const SizedBox(width: AppSpacing.md),
             Expanded(
@@ -848,12 +853,13 @@ class _SwipeableLeadCard extends ConsumerWidget {
                           lead.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            height: 1.2,
                           ),
                         ),
                       ),
-                      const SizedBox(width: AppSpacing.xs),
+                      const SizedBox(width: AppSpacing.sm),
                       Semantics(
                         button: true,
                         label: 'Status: ${status.label}. Tap to change',
@@ -865,70 +871,45 @@ class _SwipeableLeadCard extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  if (lead.businessType != null &&
-                      lead.businessType!.trim().isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      [
+                  // Single condensed meta line: type · phone · timestamp
+                  Builder(builder: (context) {
+                    final parts = <String>[
+                      if (lead.businessType != null &&
+                          lead.businessType!.trim().isNotEmpty)
                         lead.businessType!.trim(),
-                        if (extras.primaryPhone != null) extras.primaryPhone!,
-                      ].join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                  ] else if (extras.primaryPhone != null) ...[
-                    const SizedBox(height: 2),
-                    LeadMetaLine(
-                      phone: extras.primaryPhone,
-                      timestampMs: null,
-                    ),
-                  ],
-                  if (extras.extraPhoneCount > 0) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      '+${extras.extraPhoneCount} more',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: cs.primary,
-                        fontWeight: FontWeight.w700,
+                      if (extras.primaryPhone != null) extras.primaryPhone!,
+                      if (extras.extraPhoneCount > 0)
+                        '+${extras.extraPhoneCount}',
+                      ?contactLabel,
+                    ];
+                    if (parts.isEmpty) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        parts.join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                          height: 1.3,
+                        ),
                       ),
-                    ),
-                  ],
-                  if (contactLabel != null ||
-                      (lead.notes != null &&
-                          lead.notes!.trim().isNotEmpty)) ...[
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      [
-                        if (lead.notes != null &&
-                            lead.notes!.trim().isNotEmpty)
-                          lead.notes!.trim(),
-                        ?contactLabel,
-                      ].join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall
-                          ?.copyWith(color: cs.outline),
-                    ),
-                  ],
+                    );
+                  }),
                 ],
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
-            Material(
-              color: cs.secondaryContainer,
+            // Call button — softer, icon-only
+            InkWell(
+              onTap: () => _callLead(context, ref),
               borderRadius: AppRadii.borderLg,
-              child: InkWell(
-                onTap: () => _callLead(context, ref),
-                borderRadius: AppRadii.borderLg,
-                child: SizedBox(
-                  width: AppSpacing.pinAvatarLg,
-                  height: AppSpacing.pinAvatarLg,
-                  child: Icon(
-                    Icons.call_rounded,
-                    color: cs.onSecondaryContainer,
-                  ),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                child: Icon(
+                  Icons.call_rounded,
+                  size: 20,
+                  color: cs.secondary,
                 ),
               ),
             ),

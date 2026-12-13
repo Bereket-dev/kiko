@@ -65,19 +65,20 @@ class MainShellScreen extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: AppSpacing.xs),
           child: Material(
             color: cs.surfaceContainerLowest,
-            elevation: isDark ? 0 : AppElevation.level2,
-            shadowColor: Colors.black.withValues(alpha: 0.12),
+            elevation: isDark ? 0 : AppElevation.level1,
+            shadowColor: Colors.black.withValues(alpha: 0.08),
             shape: RoundedRectangleBorder(
               borderRadius: AppRadii.borderPill,
               side: BorderSide(
                 color: isDark
-                    ? cs.outlineVariant.withValues(alpha: 0.5)
-                    : AppPinboardColors.borderLight,
+                    ? cs.outlineVariant.withValues(alpha: 0.4)
+                    : cs.outline,
+                width: 1,
               ),
             ),
             clipBehavior: Clip.antiAlias,
             child: SizedBox(
-              height: 64,
+              height: 60,
               child: Row(
                 children: List.generate(destinations.length, (i) {
                   final dest = destinations[i];
@@ -91,34 +92,45 @@ class MainShellScreen extends StatelessWidget {
                       ),
                       child: Material(
                         color: selected
-                            ? cs.primary.withValues(alpha: isDark ? 0.18 : 0.10)
+                            ? cs.primary.withValues(alpha: isDark ? 0.15 : 0.08)
                             : Colors.transparent,
                         borderRadius: AppRadii.borderPill,
                         child: InkWell(
                           onTap: () => _onDestinationSelected(i),
                           borderRadius: AppRadii.borderPill,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                selected ? dest.selected : dest.icon,
-                                size: 22,
-                                color: color,
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                dest.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: color,
-                                  fontWeight:
-                                      selected ? FontWeight.w700 : FontWeight.w500,
-                                  fontSize: 10,
-                                  height: 1.1,
-                                ),
-                              ),
-                            ],
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOut,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: selected ? AppSpacing.md : 0,
+                              vertical: AppSpacing.xs,
+                            ),
+                            child: selected
+                                ? Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(dest.selected,
+                                          size: 20, color: color),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        dest.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                          color: color,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 11,
+                                          height: 1.1,
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Center(
+                                    child: Icon(dest.icon,
+                                        size: 22, color: color),
+                                  ),
                           ),
                         ),
                       ),

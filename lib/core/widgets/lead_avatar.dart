@@ -21,23 +21,24 @@ class LeadAvatar extends StatelessWidget {
   final String? imagePath;
   final double size;
 
+  // Warmer, more distinct light pairs — each hue is clearly different at a glance
   static const _lightPairs = <(Color, Color)>[
-    (Color(0xFFEFF6FF), Color(0xFF1D4ED8)), // cobalt
-    (Color(0xFFCCFBF1), Color(0xFF0F766E)), // teal
-    (Color(0xFFDBEAFE), Color(0xFF1E40AF)), // status-new
-    (Color(0xFFEDE9FE), Color(0xFF5B21B6)), // status-contacted
-    (Color(0xFFE0E7FF), Color(0xFF3730A3)), // status-interested
-    (Color(0xFFDCFCE7), Color(0xFF15803D)), // status-won
+    (Color(0xFFEFF6FF), Color(0xFF2563EB)), // cobalt blue
+    (Color(0xFFE6FAF8), Color(0xFF0D9488)), // signal teal
+    (Color(0xFFFFF7ED), Color(0xFFEA580C)), // warm amber/orange
+    (Color(0xFFF5F3FF), Color(0xFF7C3AED)), // violet
+    (Color(0xFFF0FDF4), Color(0xFF16A34A)), // fresh green
+    (Color(0xFFFFF1F2), Color(0xFFE11D48)), // rose
   ];
 
-  /// Dark pairs: muted fills + lightened foregrounds for WCAG on dark cards.
+  // Dark pairs: muted fills, lighter foregrounds for contrast on dark cards
   static const _darkPairs = <(Color, Color)>[
     (Color(0xFF172554), Color(0xFF93C5FD)), // cobalt
     (Color(0xFF0F2F2E), Color(0xFF5EEAD4)), // teal
-    (Color(0xFF1E1B4B), Color(0xFFC7D2FE)), // interested
-    (Color(0xFF2E1065), Color(0xFFDDD6FE)), // contacted
-    (Color(0xFF052E16), Color(0xFF86EFAC)), // won
-    (Color(0xFF0C4A6E), Color(0xFF7DD3FC)), // info
+    (Color(0xFF431407), Color(0xFFFBBF24)), // amber
+    (Color(0xFF2E1065), Color(0xFFDDD6FE)), // violet
+    (Color(0xFF052E16), Color(0xFF86EFAC)), // green
+    (Color(0xFF4C0519), Color(0xFFFDA4AF)), // rose
   ];
 
   static (Color, Color) colorsFor(String name, {required bool isDark}) {
