@@ -123,20 +123,65 @@ class RecordingMatchEngine {
   }
 
   /// Finds the best-scoring file from [files] for a [CallLogEntry].
+  ///
+  /// [minScore] defaults to the possible-match threshold (0.60). Use a
+  /// slightly lower value for unregistered preview-only matching.
+  /// [excludeUris] skips files already attached to other calls.
   RecordingMatchResult? findBestMatchForCallLog(
-      List<RecordingFile> files, CallLogEntry entry) {
-    return _bestOf(files, (f) => scoreCallLog(f, entry));
+    List<RecordingFile> files,
+    CallLogEntry entry, {
+    double minScore = 0.60,
+    Set<String> excludeUris = const {},
+  }) {
+    final available = excludeUris.isEmpty
+        ? files
+        : files.where((f) => !excludeUris.contains(f.uri)).toList();
+    return _bestOf(
+      available,
+      (f) => scoreCallLog(f, entry),
+      minScore: minScore,
+    );
+  }
+
+  /// For each unmatched [entries] item, pick the best unused file.
+  ///
+  /// Returns timestampMs → matched file. Used URIs (seed + newly chosen)
+  /// are excluded so one file is never assigned twice.
+  Map<int, RecordingFile> matchRemainingCalls({
+    required List<CallLogEntry> entries,
+    required List<RecordingFile> files,
+    required Set<String> usedUris,
+    double minScore = 0.50,
+  }) {
+    final used = {...usedUris};
+    final out = <int, RecordingFile>{};
+    // Newest first so recent name-prefixed files get first claim.
+    final ordered = [...entries]
+      ..sort((a, b) => b.timestampMs.compareTo(a.timestampMs));
+    for (final entry in ordered) {
+      final match = findBestMatchForCallLog(
+        files,
+        entry,
+        minScore: minScore,
+        excludeUris: used,
+      );
+      if (match == null) continue;
+      out[entry.timestampMs] = match.file;
+      used.add(match.file.uri);
+    }
+    return out;
   }
 
   RecordingMatchResult? _bestOf(
     List<RecordingFile> files,
-    RecordingMatchResult Function(RecordingFile) scorer,
-  ) {
+    RecordingMatchResult Function(RecordingFile) scorer, {
+    double minScore = 0.60,
+  }) {
     if (files.isEmpty) return null;
 
     final results = files
         .map(scorer)
-        .where((r) => r.isPossibleMatch)
+        .where((r) => r.score >= minScore)
         .toList()
       ..sort((a, b) => b.score.compareTo(a.score));
 

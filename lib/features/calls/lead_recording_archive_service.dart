@@ -4,6 +4,8 @@ import '../../core/db/call_events_repository.dart';
 import '../../core/db/database.dart';
 import '../../core/pigeon/call_log_api.g.dart';
 import '../../core/pigeon/recording_files_api.g.dart';
+import '../parser/phone_match.dart';
+import 'pending_recording_attaches.dart';
 import 'recording_match_engine.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -38,6 +40,7 @@ class LeadRecordingArchiveService {
     required String leadId,
     required List<String> e164s,
     Duration lookback = const Duration(days: 30),
+    Set<String> excludeUris = const {},
   }) async {
     final phones = e164s.where((p) => p.isNotEmpty).toSet();
     if (phones.isEmpty) return 0;
@@ -46,10 +49,11 @@ class LeadRecordingArchiveService {
       final sinceMs =
           DateTime.now().subtract(lookback).millisecondsSinceEpoch;
       final raw = await _callLog.getRecentCalls(sinceMs, 200);
-      final entries = raw
-          .whereType<CallLogEntry>()
-          .where((e) => phones.contains(e.e164))
-          .toList();
+      final entries = raw.whereType<CallLogEntry>().where((e) {
+        if (e.e164.isEmpty) return false;
+        if (phones.contains(e.e164)) return true;
+        return phones.any((p) => PhoneMatch.sameSubscriber(p, e.e164));
+      }).toList();
       if (entries.isEmpty) return 0;
 
       final oldest = entries
@@ -61,11 +65,31 @@ class LeadRecordingArchiveService {
       if (files.isEmpty) return 0;
 
       var imported = 0;
-      for (final entry in entries) {
-        final match = _engine.findBestMatchForCallLog(files, entry);
-        // Archive auto + possible matches so lead history is usable after
-        // registration; skip weak/no matches.
-        if (match == null || !match.isPossibleMatch) continue;
+      final usedUris = {...excludeUris};
+      // Prefer newest calls first (same ordering as rematch after manual attach).
+      final ordered = [...entries]
+        ..sort((a, b) => b.timestampMs.compareTo(a.timestampMs));
+      for (final entry in ordered) {
+        // Skip calls that already have a locked recording (e.g. pending binds).
+        final existing = await _callEvents.findByLeadAndStartedAt(
+          leadId,
+          entry.timestampMs,
+        );
+        if (existing != null) {
+          final attached =
+              await _callEvents.getRecordingsForCall(existing.id);
+          if (attached.any((r) => isLockedUri(r.uri))) continue;
+        }
+
+        // Match unregistered preview threshold (0.50) so files the user
+        // already saw get copied when the number becomes a lead.
+        final match = _engine.findBestMatchForCallLog(
+          files,
+          entry,
+          minScore: 0.50,
+          excludeUris: usedUris,
+        );
+        if (match == null) continue;
 
         final ok = await _archiveMatch(
           leadId: leadId,
@@ -75,7 +99,10 @@ class LeadRecordingArchiveService {
           durationSec: entry.durationSec,
           file: match.file,
         );
-        if (ok) imported++;
+        if (ok) {
+          imported++;
+          usedUris.add(match.file.uri);
+        }
       }
 
       dev.log(
@@ -94,6 +121,31 @@ class LeadRecordingArchiveService {
     }
   }
 
+  /// Archive manually / preview-bound OEM files from the unregistered screen.
+  /// Returns OEM URIs that should stay excluded from later auto-match.
+  Future<Set<String>> archivePendingAttaches({
+    required String leadId,
+    required String e164,
+    required List<PendingRecordingAttach> attaches,
+  }) async {
+    final used = <String>{};
+    for (final a in attaches) {
+      await archiveMatchedFile(
+        leadId: leadId,
+        e164: e164,
+        callType: a.callType,
+        startedAtMs: a.startedAtMs,
+        durationSec: a.durationSec,
+        file: a.file,
+        isManuallyAttached: a.isManuallyAttached,
+      );
+      // Always reserve the bound URI so rematch cannot steal it,
+      // even when this call already had a locked copy.
+      used.add(a.file.uri);
+    }
+    return used;
+  }
+
   /// Copy [file] into locked storage and attach it to the matching call event.
   Future<bool> archiveMatchedFile({
     required String leadId,
@@ -102,6 +154,7 @@ class LeadRecordingArchiveService {
     required int startedAtMs,
     required int durationSec,
     required RecordingFile file,
+    bool isManuallyAttached = false,
   }) {
     return _archiveMatch(
       leadId: leadId,
@@ -110,13 +163,80 @@ class LeadRecordingArchiveService {
       startedAtMs: startedAtMs,
       durationSec: durationSec,
       file: file,
+      isManuallyAttached: isManuallyAttached,
     );
+  }
+
+  /// Attach [file] to one call, then auto-match remaining unmatched calls for
+  /// the same phone (skipping already-used file URIs). Returns the full
+  /// timestamp → file map including the manual pick and rematches.
+  Future<Map<int, RecordingFile>> attachAndRematch({
+    required List<CallLogEntry> phoneCalls,
+    required int targetStartedAtMs,
+    required RecordingFile selected,
+    required List<RecordingFile> allFiles,
+    required Map<int, RecordingFile> alreadyMatched,
+    String? leadId,
+    double minScore = 0.50,
+  }) async {
+    final result = Map<int, RecordingFile>.from(alreadyMatched);
+    result[targetStartedAtMs] = selected;
+
+    CallLogEntry? target;
+    for (final e in phoneCalls) {
+      if (e.timestampMs == targetStartedAtMs) {
+        target = e;
+        break;
+      }
+    }
+    if (leadId != null && target != null) {
+      await archiveMatchedFile(
+        leadId: leadId,
+        e164: target.e164,
+        callType: target.callType,
+        startedAtMs: target.timestampMs,
+        durationSec: target.durationSec,
+        file: selected,
+        isManuallyAttached: true,
+      );
+    }
+
+    final unmatched = phoneCalls
+        .where((e) => !result.containsKey(e.timestampMs))
+        .toList();
+    if (unmatched.isEmpty || allFiles.isEmpty) return result;
+
+    final usedUris = result.values.map((f) => f.uri).toSet();
+    final rematched = _engine.matchRemainingCalls(
+      entries: unmatched,
+      files: allFiles,
+      usedUris: usedUris,
+      minScore: minScore,
+    );
+
+    for (final entry in unmatched) {
+      final file = rematched[entry.timestampMs];
+      if (file == null) continue;
+      result[entry.timestampMs] = file;
+      if (leadId != null) {
+        await archiveMatchedFile(
+          leadId: leadId,
+          e164: entry.e164,
+          callType: entry.callType,
+          startedAtMs: entry.timestampMs,
+          durationSec: entry.durationSec,
+          file: file,
+        );
+      }
+    }
+    return result;
   }
 
   /// Import for an existing [CallEvent] (used by RecordingScanService).
   Future<CallRecording?> archiveForCallEvent({
     required CallEvent event,
     required RecordingFile file,
+    bool isManuallyAttached = false,
   }) async {
     final localPath = await _importLocked(event.leadId, event, file);
     if (localPath == null) return null;
@@ -128,6 +248,7 @@ class LeadRecordingArchiveService {
         displayName: file.displayName,
         durationMs: file.durationMs,
         sizeBytes: file.sizeBytes,
+        isManuallyAttached: isManuallyAttached,
       );
     } catch (e) {
       // Unique (call_event_id, uri) — treat as already attached.
@@ -156,6 +277,7 @@ class LeadRecordingArchiveService {
     required int startedAtMs,
     required int durationSec,
     required RecordingFile file,
+    bool isManuallyAttached = false,
   }) async {
     // Skip if this OEM file (or a prior locked copy) is already attached to
     // a call event for this lead at the same start time.
@@ -181,7 +303,11 @@ class LeadRecordingArchiveService {
           durationSec: durationSec,
         );
 
-    final attached = await archiveForCallEvent(event: event, file: file);
+    final attached = await archiveForCallEvent(
+      event: event,
+      file: file,
+      isManuallyAttached: isManuallyAttached,
+    );
     return attached != null;
   }
 

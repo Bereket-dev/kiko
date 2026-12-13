@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -13,6 +14,7 @@ import '../../core/utils/secure_flag.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_status_pill.dart';
 import '../../features/parser/phone_normalizer.dart';
+import '../calls/pending_recording_attaches.dart';
 import 'duplicate_detection_dialog.dart';
 import 'lead_draft.dart';
 import 'merge_lead_screen.dart';
@@ -36,6 +38,10 @@ class AddEditLeadScreen extends ConsumerStatefulWidget {
   final LeadDraft? initialDraft;
 
   bool get isEdit => editLeadId != null;
+
+  /// True when opened from a recent / unregistered call.
+  bool get isCallOrigin =>
+      prefillPhone != null && prefillPhone!.trim().isNotEmpty;
 
   @override
   ConsumerState<AddEditLeadScreen> createState() => _AddEditLeadScreenState();
@@ -218,6 +224,11 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
                 100,
               ),
               children: [
+                if (widget.isCallOrigin && !widget.isEdit) ...[
+                  _CallOriginBanner(phone: widget.prefillPhone!),
+                  const SizedBox(height: AppSpacing.pinCardGap),
+                ],
+
                 // ── Identity ────────────────────────────────────────────────
                 AppSectionCard(
                   header: 'Identity',
@@ -487,12 +498,32 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
       await _doSave();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Error saving: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(_friendlySaveError(e))),
+        );
       }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  String _friendlySaveError(Object e) {
+    final text = e.toString().toLowerCase();
+    if (text.contains('unique') ||
+        text.contains('constraint') ||
+        text.contains('2067') ||
+        text.contains('1555')) {
+      return 'This phone number is already on another lead. '
+          'Open that lead instead of creating a duplicate.';
+    }
+    if (e is PlatformException) {
+      final msg = e.message?.trim();
+      if (msg != null && msg.isNotEmpty) {
+        return 'Could not save lead: $msg';
+      }
+      return 'Could not save lead. Please try again.';
+    }
+    return 'Could not save lead. Please try again.';
   }
 
   Future<void> _doSave() async {
@@ -552,6 +583,7 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
         draft: _draft,
         duplicates: duplicates,
         canSaveAsSeparate: canSaveAsSeparate,
+        callOrigin: widget.isCallOrigin && !widget.isEdit,
       );
 
       switch (result.action) {
@@ -559,6 +591,17 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
           return;
         case DuplicateAction.keepExisting:
           if (mounted) context.pop();
+          return;
+        case DuplicateAction.openExisting:
+          final targetId = result.chosenTargetLeadId;
+          if (targetId == null || !mounted) return;
+          // Archive any OEM recordings onto the existing lead, then open it.
+          try {
+            await _archiveRecordingsForLead(targetId, e164s);
+          } catch (_) {}
+          if (!mounted) return;
+          _hasUnsavedChanges = false;
+          context.pushReplacement('/leads/$targetId');
           return;
         case DuplicateAction.saveAsSeparate:
           break;
@@ -590,7 +633,7 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
 
     final source = widget.initialDraft != null
         ? LeadSource.paste.dbValue
-        : (widget.prefillPhone != null && widget.prefillPhone!.isNotEmpty)
+        : widget.isCallOrigin
             ? LeadSource.call.dbValue
             : LeadSource.manual.dbValue;
     String leadId;
@@ -636,16 +679,20 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
     final lead = await repo.getLeadById(leadId);
     final phones = await repo.getPhonesForLead(leadId);
     if (lead != null) {
-      await lookupService.upsertLead(lead: lead, phones: phones);
+      try {
+        await lookupService.upsertLead(lead: lead, phones: phones);
+      } catch (e) {
+        debugPrint('Lookup index upsert error: $e');
+      }
     }
 
     // Copy OEM call recordings into locked app-private lead storage.
-    if (wasCreate || widget.prefillPhone != null) {
+    if (wasCreate || widget.isCallOrigin) {
       try {
-        await ref.read(leadRecordingArchiveServiceProvider).archiveForLead(
-              leadId: leadId,
-              e164s: phones.map((p) => p.e164).toList(),
-            );
+        await _archiveRecordingsForLead(
+          leadId,
+          phones.map((p) => p.e164).toList(),
+        );
       } catch (e) {
         debugPrint('Lead recording archive error: $e');
       }
@@ -653,6 +700,79 @@ class _AddEditLeadScreenState extends ConsumerState<AddEditLeadScreen> {
 
     _hasUnsavedChanges = false;
     if (mounted) context.pop();
+  }
+
+  /// Prefer unregistered-screen manual/preview binds, then auto-match the rest.
+  Future<void> _archiveRecordingsForLead(
+    String leadId,
+    List<String> e164s,
+  ) async {
+    final archive = ref.read(leadRecordingArchiveServiceProvider);
+    final pending = ref.read(pendingRecordingAttachesProvider.notifier);
+    final usedUris = <String>{};
+    for (final e164 in e164s) {
+      final attaches = pending.take(e164);
+      if (attaches.isEmpty) continue;
+      usedUris.addAll(
+        await archive.archivePendingAttaches(
+          leadId: leadId,
+          e164: e164,
+          attaches: attaches,
+        ),
+      );
+    }
+    await archive.archiveForLead(
+      leadId: leadId,
+      e164s: e164s,
+      excludeUris: usedUris,
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _CallOriginBanner — clarifies OEM → locked copy on save
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _CallOriginBanner extends StatelessWidget {
+  const _CallOriginBanner({required this.phone});
+
+  final String phone;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return AppSectionCard(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.lock_rounded, color: cs.primary, size: 22),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Call recordings stay on your phone until you save',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Saving $phone copies matched recordings into Kiko’s '
+                  'private storage so they remain after OEM cleanup.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

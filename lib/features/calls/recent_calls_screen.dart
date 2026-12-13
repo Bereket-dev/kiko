@@ -76,23 +76,12 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
       final raw = await callApi.getRecentCalls(_sinceMs, _limit);
       final entries = raw.whereType<CallLogEntry>().toList();
 
-      // Batch lead lookup for all numbers in one query.
+      // Batch lead lookup (exact E.164 + last-9 digit fallback).
       final phones =
           entries.map((e) => e.e164).where((p) => p.isNotEmpty).toSet();
-      final phoneToLead = <String, ({String id, String name})>{};
-      if (phones.isNotEmpty) {
-        final dupes =
-            await leadsRepo.findDuplicatesByPhones(phones.toList());
-        for (final lead in dupes) {
-          final leadPhones = await leadsRepo.getPhonesForLead(lead.id);
-          for (final ph in leadPhones) {
-            phoneToLead.putIfAbsent(
-              ph.e164,
-              () => (id: lead.id, name: lead.name),
-            );
-          }
-        }
-      }
+      final phoneToLead = phones.isEmpty
+          ? <String, ({String id, String name})>{}
+          : await leadsRepo.mapPhonesToLeads(phones);
 
       // Best-effort recording match (MediaStore + optional SAF folder).
       List<RecordingFile> recordingFiles = const [];
@@ -157,13 +146,17 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
         }
 
         final match = recording == null && recordingFiles.isNotEmpty
-            ? _engine.findBestMatchForCallLog(recordingFiles, entry)
+            ? _engine.findBestMatchForCallLog(
+                recordingFiles,
+                entry,
+                // Slightly looser for list preview (esp. unregistered OEM).
+                minScore: lead != null ? 0.60 : 0.50,
+              )
             : null;
         recording ??= match?.file;
 
         if (lead != null &&
             match != null &&
-            match.isPossibleMatch &&
             (recording == null ||
                 !LeadRecordingArchiveService.isLockedUri(recording.uri))) {
           toArchive.add((leadId: lead.id, entry: entry, file: match.file));
@@ -377,7 +370,7 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
                       : 'No unregistered calls',
                   message: _filter == _CallFilter.leads
                       ? 'Calls with registered leads show up here. Check Unregistered to add new ones.'
-                      : 'Unknown callers from your call log will show here so you can add them as leads.',
+                      : 'Unknown callers appear here. Recordings play from phone storage until you add them as a lead — then Kiko keeps a private copy.',
                   primaryActionLabel: _filter == _CallFilter.leads
                       ? 'Show unregistered'
                       : 'Show leads',
@@ -493,6 +486,7 @@ class _CallTile extends StatelessWidget {
     final dirBg = _dirBg(raw.callType, cs);
     final dirFg = _dirFg(raw.callType, cs);
     final dirIcon = _dirIcon(raw.callType);
+    final recordingUri = entry.recording?.uri;
 
     // Registered → lead name; unregistered → common name, else number.
     final title = entry.isKnown
@@ -517,80 +511,94 @@ class _CallTile extends StatelessWidget {
     return AppPinCard(
       onTap: onTap,
       padding: const EdgeInsets.all(AppSpacing.lg),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: dirBg,
-              borderRadius: AppRadii.borderMd,
-            ),
-            child: Icon(dirIcon, color: dirFg, size: 20),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: cs.onSurface,
-                    fontFeatures: entry.isKnown || entry.commonName != null
-                        ? null
-                        : const [FontFeature.tabularFigures()],
-                  ),
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: dirBg,
+                  borderRadius: AppRadii.borderMd,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  metaParts.join(' · '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: entry.isKnown
-                        ? cs.onSurfaceVariant
-                        : cs.primary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
+                child: Icon(dirIcon, color: dirFg, size: 20),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: cs.onSurface,
+                        fontFeatures: entry.isKnown || entry.commonName != null
+                            ? null
+                            : const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      metaParts.join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: entry.isKnown
+                            ? cs.onSurfaceVariant
+                            : cs.primary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              if (recordingUri != null) ...[
+                RecordingPlayIconButton(
+                  uri: recordingUri,
+                  tooltip: LeadRecordingArchiveService.isLockedUri(recordingUri)
+                      ? 'Play (saved in Kiko)'
+                      : 'Play (on device)',
+                ),
+                const SizedBox(width: AppSpacing.xs),
               ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          if (entry.recording != null) ...[
-            RecordingPlayIconButton(uri: entry.recording!.uri),
-            const SizedBox(width: AppSpacing.xs),
-          ],
-          if (!entry.isKnown)
-            FilledButton.tonal(
-              onPressed: onAddLead,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(0, 40),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.lg,
-                  vertical: 0,
-                ),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: const StadiumBorder(),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.person_add_rounded, size: 18),
-                  SizedBox(width: AppSpacing.xs),
-                  Text(
-                    'Add',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              if (!entry.isKnown)
+                FilledButton.tonal(
+                  onPressed: onAddLead,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.lg,
+                      vertical: 0,
+                    ),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: const StadiumBorder(),
                   ),
-                ],
-              ),
-            )
-          else
-            Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.person_add_rounded, size: 18),
+                      SizedBox(width: AppSpacing.xs),
+                      Text(
+                        'Add',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+            ],
+          ),
+          if (recordingUri != null) InCardRecordingProgress(uri: recordingUri),
         ],
       ),
     );

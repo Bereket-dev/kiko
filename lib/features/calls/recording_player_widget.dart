@@ -1,27 +1,18 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/pigeon/recording_files_api.g.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/widgets/app_card.dart';
+import 'recording_playback_controller.dart';
+
+export 'recording_playback_controller.dart' show callSupportsRecordingAttach;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// RecordingPlayerWidget
-// ─────────────────────────────────────────────────────────────────────────────
-//
-// Displays metadata and playback controls for a single call recording.
-//
-// Playback: launches the recording URI in an external player via url_launcher
-// (audioplayers is not in the current pubspec; this is the correct fallback
-// per the implementation plan).
-//
-// When a recording file is missing:
-//   - Shows a "Re-attach" action (triggers onReattach callback).
-//   - Shows a "Remove link" action (triggers onRemove callback).
+// RecordingPlayIconButton — compact in-app play for list cards
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Compact play control for list cards — opens [uri] in an external player.
-class RecordingPlayIconButton extends StatefulWidget {
+/// Compact play/pause for list cards. Uses the shared in-app player.
+class RecordingPlayIconButton extends ConsumerWidget {
   const RecordingPlayIconButton({
     super.key,
     required this.uri,
@@ -32,34 +23,15 @@ class RecordingPlayIconButton extends StatefulWidget {
   final String tooltip;
 
   @override
-  State<RecordingPlayIconButton> createState() =>
-      _RecordingPlayIconButtonState();
-}
-
-class _RecordingPlayIconButtonState extends State<RecordingPlayIconButton> {
-  bool _launching = false;
-
-  Future<void> _openExternal() async {
-    if (_launching) return;
-    setState(() => _launching = true);
-    try {
-      await openRecordingUri(widget.uri);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open recording: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _launching = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
+    final playback = ref.watch(recordingPlaybackProvider);
+    final active = playback.isActive(uri);
+    final loading = active && playback.loading;
+    final playing = active && playback.playing;
+
     return IconButton.filledTonal(
-      icon: _launching
+      icon: loading
           ? SizedBox(
               width: 18,
               height: 18,
@@ -68,9 +40,14 @@ class _RecordingPlayIconButtonState extends State<RecordingPlayIconButton> {
                 color: cs.primary,
               ),
             )
-          : const Icon(Icons.play_arrow_rounded, size: 22),
-      onPressed: _launching ? null : _openExternal,
-      tooltip: widget.tooltip,
+          : Icon(
+              playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              size: 22,
+            ),
+      onPressed: loading
+          ? null
+          : () => ref.read(recordingPlaybackProvider.notifier).toggle(uri),
+      tooltip: playing ? 'Pause' : tooltip,
       style: IconButton.styleFrom(
         minimumSize: const Size(40, 40),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -79,28 +56,171 @@ class _RecordingPlayIconButtonState extends State<RecordingPlayIconButton> {
   }
 }
 
-/// Opens an OEM content URI or an app-private locked path for playback.
-Future<void> openRecordingUri(String uriOrPath) async {
-  try {
-    await RecordingFilesApiClient().openRecording(uriOrPath);
-    return;
-  } catch (_) {
-    // Fall back for tests / platforms without the native bridge.
-  }
+// ─────────────────────────────────────────────────────────────────────────────
+// InCardRecordingProgress — scrubbable bottom strip on the active call card
+// ─────────────────────────────────────────────────────────────────────────────
 
-  final parsed = uriOrPath.startsWith('/')
-      ? Uri.file(uriOrPath)
-      : Uri.parse(uriOrPath);
-  final launched = await launchUrl(
-    parsed,
-    mode: LaunchMode.externalApplication,
-  );
-  if (!launched) {
-    throw Exception('No app found to play this recording.');
+/// Progress strip shown at the bottom of a call card while its URI is active.
+/// Drag the slider to seek without fighting live position updates.
+class InCardRecordingProgress extends ConsumerStatefulWidget {
+  const InCardRecordingProgress({super.key, required this.uri});
+
+  final String uri;
+
+  @override
+  ConsumerState<InCardRecordingProgress> createState() =>
+      _InCardRecordingProgressState();
+}
+
+class _InCardRecordingProgressState
+    extends ConsumerState<InCardRecordingProgress> {
+  /// Local 0..1 while the user is dragging; null when following playback.
+  double? _scrubRatio;
+
+  @override
+  Widget build(BuildContext context) {
+    final playback = ref.watch(recordingPlaybackProvider);
+    if (!playback.isActive(widget.uri)) return const SizedBox.shrink();
+
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final totalMs = playback.duration.inMilliseconds;
+    final posMs = playback.position.inMilliseconds;
+    final liveRatio = totalMs > 0 ? (posMs / totalMs).clamp(0.0, 1.0) : 0.0;
+    final ratio = _scrubRatio ?? liveRatio;
+    final displayPos = _scrubRatio != null && totalMs > 0
+        ? Duration(milliseconds: (ratio * totalMs).round())
+        : playback.position;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 3,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+              activeTrackColor: cs.primary,
+              inactiveTrackColor: cs.surfaceContainerHighest,
+              thumbColor: cs.primary,
+              overlayColor: cs.primary.withValues(alpha: 0.12),
+              // Keep layout height stable so the card doesn't jump.
+              trackShape: const RoundedRectSliderTrackShape(),
+            ),
+            child: SizedBox(
+              height: 28,
+              child: Slider(
+                value: ratio,
+                onChangeStart: totalMs <= 0
+                    ? null
+                    : (v) => setState(() => _scrubRatio = v),
+                onChanged: totalMs <= 0
+                    ? null
+                    : (v) => setState(() => _scrubRatio = v),
+                onChangeEnd: totalMs <= 0
+                    ? null
+                    : (v) async {
+                        final ms = (v * totalMs).round();
+                        await ref
+                            .read(recordingPlaybackProvider.notifier)
+                            .seek(Duration(milliseconds: ms));
+                        if (mounted) setState(() => _scrubRatio = null);
+                      },
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              Text(
+                formatPlaybackClock(displayPos),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: cs.primary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              Text(
+                ' / ',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+              Text(
+                formatPlaybackClock(
+                  playback.duration > Duration.zero
+                      ? playback.duration
+                      : Duration.zero,
+                ),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const Spacer(),
+              if (playback.error != null)
+                Text(
+                  playback.error!,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: cs.error,
+                  ),
+                )
+              else if (playback.playing)
+                Text(
+                  'Playing',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                )
+              else if (!playback.loading && playback.uri != null)
+                Text(
+                  'Paused',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 
-class RecordingPlayerWidget extends StatefulWidget {
+// ─────────────────────────────────────────────────────────────────────────────
+// AttachRecordingButton — unmatched rows
+// ─────────────────────────────────────────────────────────────────────────────
+
+class AttachRecordingButton extends StatelessWidget {
+  const AttachRecordingButton({
+    super.key,
+    required this.onPressed,
+    this.tooltip = 'Attach recording',
+  });
+
+  final VoidCallback onPressed;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton.filledTonal(
+      icon: const Icon(Icons.link_rounded, size: 20),
+      onPressed: onPressed,
+      tooltip: tooltip,
+      style: IconButton.styleFrom(
+        minimumSize: const Size(40, 40),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// RecordingPlayerWidget — richer card with metadata
+// ─────────────────────────────────────────────────────────────────────────────
+
+class RecordingPlayerWidget extends ConsumerWidget {
   const RecordingPlayerWidget({
     super.key,
     required this.uri,
@@ -111,152 +231,106 @@ class RecordingPlayerWidget extends StatefulWidget {
     this.onRemove,
   });
 
-  /// SAF content URI or file URI.
   final String uri;
-
-  /// Human-readable filename shown in the UI.
   final String displayName;
-
-  /// Recording duration in milliseconds. 0 if unknown.
   final int durationMs;
-
-  /// True when the file can no longer be found at [uri].
   final bool isMissing;
-
-  /// Called when the user taps "Re-attach" (file missing).
   final VoidCallback? onReattach;
-
-  /// Called when the user taps "Remove link".
   final VoidCallback? onRemove;
 
   @override
-  State<RecordingPlayerWidget> createState() => _RecordingPlayerWidgetState();
-}
-
-class _RecordingPlayerWidgetState extends State<RecordingPlayerWidget> {
-  bool _launching = false;
-
-  String _formatDuration(int ms) {
-    if (ms <= 0) return '--:--';
-    final total = ms ~/ 1000;
-    final m = (total ~/ 60).toString().padLeft(2, '0');
-    final s = (total % 60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
-
-  Future<void> _openExternal() async {
-    if (_launching) return;
-    setState(() => _launching = true);
-    try {
-      await openRecordingUri(widget.uri);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open recording: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _launching = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
-    if (widget.isMissing) {
+    if (isMissing) {
       return _MissingRecordingCard(
-        displayName: widget.displayName,
-        onReattach: widget.onReattach,
-        onRemove: widget.onRemove,
+        displayName: displayName,
+        onReattach: onReattach,
+        onRemove: onRemove,
       );
     }
+
+    final playback = ref.watch(recordingPlaybackProvider);
+    final active = playback.isActive(uri);
+    final loading = active && playback.loading;
+    final playing = active && playback.playing;
+    final knownDuration = durationMs > 0
+        ? Duration(milliseconds: durationMs)
+        : playback.duration;
 
     return AppPinCard(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
         vertical: AppSpacing.sm,
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Play button
-          IconButton.filled(
-            icon: _launching
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Icons.play_arrow_rounded),
-            onPressed: _launching ? null : _openExternal,
-            tooltip: 'Open in external player',
-            style: IconButton.styleFrom(
-              backgroundColor: cs.primary,
-              foregroundColor: cs.onPrimary,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-
-          // File info
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  widget.displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(fontWeight: FontWeight.w600),
+          Row(
+            children: [
+              IconButton.filled(
+                icon: loading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Icon(
+                        playing
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                      ),
+                onPressed: loading
+                    ? null
+                    : () => ref
+                        .read(recordingPlaybackProvider.notifier)
+                        .toggle(uri),
+                tooltip: playing ? 'Pause' : 'Play',
+                style: IconButton.styleFrom(
+                  backgroundColor: cs.primary,
+                  foregroundColor: cs.onPrimary,
                 ),
-                const SizedBox(height: 2),
-                Row(
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.access_time_outlined,
-                      size: 14,
-                      color: cs.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 4),
                     Text(
-                      _formatDuration(widget.durationMs),
-                      style: theme.textTheme.labelSmall
-                          ?.copyWith(color: cs.onSurfaceVariant),
+                      displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium
+                          ?.copyWith(fontWeight: FontWeight.w600),
                     ),
-                    const SizedBox(width: AppSpacing.md),
-                    Icon(
-                      Icons.open_in_new_outlined,
-                      size: 14,
-                      color: cs.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        'External player',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall
-                            ?.copyWith(color: cs.onSurfaceVariant),
+                    const SizedBox(height: 2),
+                    Text(
+                      active
+                          ? '${formatPlaybackClock(playback.position)} / '
+                              '${formatPlaybackClock(knownDuration)}'
+                          : formatPlaybackClock(knownDuration),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+              if (onRemove != null)
+                IconButton(
+                  icon: Icon(Icons.link_off_outlined, color: cs.error),
+                  tooltip: 'Remove link',
+                  onPressed: onRemove,
+                ),
+            ],
           ),
-
-          // Remove action
-          if (widget.onRemove != null)
-            IconButton(
-              icon: Icon(Icons.link_off_outlined, color: cs.error),
-              tooltip: 'Remove link',
-              onPressed: widget.onRemove,
-            ),
+          if (active) InCardRecordingProgress(uri: uri),
         ],
       ),
     );
@@ -306,8 +380,8 @@ class _MissingRecordingCard extends StatelessWidget {
                 ),
                 Text(
                   'File not found',
-                  style: theme.textTheme.labelSmall
-                      ?.copyWith(color: cs.error),
+                  style:
+                      theme.textTheme.labelSmall?.copyWith(color: cs.error),
                 ),
               ],
             ),
@@ -319,8 +393,7 @@ class _MissingRecordingCard extends StatelessWidget {
             ),
           if (onRemove != null)
             TextButton(
-              style:
-                  TextButton.styleFrom(foregroundColor: cs.error),
+              style: TextButton.styleFrom(foregroundColor: cs.error),
               onPressed: onRemove,
               child: const Text('Remove'),
             ),

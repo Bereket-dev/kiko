@@ -21,6 +21,7 @@ import '../../core/widgets/lead_avatar.dart';
 import '../../core/widgets/relative_time_label.dart';
 import '../calls/lead_recording_archive_service.dart';
 import '../calls/recording_match_engine.dart';
+import '../calls/recording_picker_sheet.dart';
 import '../calls/recording_player_widget.dart';
 import '../reminders/set_reminder_widget.dart';
 
@@ -967,7 +968,9 @@ class _LeadCallHistorySectionState
     extends ConsumerState<_LeadCallHistorySection> {
   static const _engine = RecordingMatchEngine();
   Map<int, RecordingFile> _recordingByTs = const {};
+  List<RecordingFile> _files = const [];
   bool _matched = false;
+  bool _attaching = false;
 
   @override
   void didUpdateWidget(covariant _LeadCallHistorySection oldWidget) {
@@ -1018,12 +1021,18 @@ class _LeadCallHistorySectionState
           await RecordingFilesApiClient().getRecordingsSince(oldest);
       final archive = ref.read(leadRecordingArchiveServiceProvider);
       if (files.isNotEmpty) {
-        for (final e in entries) {
-          if (map.containsKey(e.timestampMs)) continue;
-          final match = _engine.findBestMatchForCallLog(files, e);
-          if (match == null || !match.isPossibleMatch) continue;
-          map[e.timestampMs] = match.file;
-          // Import into locked lead storage.
+        final unmatched =
+            entries.where((e) => !map.containsKey(e.timestampMs)).toList();
+        final rematched = _engine.matchRemainingCalls(
+          entries: unmatched,
+          files: files,
+          usedUris: map.values.map((f) => f.uri).toSet(),
+          minScore: 0.50,
+        );
+        for (final e in unmatched) {
+          final file = rematched[e.timestampMs];
+          if (file == null) continue;
+          map[e.timestampMs] = file;
           try {
             await archive.archiveMatchedFile(
               leadId: widget.leadId,
@@ -1031,16 +1040,64 @@ class _LeadCallHistorySectionState
               callType: e.callType,
               startedAtMs: e.timestampMs,
               durationSec: e.durationSec,
-              file: match.file,
+              file: file,
             );
           } catch (_) {}
         }
       }
 
       if (!mounted) return;
-      setState(() => _recordingByTs = map);
+      setState(() {
+        _recordingByTs = map;
+        _files = files;
+      });
     } catch (_) {
       // Audio / folder optional.
+    }
+  }
+
+  Future<void> _attachFor(CallLogEntry entry) async {
+    if (_attaching) return;
+    final entries = widget.deviceCallsAsync.asData?.value;
+    if (entries == null || entries.isEmpty) return;
+    setState(() => _attaching = true);
+    try {
+      final oldest =
+          entries.map((e) => e.timestampMs).reduce((a, b) => a < b ? a : b);
+      final files = _files.isNotEmpty
+          ? _files
+          : await RecordingFilesApiClient().getRecordingsSince(oldest);
+      if (!mounted) return;
+
+      final selected = await pickRecordingForCall(
+        context,
+        sinceMs: oldest,
+        excludeUris: _recordingByTs.values.map((f) => f.uri).toSet(),
+      );
+      if (selected == null || !mounted) return;
+
+      final archive = ref.read(leadRecordingArchiveServiceProvider);
+      final next = await archive.attachAndRematch(
+        phoneCalls: entries,
+        targetStartedAtMs: entry.timestampMs,
+        selected: selected,
+        allFiles: files,
+        alreadyMatched: _recordingByTs,
+        leadId: widget.leadId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _files = files;
+        _recordingByTs = next;
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not attach recording: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _attaching = false);
     }
   }
 
@@ -1075,6 +1132,8 @@ class _LeadCallHistorySectionState
                   dateStr: dateStr,
                   leadStatus: widget.leadStatus,
                   recording: _recordingByTs[entry.timestampMs],
+                  attaching: _attaching,
+                  onAttach: () => _attachFor(entry),
                 );
               }),
             ],
@@ -1125,12 +1184,16 @@ class _DeviceCallHistoryRow extends StatelessWidget {
     required this.dateStr,
     required this.leadStatus,
     this.recording,
+    this.attaching = false,
+    this.onAttach,
   });
 
   final CallLogEntry entry;
   final String dateStr;
   final LeadStatus leadStatus;
   final RecordingFile? recording;
+  final bool attaching;
+  final VoidCallback? onAttach;
 
   @override
   Widget build(BuildContext context) {
@@ -1207,9 +1270,29 @@ class _DeviceCallHistoryRow extends StatelessWidget {
                 ),
               ),
               if (recording != null)
-                RecordingPlayIconButton(uri: recording!.uri),
+                RecordingPlayIconButton(
+                  uri: recording!.uri,
+                  tooltip: LeadRecordingArchiveService.isLockedUri(
+                          recording!.uri)
+                      ? 'Play (saved in Kiko)'
+                      : 'Play (on device)',
+                )
+              else if (onAttach != null &&
+                  callSupportsRecordingAttach(
+                      entry.callType, entry.durationSec))
+                attaching
+                    ? const SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: Padding(
+                          padding: EdgeInsets.all(10),
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : AttachRecordingButton(onPressed: onAttach!),
             ],
           ),
+          if (recording != null) InCardRecordingProgress(uri: recording!.uri),
           const Divider(height: AppSpacing.lg),
         ],
       ),
@@ -1316,7 +1399,7 @@ class _CallHistoryRow extends ConsumerWidget {
             ],
           ),
 
-          // Linked recording — open in external player
+          // Linked recording — in-app player
           FutureBuilder<List<CallRecording>>(
             future: recordingsAsync,
             builder: (context, snapshot) {
@@ -1327,20 +1410,26 @@ class _CallHistoryRow extends ConsumerWidget {
               return Padding(
                 padding:
                     const EdgeInsets.only(top: AppSpacing.xs, left: 44),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    RecordingPlayIconButton(uri: rec.uri),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        rec.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+                    Row(
+                      children: [
+                        RecordingPlayIconButton(uri: rec.uri),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            rec.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
+                    InCardRecordingProgress(uri: rec.uri),
                   ],
                 ),
               );
