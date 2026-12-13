@@ -1,0 +1,17 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Encrypted backups — owner-only. Works on Spark (no Cloud Functions).
+    match /users/{userId}/backups/{fileName} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && fileName.matches('[0-9]+\\.enc')
+        && request.resource.size < 50 * 1024 * 1024
+        && request.resource.contentType == 'application/octet-stream';
+
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}
