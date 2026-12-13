@@ -59,24 +59,28 @@ class LeadAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final (bg, fg) = colorsFor(name, isDark: isDark);
+    final initials = _InitialsCircle(name: name, size: size, bg: bg, fg: fg);
 
-    if (imagePath != null) {
-      final file = File(imagePath!);
-      if (file.existsSync()) {
-        return ClipOval(
-          child: Image.file(
-            file,
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, _) =>
-                _InitialsCircle(name: name, size: size, bg: bg, fg: fg),
-          ),
-        );
-      }
-    }
+    if (imagePath == null || imagePath!.isEmpty) return initials;
 
-    return _InitialsCircle(name: name, size: size, bg: bg, fg: fg);
+    // Decode at display size (device pixels) — avoids full-res decode jank
+    // while scrolling the leads list. Skip sync exists checks; errorBuilder
+    // falls back to initials if the file is missing.
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final px = (size * dpr).round().clamp(48, 256);
+
+    return ClipOval(
+      child: Image.file(
+        File(imagePath!),
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        cacheWidth: px,
+        cacheHeight: px,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, _) => initials,
+      ),
+    );
   }
 }
 

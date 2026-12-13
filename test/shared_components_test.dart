@@ -54,8 +54,12 @@ void main() {
     });
 
     test('Theme sets bundled NotoSansEthiopic font family', () {
-      expect(AppTheme.light.textTheme.bodyMedium?.fontFamily, 'NotoSansEthiopic');
-      expect(AppTheme.dark.textTheme.bodyMedium?.fontFamily, 'NotoSansEthiopic');
+      // Default themes use the system font for faster cold start; Ethiopic
+      // is applied only via lightAmharic / darkAmharic when locale is `am`.
+      expect(AppTheme.lightAmharic.textTheme.bodyMedium?.fontFamily,
+          'NotoSansEthiopic');
+      expect(AppTheme.darkAmharic.textTheme.bodyMedium?.fontFamily,
+          'NotoSansEthiopic');
     });
   });
 

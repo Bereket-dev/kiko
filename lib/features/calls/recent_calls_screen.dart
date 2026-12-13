@@ -84,112 +84,23 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
           ? <String, ({String id, String name})>{}
           : await leadsRepo.mapPhonesToLeads(phones);
 
-      // Best-effort recording match (MediaStore + optional SAF folder).
-      List<RecordingFile> recordingFiles = const [];
-      try {
-        final hasAudio = ref
-            .read(permissionStatusProvider)
-            .asData
-            ?.value
-            .hasAudioAccess;
-        if (hasAudio == false && !_askedAudio) {
-          _askedAudio = true;
-          await ref.read(permissionStatusProvider.notifier).requestAudio();
-        }
-        final oldest = entries.isEmpty
-            ? DateTime.now()
-                .subtract(const Duration(days: 30))
-                .millisecondsSinceEpoch
-            : entries
-                .map((e) => e.timestampMs)
-                .reduce((a, b) => a < b ? a : b);
-        recordingFiles =
-            await RecordingFilesApiClient().getRecordingsSince(oldest);
-      } catch (_) {
-        // Audio permission / folder may be unset; cards simply omit play.
-      }
-
-      final callEvents = ref.read(callEventsRepositoryProvider);
-      final archive = ref.read(leadRecordingArchiveServiceProvider);
-      final enriched = <_EnrichedEntry>[];
-      final toArchive = <({
-        String leadId,
-        CallLogEntry entry,
-        RecordingFile file,
-      })>[];
-
-      for (final entry in entries) {
-        final lead = phoneToLead[entry.e164];
-        RecordingFile? recording;
-
-        // Prefer already-locked lead copies from DB.
-        if (lead != null) {
-          try {
-            final event = await callEvents.findByLeadAndStartedAt(
-              lead.id,
-              entry.timestampMs,
-            );
-            if (event != null) {
-              final attached =
-                  await callEvents.getRecordingsForCall(event.id);
-              final r = LeadRecordingArchiveService.preferLocked(attached);
-              if (r != null) {
-                recording = RecordingFile(
-                  uri: r.uri,
-                  displayName: r.displayName,
-                  durationMs: r.durationMs,
-                  sizeBytes: r.sizeBytes,
-                  lastModifiedMs: entry.timestampMs,
-                );
-              }
-            }
-          } catch (_) {}
-        }
-
-        final match = recording == null && recordingFiles.isNotEmpty
-            ? _engine.findBestMatchForCallLog(
-                recordingFiles,
-                entry,
-                // Slightly looser for list preview (esp. unregistered OEM).
-                minScore: lead != null ? 0.60 : 0.50,
-              )
-            : null;
-        recording ??= match?.file;
-
-        if (lead != null &&
-            match != null &&
-            (recording == null ||
-                !LeadRecordingArchiveService.isLockedUri(recording.uri))) {
-          toArchive.add((leadId: lead.id, entry: entry, file: match.file));
-        }
-
-        enriched.add(_EnrichedEntry(
-          raw: entry,
-          leadId: lead?.id,
-          leadName: lead?.name,
-          recording: recording,
-        ));
-      }
+      // Paint the call list immediately — recordings attach in a second pass.
+      final preliminary = [
+        for (final entry in entries)
+          _EnrichedEntry(
+            raw: entry,
+            leadId: phoneToLead[entry.e164]?.id,
+            leadName: phoneToLead[entry.e164]?.name,
+          ),
+      ];
       if (mounted) {
         setState(() {
-          _entries = enriched;
+          _entries = preliminary;
           _loading = false;
         });
       }
 
-      // Copy OEM matches into locked lead storage (survives OEM cleanup).
-      for (final item in toArchive) {
-        try {
-          await archive.archiveMatchedFile(
-            leadId: item.leadId,
-            e164: item.entry.e164,
-            callType: item.entry.callType,
-            startedAtMs: item.entry.timestampMs,
-            durationSec: item.entry.durationSec,
-            file: item.file,
-          );
-        } catch (_) {}
-      }
+      await _attachRecordings(entries, phoneToLead);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -197,6 +108,118 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
           _loading = false;
         });
       }
+    }
+  }
+
+  /// Second pass: DB + MediaStore recording match without blocking first paint.
+  Future<void> _attachRecordings(
+    List<CallLogEntry> entries,
+    Map<String, ({String id, String name})> phoneToLead,
+  ) async {
+    if (entries.isEmpty || !mounted) return;
+
+    List<RecordingFile> recordingFiles = const [];
+    try {
+      final hasAudio =
+          ref.read(permissionStatusProvider).asData?.value.hasAudioAccess;
+      if (hasAudio == false && !_askedAudio) {
+        _askedAudio = true;
+        await ref.read(permissionStatusProvider.notifier).requestAudio();
+      }
+      final oldest = entries
+          .map((e) => e.timestampMs)
+          .reduce((a, b) => a < b ? a : b);
+      recordingFiles =
+          await RecordingFilesApiClient().getRecordingsSince(oldest);
+    } catch (_) {
+      // Audio permission / folder may be unset; cards simply omit play.
+    }
+
+    if (!mounted) return;
+
+    final callEvents = ref.read(callEventsRepositoryProvider);
+    final archive = ref.read(leadRecordingArchiveServiceProvider);
+
+    final lookupKeys = <({String leadId, int startedAtMs})>[
+      for (final entry in entries)
+        if (phoneToLead[entry.e164] != null)
+          (
+            leadId: phoneToLead[entry.e164]!.id,
+            startedAtMs: entry.timestampMs,
+          ),
+    ];
+    final eventsByKey = await callEvents.findByLeadAndStartedAts(lookupKeys);
+    final recordingsByEvent = await callEvents.getRecordingsForCalls(
+      eventsByKey.values.map((e) => e.id),
+    );
+
+    final enriched = <_EnrichedEntry>[];
+    final toArchive = <({
+      String leadId,
+      CallLogEntry entry,
+      RecordingFile file,
+    })>[];
+
+    for (final entry in entries) {
+      final lead = phoneToLead[entry.e164];
+      RecordingFile? recording;
+
+      if (lead != null) {
+        final event = eventsByKey['${lead.id}|${entry.timestampMs}'];
+        if (event != null) {
+          final attached = recordingsByEvent[event.id] ?? const [];
+          final r = LeadRecordingArchiveService.preferLocked(attached);
+          if (r != null) {
+            recording = RecordingFile(
+              uri: r.uri,
+              displayName: r.displayName,
+              durationMs: r.durationMs,
+              sizeBytes: r.sizeBytes,
+              lastModifiedMs: entry.timestampMs,
+            );
+          }
+        }
+      }
+
+      final match = recording == null && recordingFiles.isNotEmpty
+          ? _engine.findBestMatchForCallLog(
+              recordingFiles,
+              entry,
+              minScore: lead != null ? 0.60 : 0.50,
+            )
+          : null;
+      recording ??= match?.file;
+
+      if (lead != null &&
+          match != null &&
+          (recording == null ||
+              !LeadRecordingArchiveService.isLockedUri(recording.uri))) {
+        toArchive.add((leadId: lead.id, entry: entry, file: match.file));
+      }
+
+      enriched.add(_EnrichedEntry(
+        raw: entry,
+        leadId: lead?.id,
+        leadName: lead?.name,
+        recording: recording,
+      ));
+    }
+
+    if (mounted) {
+      setState(() => _entries = enriched);
+    }
+
+    for (final item in toArchive) {
+      try {
+        await archive.archiveMatchedFile(
+          leadId: item.leadId,
+          e164: item.entry.e164,
+          callType: item.entry.callType,
+          startedAtMs: item.entry.timestampMs,
+          durationSec: item.entry.durationSec,
+          file: item.file,
+        );
+      } catch (_) {}
     }
   }
 

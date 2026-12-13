@@ -540,14 +540,25 @@ class LeadsRepository {
     final byExact = <String, ({String id, String name})>{};
     final byLast9 = <String, ({String id, String name})>{};
 
-    for (final lead in leads) {
+    // One phones query for the whole batch (avoids N+1 on Recent Calls).
+    final leadIds = leads.map((l) => l.id).toList();
+    final leadById = {for (final l in leads) l.id: l};
+    final placeholders = List.filled(leadIds.length, '?').join(', ');
+    final phoneRows = await _db.customSelect(
+      'SELECT lead_id, e164 FROM lead_phones '
+      'WHERE lead_id IN ($placeholders)',
+      variables: [for (final id in leadIds) Variable.withString(id)],
+    ).get();
+
+    for (final row in phoneRows) {
+      final leadId = row.read<String>('lead_id');
+      final lead = leadById[leadId];
+      if (lead == null) continue;
       final info = (id: lead.id, name: lead.name);
-      final leadPhones = await getPhonesForLead(lead.id);
-      for (final ph in leadPhones) {
-        byExact.putIfAbsent(ph.e164, () => info);
-        final l9 = PhoneMatch.lastDigits(ph.e164);
-        if (l9 != null) byLast9.putIfAbsent(l9, () => info);
-      }
+      final e164 = row.read<String>('e164');
+      byExact.putIfAbsent(e164, () => info);
+      final l9 = PhoneMatch.lastDigits(e164);
+      if (l9 != null) byLast9.putIfAbsent(l9, () => info);
     }
 
     final out = <String, ({String id, String name})>{};
@@ -564,6 +575,15 @@ class LeadsRepository {
       }
     }
     return out;
+  }
+
+  /// id → name for a small set of leads (boot reminder titles).
+  Future<Map<String, String>> getLeadNamesByIds(Iterable<String> ids) async {
+    final list = ids.toSet().toList();
+    if (list.isEmpty) return {};
+    final rows =
+        await (_db.select(_db.leads)..where((t) => t.id.isIn(list))).get();
+    return {for (final r in rows) r.id: r.name};
   }
 
   Future<List<String>> _leadIdsMatchingPhones(

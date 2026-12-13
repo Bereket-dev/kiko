@@ -235,12 +235,8 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                       );
               }
 
-              final ids = visible.map((l) => l.id).toList();
-              // TODO(F8): stabilize the key — a new List<String> is allocated
-              // on every rebuild, so Riverpod treats each rebuild as a new
-              // family argument and may refetch unnecessarily. Fix: derive the
-              // key as a sorted, joined id string or use a dedicated notifier.
-              final extrasAsync = ref.watch(leadListExtrasProvider(ids));
+              final idsKey = visible.map((l) => l.id).join('\u0001');
+              final extrasAsync = ref.watch(leadListExtrasProvider(idsKey));
 
               return RefreshIndicator(
                 onRefresh: () async => ref.invalidate(watchLeadsProvider),
@@ -437,27 +433,26 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                                   .where((l) => !l.archived)
                                   .toList(),
                         )
-                      : FutureBuilder<List<Lead>>(
-                          future: ref
-                              .read(leadsRepositoryProvider)
-                              .queryLeads(combinedFilter),
-                          builder: (context, snapshot) {
-                            if (snapshot.connectionState ==
-                                    ConnectionState.waiting &&
-                                !snapshot.hasData) {
-                              return const AppPinSkeleton();
-                            }
-                            var results = snapshot.data ?? [];
-                            if (_selectedBusinessType != null) {
-                              results = results
-                                  .where((l) =>
-                                      l.businessType ==
-                                      _selectedBusinessType)
-                                  .toList();
-                            }
-                            return buildList(results);
-                          },
-                        ),
+                      : ref.watch(filteredLeadsProvider(combinedFilter)).when(
+                            loading: () => const AppPinSkeleton(),
+                            error: (e, _) => AppErrorState(
+                              error: e,
+                              onRetry: () => ref.invalidate(
+                                filteredLeadsProvider(combinedFilter),
+                              ),
+                            ),
+                            data: (results) {
+                              var filtered = results;
+                              if (_selectedBusinessType != null) {
+                                filtered = results
+                                    .where((l) =>
+                                        l.businessType ==
+                                        _selectedBusinessType)
+                                    .toList();
+                              }
+                              return buildList(filtered);
+                            },
+                          ),
                 ),
               ],
             );

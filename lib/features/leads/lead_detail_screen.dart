@@ -992,17 +992,21 @@ class _LeadCallHistorySectionState
     if (entries == null || entries.isEmpty || _matched) return;
     _matched = true;
     try {
-      // Prefer locked copies already attached in DB.
+      // Prefer locked copies already attached in DB (batched).
       final callEvents = ref.read(callEventsRepositoryProvider);
       final map = <int, RecordingFile>{};
-      for (final e in entries) {
-        try {
-          final event = await callEvents.findByLeadAndStartedAt(
-            widget.leadId,
-            e.timestampMs,
-          );
+      try {
+        final eventsByKey = await callEvents.findByLeadAndStartedAts([
+          for (final e in entries)
+            (leadId: widget.leadId, startedAtMs: e.timestampMs),
+        ]);
+        final recordingsByEvent = await callEvents.getRecordingsForCalls(
+          eventsByKey.values.map((ev) => ev.id),
+        );
+        for (final e in entries) {
+          final event = eventsByKey['${widget.leadId}|${e.timestampMs}'];
           if (event == null) continue;
-          final attached = await callEvents.getRecordingsForCall(event.id);
+          final attached = recordingsByEvent[event.id] ?? const [];
           final r = LeadRecordingArchiveService.preferLocked(attached);
           if (r == null) continue;
           map[e.timestampMs] = RecordingFile(
@@ -1012,8 +1016,8 @@ class _LeadCallHistorySectionState
             sizeBytes: r.sizeBytes,
             lastModifiedMs: e.timestampMs,
           );
-        } catch (_) {}
-      }
+        }
+      } catch (_) {}
 
       final oldest =
           entries.map((e) => e.timestampMs).reduce((a, b) => a < b ? a : b);
@@ -1319,8 +1323,7 @@ class _CallHistoryRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final recordingsAsync =
-        ref.watch(callEventsRepositoryProvider).getRecordingsForCall(call.id);
+    final recordingsAsync = ref.watch(callRecordingsProvider(call.id));
 
     final isMissed = call.callType == 'MISSED';
     final isOutgoing = call.callType == 'OUTGOING';
@@ -1400,10 +1403,10 @@ class _CallHistoryRow extends ConsumerWidget {
           ),
 
           // Linked recording — in-app player
-          FutureBuilder<List<CallRecording>>(
-            future: recordingsAsync,
-            builder: (context, snapshot) {
-              final recordings = snapshot.data ?? [];
+          recordingsAsync.when(
+            loading: () => const SizedBox.shrink(),
+            error: (_, _) => const SizedBox.shrink(),
+            data: (recordings) {
               final rec =
                   LeadRecordingArchiveService.preferLocked(recordings);
               if (rec == null) return const SizedBox.shrink();

@@ -58,19 +58,20 @@ class PendingDrainService {
         // the last hour (a conservative window that covers all freshly drained
         // events without requiring us to track individual lead IDs here).
         await _upsertLookupIndexForRecentLeads();
-      }
 
-      // Always try to copy OEM recordings into locked lead storage for any
-      // call events still missing an attachment (including prior drains).
-      final scan = _recordingScan;
-      if (scan != null) {
-        try {
-          await scan.scanAll();
-        } catch (e) {
-          dev.log(
-            'PendingDrainService recording scan error: $e',
-            name: 'PendingDrainService',
-          );
+        // Only MediaStore-scan when new call events arrived. Running scanAll
+        // on every resume made the app feel heavy for no user-visible win —
+        // Recent Calls / lead detail already match recordings on demand.
+        final scan = _recordingScan;
+        if (scan != null) {
+          try {
+            await scan.scanAll();
+          } catch (e) {
+            dev.log(
+              'PendingDrainService recording scan error: $e',
+              name: 'PendingDrainService',
+            );
+          }
         }
       }
     } catch (e, st) {

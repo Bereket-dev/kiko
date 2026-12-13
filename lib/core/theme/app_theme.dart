@@ -147,18 +147,33 @@ abstract final class AppTheme {
 
   // ── Build ──────────────────────────────────────────────────────────────────
 
+  /// Latin / default — system font (fast first paint).
   static ThemeData get light => _build(lightColorScheme);
+
+  /// Latin / default — system font (fast first paint).
   static ThemeData get dark => _build(darkColorScheme);
 
-  static ThemeData _build(ColorScheme cs) {
+  /// Amharic — bundled Ethiopic face (~1MB); only loaded when locale is `am`.
+  static ThemeData get lightAmharic =>
+      _build(lightColorScheme, fontFamily: 'NotoSansEthiopic');
+
+  /// Amharic — bundled Ethiopic face; only loaded when locale is `am`.
+  static ThemeData get darkAmharic =>
+      _build(darkColorScheme, fontFamily: 'NotoSansEthiopic');
+
+  static ThemeData _build(ColorScheme cs, {String? fontFamily}) {
     final tt = _buildTextTheme(cs.brightness);
+    final textTheme =
+        fontFamily != null ? tt.apply(fontFamily: fontFamily) : tt;
 
     return ThemeData(
       useMaterial3: true,
-      fontFamily: 'NotoSansEthiopic',
-      fontFamilyFallback: const ['NotoSansEthiopic', 'Roboto'],
+      fontFamily: fontFamily,
+      fontFamilyFallback: fontFamily != null
+          ? const ['NotoSansEthiopic', 'Roboto']
+          : const ['Roboto'],
       colorScheme: cs,
-      textTheme: tt.apply(fontFamily: 'NotoSansEthiopic'),
+      textTheme: textTheme,
       scaffoldBackgroundColor: cs.surface,
 
       // ── AppBar ──────────────────────────────────────────────────────────────
@@ -169,10 +184,10 @@ abstract final class AppTheme {
         scrolledUnderElevation: 0,
         centerTitle: false,
         surfaceTintColor: Colors.transparent,
-        titleTextStyle: tt.titleLarge?.copyWith(
+        titleTextStyle: textTheme.titleLarge?.copyWith(
           color: cs.onSurface,
           fontWeight: FontWeight.w700,
-          fontFamily: 'NotoSansEthiopic',
+          fontFamily: fontFamily,
         ),
       ),
 

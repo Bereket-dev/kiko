@@ -52,59 +52,127 @@ void callbackDispatcher() {
   });
 }
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  // ignore: avoid_print
-  print('[Kiko] main: binding ready');
+  // Paint the splash immediately — Firebase / DB / WorkManager run after.
+  runApp(const _BootstrapApp());
+}
 
-  // Initialise Firebase before anything else.
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
-  // ignore: avoid_print
-  print('[Kiko] main: Firebase ready');
+// ─────────────────────────────────────────────────────────────────────────────
+// _BootstrapApp — first frame before heavy init
+// ─────────────────────────────────────────────────────────────────────────────
 
-  // Background backup scheduler (Android WorkManager via workmanager plugin).
-  // Never block first paint on WorkManager — OEM/WorkManager init can hang.
-  try {
-    await Workmanager()
-        .initialize(callbackDispatcher)
-        .timeout(const Duration(seconds: 8));
-    // ignore: avoid_print
-    print('[Kiko] main: Workmanager ready');
-  } catch (e) {
-    // ignore: avoid_print
-    print('[Kiko] main: Workmanager init skipped: $e');
+class _BootstrapApp extends StatefulWidget {
+  const _BootstrapApp();
+
+  @override
+  State<_BootstrapApp> createState() => _BootstrapAppState();
+}
+
+class _BootstrapAppState extends State<_BootstrapApp> {
+  BootstrapResult? _boot;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_init());
   }
 
-  // ignore: avoid_print
-  print('[Kiko] main: bootstrap start');
-  final boot = await bootstrap();
-  // ignore: avoid_print
-  print('[Kiko] main: bootstrap done');
+  Future<void> _init() async {
+    // ignore: avoid_print
+    print('[Kiko] main: bootstrap start');
+    try {
+      // Firebase + encrypted DB in parallel — biggest cold-start win.
+      final results = await Future.wait<Object>([
+        Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform),
+        bootstrap(),
+      ]);
+      final boot = results[1] as BootstrapResult;
+      // ignore: avoid_print
+      print('[Kiko] main: Firebase + bootstrap ready');
 
-  // Ensure the periodic task matches the current backup preference.
-  // Fire-and-forget so a stuck WorkManager register cannot freeze launch.
-  if (boot.settings.backupEnabled) {
-    unawaited(
-      CloudBackupService.schedulePeriodicBackup().catchError((Object e) {
-        // ignore: avoid_print
-        print('[Kiko] main: schedulePeriodicBackup failed: $e');
-      }),
+      // Never block first real frame on WorkManager (OEM hangs are common).
+      unawaited(
+        Workmanager()
+            .initialize(callbackDispatcher)
+            .timeout(const Duration(seconds: 8))
+            .then((_) {
+          // ignore: avoid_print
+          print('[Kiko] main: Workmanager ready');
+        }).catchError((Object e) {
+          // ignore: avoid_print
+          print('[Kiko] main: Workmanager init skipped: $e');
+        }),
+      );
+
+      if (boot.settings.backupEnabled) {
+        unawaited(
+          CloudBackupService.schedulePeriodicBackup().catchError((Object e) {
+            // ignore: avoid_print
+            print('[Kiko] main: schedulePeriodicBackup failed: $e');
+          }),
+        );
+      }
+
+      if (!mounted) return;
+      setState(() => _boot = boot);
+    } catch (e, st) {
+      // ignore: avoid_print
+      print('[Kiko] main: bootstrap failed: $e\n$st');
+      if (!mounted) return;
+      setState(() => _error = e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final boot = _boot;
+    if (boot != null) {
+      return ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(boot.db),
+          appSettingsProvider.overrideWithValue(boot.settings),
+        ],
+        child: const KikoApp(),
+      );
+    }
+
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light,
+      home: Scaffold(
+        backgroundColor: AppTheme.light.colorScheme.surface,
+        body: Center(
+          child: _error == null
+              ? Text(
+                  'Kiko',
+                  style: AppTheme.light.textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.5,
+                  ),
+                )
+              : Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Could not start Kiko'),
+                      const SizedBox(height: 12),
+                      TextButton(
+                        onPressed: () {
+                          setState(() => _error = null);
+                          unawaited(_init());
+                        },
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      ),
     );
   }
-
-  // ignore: avoid_print
-  print('[Kiko] main: runApp');
-  runApp(
-    ProviderScope(
-      overrides: [
-        appDatabaseProvider.overrideWithValue(boot.db),
-        appSettingsProvider.overrideWithValue(boot.settings),
-      ],
-      child: const KikoApp(),
-    ),
-  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -124,12 +192,15 @@ void main() async {
 // ─────────────────────────────────────────────────────────────────────────────
 
 Future<void> _rescheduleAll(WidgetRef ref) async {
-  // 1. Drain pending native call events first.
+  // 1. Drain pending native call events first (no full MediaStore scan).
   await ref.read(pendingDrainServiceProvider).drain();
 
-  // 2. Build leadId → name map for reminder notification titles.
-  final leads = await ref.read(leadsRepositoryProvider).watchAllLeads().first;
-  final leadNames = {for (final l in leads) l.id: l.name};
+  // 2. Names only for leads that actually have pending reminders.
+  final pending =
+      await ref.read(remindersRepositoryProvider).getPendingReminders();
+  final leadIds = pending.map((r) => r.leadId);
+  final leadNames =
+      await ref.read(leadsRepositoryProvider).getLeadNamesByIds(leadIds);
 
   // 3. Re-arm reminders.
   await ref.read(reminderServiceProvider).rescheduleAll(leadNames: leadNames);
@@ -156,7 +227,7 @@ class _AppLifecycleObserver extends WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       // Fire-and-forget; errors are handled inside each service.
-      _rescheduleAll(_ref);
+      unawaited(_rescheduleAll(_ref));
     }
   }
 }
@@ -195,7 +266,7 @@ class _KikoNativeEventHandler implements NativeEventsFlutterApi {
   void onPostCallDialogResult(String e164, String? newStatusCode) {
     if (newStatusCode == null || newStatusCode.isEmpty) return;
     // Fire-and-forget: update lead status by e164 lookup.
-    _updateLeadStatus(e164, newStatusCode);
+    unawaited(_updateLeadStatus(e164, newStatusCode));
   }
 
   Future<void> _updateLeadStatus(String e164, String statusCode) async {
@@ -236,11 +307,14 @@ class _KikoAppState extends ConsumerState<KikoApp> {
       _registerNativeEventHandler();
       // 2. Load live Android permission status (also feeds bridgeHealthProvider).
       ref.read(permissionStatusProvider);
-      // 3. Drain pending call events, then reschedule alarms/reminders.
-      _rescheduleAll(ref);
-      // 4. Show onboarding / PIN setup if needed.
+      // 3. Show onboarding / PIN setup if needed (fast path).
       _maybeShowOnboarding();
-      _maybeOfferPinSetup();
+      unawaited(_maybeOfferPinSetup());
+      // 4. Defer drain + alarm reschedule so the leads list can paint first.
+      Future<void>.delayed(const Duration(milliseconds: 350), () {
+        if (!mounted) return;
+        unawaited(_rescheduleAll(ref));
+      });
     });
   }
 
@@ -327,12 +401,13 @@ class _KikoAppState extends ConsumerState<KikoApp> {
     final localeCode = ref.watch(localePrefProvider);
     final locale = Locale(localeCode);
     final themePref = ref.watch(themeModePrefProvider);
+    final amharic = localeCode == 'am';
 
     return MaterialApp.router(
       title: 'Kiko',
       routerConfig: appRouter,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
+      theme: amharic ? AppTheme.lightAmharic : AppTheme.light,
+      darkTheme: amharic ? AppTheme.darkAmharic : AppTheme.dark,
       themeMode: _themeModeFromPref(themePref),
       locale: locale,
       localizationsDelegates: const [

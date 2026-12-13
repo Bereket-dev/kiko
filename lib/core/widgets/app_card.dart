@@ -11,8 +11,8 @@ import '../theme/app_tokens.dart';
 //   AppHeroPin      lead detail header — full-bleed, larger radius
 //
 // All variants:
-//   • Press: 0.98× scale over 150 ms (AppDurations.pinPress)
-//   • InkWell ripple clipped to the card's border radius
+//   • Press: InkWell ripple only (no per-row AnimationController — keeps
+//     long lists light)
 //   • Minimum touch target 48dp when tappable
 //   • Zero drop shadows — hierarchy via border + surface tone only
 // ─────────────────────────────────────────────────────────────────────────────
@@ -22,7 +22,7 @@ import '../theme/app_tokens.dart';
 // Use for lead list rows and anywhere a single card-like item appears.
 // Default: surface fill, 24dp radius, 1px outline.
 
-class AppPinCard extends StatefulWidget {
+class AppPinCard extends StatelessWidget {
   const AppPinCard({
     super.key,
     required this.child,
@@ -43,95 +43,49 @@ class AppPinCard extends StatefulWidget {
   final Color? color;
   final BorderRadius borderRadius;
 
-  /// Set to false when embedding non-interactive cards (e.g. loading skeletons).
+  /// Kept for API compatibility; scale animation removed for list performance.
   final bool enablePressScale;
-
-  @override
-  State<AppPinCard> createState() => _AppPinCardState();
-}
-
-class _AppPinCardState extends State<AppPinCard>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<double> _scale;
-
-  static const _pressedScale = 0.98;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: AppDurations.pinPress,
-    );
-    _scale = Tween<double>(begin: 1.0, end: _pressedScale).animate(
-      CurvedAnimation(parent: _ctrl, curve: Curves.easeOut),
-    );
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  void _onTapDown(TapDownDetails _) {
-    if (widget.enablePressScale && widget.onTap != null) {
-      _ctrl.forward();
-    }
-  }
-
-  void _onTapUp(TapUpDetails _) => _ctrl.reverse();
-  void _onTapCancel() => _ctrl.reverse();
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final cardColor = widget.color ?? cs.surfaceContainerLowest;
+    final cardColor = color ?? cs.surfaceContainerLowest;
 
     Widget content = Padding(
-      padding: widget.padding,
-      child: widget.child,
+      padding: padding,
+      child: child,
     );
 
-    final interactive = widget.onTap != null || widget.onLongPress != null;
+    final interactive = onTap != null || onLongPress != null;
 
     if (interactive) {
-      content = GestureDetector(
-        onTapDown: _onTapDown,
-        onTapUp: _onTapUp,
-        onTapCancel: _onTapCancel,
-        child: InkWell(
-          onTap: widget.onTap,
-          onLongPress: widget.onLongPress,
-          borderRadius: widget.borderRadius,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-                minHeight: AppSpacing.minTouchTarget),
-            child: content,
+      content = InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        borderRadius: borderRadius,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: AppSpacing.minTouchTarget,
           ),
+          child: content,
         ),
       );
     }
 
-    final card = Container(
-      margin: widget.margin,
+    return Container(
+      margin: margin,
       decoration: BoxDecoration(
         color: cardColor,
-        borderRadius: widget.borderRadius,
+        borderRadius: borderRadius,
         border: Border.all(color: cs.outline, width: 1),
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: widget.borderRadius,
+        borderRadius: borderRadius,
         clipBehavior: Clip.antiAlias,
         child: content,
       ),
     );
-
-    if (!widget.enablePressScale || !interactive) return card;
-
-    return ScaleTransition(scale: _scale, child: card);
   }
 }
 

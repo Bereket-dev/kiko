@@ -109,6 +109,35 @@ class CallEventsRepository {
         .getSingleOrNull();
   }
 
+  /// Batch lookup keyed as `leadId|startedAtMs` → [CallEvent].
+  ///
+  /// One query instead of N× [findByLeadAndStartedAt] on Recent Calls / detail.
+  Future<Map<String, CallEvent>> findByLeadAndStartedAts(
+    Iterable<({String leadId, int startedAtMs})> keys,
+  ) async {
+    final list = keys.toList();
+    if (list.isEmpty) return {};
+
+    final leadIds = list.map((k) => k.leadId).toSet().toList();
+    final startedAts = list.map((k) => k.startedAtMs).toSet().toList();
+    final wanted = {
+      for (final k in list) '${k.leadId}|${k.startedAtMs}',
+    };
+
+    final rows = await (_db.select(_db.callEvents)
+          ..where(
+            (t) => t.leadId.isIn(leadIds) & t.startedAt.isIn(startedAts),
+          ))
+        .get();
+
+    final out = <String, CallEvent>{};
+    for (final row in rows) {
+      final key = '${row.leadId}|${row.startedAt}';
+      if (wanted.contains(key)) out[key] = row;
+    }
+    return out;
+  }
+
   /// Returns call events since [sinceMs] that have no attached recording.
   Future<List<CallEvent>> getCallEventsWithNoRecordingSince(
       int sinceMs) async {
@@ -191,6 +220,24 @@ class CallEventsRepository {
     return (_db.select(_db.callRecordings)
           ..where((t) => t.callEventId.equals(callEventId)))
         .get();
+  }
+
+  /// Batch recordings for many call events — one query, grouped by event id.
+  Future<Map<int, List<CallRecording>>> getRecordingsForCalls(
+    Iterable<int> callEventIds,
+  ) async {
+    final ids = callEventIds.toSet().toList();
+    if (ids.isEmpty) return {};
+
+    final rows = await (_db.select(_db.callRecordings)
+          ..where((t) => t.callEventId.isIn(ids)))
+        .get();
+
+    final out = <int, List<CallRecording>>{};
+    for (final row in rows) {
+      out.putIfAbsent(row.callEventId, () => []).add(row);
+    }
+    return out;
   }
 
   Future<void> removeRecording(int recordingId) async {

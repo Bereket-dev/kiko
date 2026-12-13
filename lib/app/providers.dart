@@ -132,16 +132,35 @@ final leadImagesProvider =
 });
 
 /// Batched list extras (primary phone + extra-phone count + first image path)
-/// for every lead id in [leadIds]. One provider instance covers the full
-/// visible list — no per-row database calls.
+/// for every lead id in the joined [idsKey] (`id1\u0001id2…`).
 ///
-/// Usage: `ref.watch(leadListExtrasProvider(ids))`
+/// Keyed by a stable string so rebuilds with the same visible set do not
+/// refetch (List identity would otherwise bust the family cache every frame).
+///
+/// Usage: `ref.watch(leadListExtrasProvider(ids.join('\u0001')))`
 final leadListExtrasProvider =
-    FutureProvider.family<Map<String, LeadListExtras>, List<String>>(
-  (ref, leadIds) async {
+    FutureProvider.family<Map<String, LeadListExtras>, String>(
+  (ref, idsKey) async {
+    final leadIds =
+        idsKey.isEmpty ? const <String>[] : idsKey.split('\u0001');
     return ref.watch(leadsRepositoryProvider).getLeadListExtras(leadIds);
   },
 );
+
+/// Filtered lead query for the home list (stable [LeadFilter] equality).
+final filteredLeadsProvider =
+    FutureProvider.family<List<Lead>, LeadFilter>((ref, filter) async {
+  return ref.watch(leadsRepositoryProvider).queryLeads(filter);
+});
+
+/// Recordings attached to a call event — cached so list/detail rows do not
+/// spawn a new Future on every rebuild.
+final callRecordingsProvider =
+    FutureProvider.family<List<CallRecording>, int>((ref, callEventId) async {
+  return ref
+      .watch(callEventsRepositoryProvider)
+      .getRecordingsForCall(callEventId);
+});
 
 /// Call history stream for a lead.
 final leadCallsProvider =
