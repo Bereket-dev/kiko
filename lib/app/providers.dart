@@ -334,6 +334,11 @@ final localePrefProvider = StateProvider<String>((ref) {
   return ref.watch(appSettingsProvider).language;
 });
 
+/// Persisted appearance preference (`system` / `light` / `dark`).
+final themeModePrefProvider = StateProvider<String>((ref) {
+  return ref.watch(appSettingsProvider).themeMode;
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Phase 9 — Cloud providers
 // ─────────────────────────────────────────────────────────────────────────────

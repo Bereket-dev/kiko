@@ -341,6 +341,80 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  // ── Theme ─────────────────────────────────────────────────────────────────
+
+  Future<void> _onThemeChange() async {
+    final settings = ref.read(appSettingsProvider);
+    final current = settings.themeMode;
+    const options = <({String code, String label})>[
+      (code: 'system', label: 'System default'),
+      (code: 'light', label: 'Light'),
+      (code: 'dark', label: 'Dark'),
+    ];
+    final picked = await AppBottomSheet.show<String>(
+      context: context,
+      builder: (ctx) => AppBottomSheet(
+        title: 'Theme',
+        scrollable: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: options.map((opt) {
+            return _SheetSelectTile(
+              label: opt.label,
+              selected: opt.code == current,
+              onTap: () => Navigator.of(ctx).pop(opt.code),
+            );
+          }).toList(),
+        ),
+      ),
+    );
+    if (picked != null && mounted) {
+      await settings.setThemeMode(picked);
+      ref.read(themeModePrefProvider.notifier).state = picked;
+      setState(() {});
+    }
+  }
+
+  // ── Sign out ──────────────────────────────────────────────────────────────
+
+  Future<void> _onSignOut() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: const Text(
+          'You will need to sign in again to use cloud backup and sync. '
+          'Leads on this device stay on the device.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final settings = ref.read(appSettingsProvider);
+      await ref.read(cloudAuthServiceProvider).signOut();
+      await settings.clearCloudState();
+      await settings.setNeedsSignIn(true);
+      if (!mounted) return;
+      context.go('/onboarding');
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Sign out failed: $e')),
+      );
+    }
+  }
+
   // ── Delete account ────────────────────────────────────────────────────────
 
   Future<void> _onDeleteAccount() async {
@@ -692,9 +766,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
             const SizedBox(height: AppSpacing.xl),
 
-            // ── Language & Calendar ────────────────────────────────────────
+            // ── Language, Theme & Calendar ────────────────────────────────
             AppSectionCard(
-              header: 'LANGUAGE & CALENDAR',
+              header: 'APPEARANCE',
               padding: EdgeInsets.zero,
               child: Column(
                 children: [
@@ -704,6 +778,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     title: 'Language',
                     subtitle: _languageLabel(settings.language),
                     onTap: _onLanguageChange,
+                  ),
+                  const _SettingsDivider(),
+                  _SettingsNavRow(
+                    icon: Icons.palette_outlined,
+                    iconColor: cs.primary,
+                    title: 'Theme',
+                    subtitle: _themeModeLabel(settings.themeMode),
+                    onTap: _onThemeChange,
                   ),
                   const _SettingsDivider(),
                   _SettingsNavRow(
@@ -802,6 +884,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     subtitle: 'Manage registered devices (max 2)',
                     onTap: () => context.push('/devices'),
                   ),
+                  if (settings.cloudUserEmail != null ||
+                      ref.watch(authStateProvider).valueOrNull != null) ...[
+                    const _SettingsDivider(),
+                    _SettingsNavRow(
+                      icon: Icons.logout_rounded,
+                      title: 'Sign out',
+                      subtitle: settings.cloudUserEmail,
+                      onTap: _onSignOut,
+                    ),
+                  ],
                   const _SettingsDivider(),
                   _SettingsNavRow(
                     icon: Icons.delete_forever_outlined,
@@ -887,6 +979,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (opt.ms == ms) return opt.label;
     }
     return 'After ${ms ~/ 1000}s';
+  }
+
+  static String _themeModeLabel(String mode) {
+    return switch (mode) {
+      'light' => 'Light',
+      'dark' => 'Dark',
+      _ => 'System default',
+    };
   }
 
   static String _languageLabel(String code) {

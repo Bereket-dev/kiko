@@ -240,7 +240,8 @@ class _KikoAppState extends ConsumerState<KikoApp> {
 
   void _maybeShowOnboarding() {
     final settings = ref.read(appSettingsProvider);
-    if (!settings.onboardingComplete) {
+    // Full first-run wizard, or account-only after an explicit sign-out.
+    if (!settings.onboardingComplete || settings.needsSignIn) {
       appRouter.go('/onboarding');
     }
   }
@@ -286,18 +287,27 @@ class _KikoAppState extends ConsumerState<KikoApp> {
     await settings.setPinSetupOffered(true);
   }
 
+  ThemeMode _themeModeFromPref(String pref) {
+    return switch (pref) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     // Watch the locale preference so the app rebuilds when language changes.
     final localeCode = ref.watch(localePrefProvider);
     final locale = Locale(localeCode);
+    final themePref = ref.watch(themeModePrefProvider);
 
     return MaterialApp.router(
       title: 'Kiko',
       routerConfig: appRouter,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
-      themeMode: ThemeMode.system,
+      themeMode: _themeModeFromPref(themePref),
       locale: locale,
       localizationsDelegates: const [
         AppLocalizations.delegate,

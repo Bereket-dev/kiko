@@ -7,6 +7,8 @@ import 'package:uuid/uuid.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 
 const _kLanguage = 'setting_language';
+const _kLanguageChosen = 'setting_language_chosen';
+const _kThemeMode = 'setting_theme_mode';
 const _kOverlayMasterEnabled = 'setting_overlay_master';
 const _kOverlayShowHistory = 'setting_overlay_history';
 const _kAskUnknown = 'setting_ask_unknown';
@@ -24,6 +26,7 @@ const _kCloudUserEmail = 'setting_cloud_user_email';
 const _kLastBackupHash = 'setting_last_backup_hash';
 const _kBackupWifiOnly = 'setting_backup_wifi_only';
 const _kDevicesRegistered = 'setting_devices_registered';
+const _kNeedsSignIn = 'setting_needs_sign_in';
 
 // Secure keys
 const _kPinHash = 'secure_pin_hash';
@@ -67,8 +70,22 @@ class AppSettings {
 
   /// e.g. "en", "am"
   String get language => _prefs.getString(_kLanguage) ?? 'en';
-  Future<void> setLanguage(String code) =>
-      _prefs.setString(_kLanguage, code);
+
+  /// True after the user has explicitly picked a language (onboarding or settings).
+  bool get languageChosen =>
+      _prefs.getBool(_kLanguageChosen) ?? _prefs.containsKey(_kLanguage);
+
+  Future<void> setLanguage(String code) async {
+    await _prefs.setString(_kLanguage, code);
+    await _prefs.setBool(_kLanguageChosen, true);
+  }
+
+  // ── Theme ─────────────────────────────────────────────────────────────────
+
+  /// Persisted theme preference: `system`, `light`, or `dark`.
+  String get themeMode => _prefs.getString(_kThemeMode) ?? 'system';
+  Future<void> setThemeMode(String mode) =>
+      _prefs.setString(_kThemeMode, mode);
 
   // ── Overlay settings ──────────────────────────────────────────────────────
 
@@ -170,6 +187,11 @@ class AppSettings {
   Future<void> setOnboardingComplete(bool v) =>
       _prefs.setBool(_kOnboardingComplete, v);
 
+  /// Set when the user explicitly signs out; cleared after they sign back in.
+  /// Does not re-run language / permissions onboarding.
+  bool get needsSignIn => _prefs.getBool(_kNeedsSignIn) ?? false;
+  Future<void> setNeedsSignIn(bool v) => _prefs.setBool(_kNeedsSignIn, v);
+
   // ── Cloud user ────────────────────────────────────────────────────────────
 
   String? get cloudUserEmail => _prefs.getString(_kCloudUserEmail);
@@ -232,17 +254,17 @@ class AppSettings {
   Future<void> clearRecoveryCodeHash() =>
       _secure.delete(key: _kRecoveryCodeHash);
 
-  // ── Clear cloud state (keeps PIN, language, overlay) ─────────────────────
+  // ── Clear cloud state (keeps PIN, language, overlay, onboarding) ──────────
 
   /// Removes only cloud-related prefs and secure keys.
-  /// Does NOT touch PIN, language, overlay/ask settings, or device ID.
+  /// Does NOT touch PIN, language, theme, overlay/ask settings, device ID,
+  /// or [onboardingComplete] — so logout does not re-ask first-run setup.
   Future<void> clearCloudState() async {
     await Future.wait([
       _prefs.remove(_kCloudUserEmail),
       _prefs.remove(_kLastBackupHash),
       _prefs.remove(_kBackupWifiOnly),
       _prefs.remove(_kDevicesRegistered),
-      _prefs.remove(_kOnboardingComplete),
       _secure.delete(key: _kDataKeyB64),
       _secure.delete(key: _kWrappedKeyB64),
       _secure.delete(key: _kRecoveryCodeHash),

@@ -18,6 +18,9 @@ import 'e2e_key_service.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 
 const _kStepLanguage = 0;
+const _kStepAccount = 1;
+const _kStepRecovery = 2;
+const _kStepPin = 3;
 const _kStepDone = 5;
 const _kTotalSteps = 6;
 
@@ -37,11 +40,56 @@ class OnboardingScreen extends ConsumerStatefulWidget {
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _pageController = PageController();
   int _currentStep = _kStepLanguage;
+  bool _ready = false;
+
+  /// True when the user only needs to sign back in after an explicit logout.
+  bool _signInOnly = false;
 
   // Lazily-created service instances (wired to providers in task 10).
   late final CloudAuthService _authService = CloudAuthService();
   late final E2EKeyService _keyService =
       E2EKeyService(ref.read(appSettingsProvider));
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrapStartStep());
+  }
+
+  Future<void> _bootstrapStartStep() async {
+    final settings = ref.read(appSettingsProvider);
+    _signInOnly = settings.onboardingComplete && settings.needsSignIn;
+
+    var step = _kStepLanguage;
+
+    if (_signInOnly) {
+      // After explicit logout: account → recovery → done.
+      step = _authService.currentUser != null ? _kStepRecovery : _kStepAccount;
+    } else {
+      if (settings.languageChosen) {
+        step = _kStepAccount;
+      }
+      final user = _authService.currentUser;
+      if (step == _kStepAccount && user != null && user.emailVerified) {
+        step = _kStepRecovery;
+      }
+      if (step == _kStepRecovery) {
+        final hasLocalKey = await settings.getDataKeyB64() != null;
+        if (hasLocalKey) {
+          step = _kStepPin;
+        }
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _currentStep = step;
+      _ready = true;
+    });
+    if (step != 0) {
+      _pageController.jumpToPage(step);
+    }
+  }
 
   @override
   void dispose() {
@@ -51,35 +99,53 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   // ── Navigation ─────────────────────────────────────────────────────────────
 
-  void _advance() {
-    final next = _currentStep + 1;
-    if (next >= _kTotalSteps) return;
-    setState(() => _currentStep = next);
+  void _goTo(int step) {
+    if (step < 0 || step >= _kTotalSteps) return;
+    setState(() => _currentStep = step);
     _pageController.animateToPage(
-      next,
+      step,
       duration: const Duration(milliseconds: 350),
       curve: Curves.easeInOut,
     );
   }
 
+  void _advance() {
+    if (_signInOnly) {
+      // Account → recovery → done (skip pin / permissions on re-auth).
+      if (_currentStep == _kStepAccount) {
+        _goTo(_kStepRecovery);
+        return;
+      }
+      if (_currentStep == _kStepRecovery) {
+        _goTo(_kStepDone);
+        return;
+      }
+    }
+    _goTo(_currentStep + 1);
+  }
+
   /// Skip cloud account + recovery (C-01 offline path) → PIN step.
   void _skipCloud() {
-    const pinStep = 3;
-    setState(() => _currentStep = pinStep);
-    _pageController.animateToPage(
-      pinStep,
-      duration: const Duration(milliseconds: 350),
-      curve: Curves.easeInOut,
-    );
+    if (_signInOnly) {
+      _goTo(_kStepDone);
+      return;
+    }
+    _goTo(_kStepPin);
   }
 
   // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
+    if (!_ready) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
     return PopScope(
       // Disable Android back gesture on early steps (Language, Account, Recovery).
-      canPop: _currentStep >= 3,
+      canPop: _currentStep >= _kStepPin,
       child: Scaffold(
         body: SafeArea(
           child: Column(
@@ -94,6 +160,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       authService: _authService,
                       onAdvance: _advance,
                       onSkip: _skipCloud,
+                      allowSkip: !_signInOnly,
                     ),
                     _RecoveryStep(
                       authService: _authService,
@@ -103,7 +170,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     ),
                     _PinStep(onAdvance: _advance),
                     _PermissionsStep(onAdvance: _advance),
-                    _DoneStep(onComplete: widget.onComplete),
+                    _DoneStep(
+                      onComplete: widget.onComplete,
+                      signInOnly: _signInOnly,
+                    ),
                   ],
                 ),
               ),
@@ -125,26 +195,41 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 // Step 0 — Language
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _LanguageStep extends ConsumerWidget {
+class _LanguageStep extends ConsumerStatefulWidget {
   const _LanguageStep({required this.onAdvance});
 
   final VoidCallback onAdvance;
 
-  Future<void> _select(
-    BuildContext context,
-    WidgetRef ref,
-    String code,
-  ) async {
+  @override
+  ConsumerState<_LanguageStep> createState() => _LanguageStepState();
+}
+
+class _LanguageStepState extends ConsumerState<_LanguageStep> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final settings = ref.read(appSettingsProvider);
+      if (settings.languageChosen) {
+        widget.onAdvance();
+      }
+    });
+  }
+
+  Future<void> _select(String code) async {
     final settings = ref.read(appSettingsProvider);
     await settings.setLanguage(code);
     ref.read(localePrefProvider.notifier).state = code;
-    onAdvance();
+    widget.onAdvance();
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    if (ref.read(appSettingsProvider).languageChosen) {
+      return const SizedBox.shrink();
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
@@ -178,12 +263,12 @@ class _LanguageStep extends ConsumerWidget {
           const SizedBox(height: AppSpacing.xxl),
           _LangButton(
             label: 'English',
-            onPressed: () => _select(context, ref, 'en'),
+            onPressed: () => _select('en'),
           ),
           const SizedBox(height: AppSpacing.lg),
           _LangButton(
             label: 'አማርኛ (Amharic)',
-            onPressed: () => _select(context, ref, 'am'),
+            onPressed: () => _select('am'),
           ),
         ],
       ),
@@ -225,11 +310,13 @@ class _AccountStep extends ConsumerStatefulWidget {
     required this.authService,
     required this.onAdvance,
     required this.onSkip,
+    this.allowSkip = true,
   });
 
   final CloudAuthService authService;
   final VoidCallback onAdvance;
   final VoidCallback onSkip;
+  final bool allowSkip;
 
   @override
   ConsumerState<_AccountStep> createState() => _AccountStepState();
@@ -251,6 +338,31 @@ class _AccountStepState extends ConsumerState<_AccountStep>
 
   // Shown after successful sign-up, waiting for email verification.
   bool _awaitingVerification = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeSkipIfSignedIn());
+  }
+
+  Future<void> _maybeSkipIfSignedIn() async {
+    final user = widget.authService.currentUser;
+    if (user == null) return;
+    try {
+      await user.reload();
+    } catch (_) {
+      // Offline / transient — still trust the cached session if verified.
+    }
+    final refreshed = widget.authService.currentUser;
+    if (refreshed != null && refreshed.emailVerified) {
+      final email = refreshed.email;
+      if (email != null) {
+        await ref.read(appSettingsProvider).setCloudUserEmail(email);
+      }
+      await ref.read(appSettingsProvider).setNeedsSignIn(false);
+      if (mounted) widget.onAdvance();
+    }
+  }
 
   @override
   void dispose() {
@@ -321,7 +433,9 @@ class _AccountStepState extends ConsumerState<_AccountStep>
 
     try {
       await widget.authService.signIn(email, password);
-      await ref.read(appSettingsProvider).setCloudUserEmail(email);
+      final settings = ref.read(appSettingsProvider);
+      await settings.setCloudUserEmail(email);
+      await settings.setNeedsSignIn(false);
       // signIn() throws if email not verified, so reaching here means verified.
       if (mounted) widget.onAdvance();
     } on CloudAuthException catch (e) {
@@ -378,6 +492,7 @@ class _AccountStepState extends ConsumerState<_AccountStep>
         if (email != null) {
           await ref.read(appSettingsProvider).setCloudUserEmail(email);
         }
+        await ref.read(appSettingsProvider).setNeedsSignIn(false);
         if (mounted) widget.onAdvance();
       } else {
         if (mounted) {
@@ -568,15 +683,16 @@ class _AccountStepState extends ConsumerState<_AccountStep>
               );
             },
           ),
-          TextButton(
-            onPressed: _loading ? null : widget.onSkip,
-            child: Text(
-              'Skip for now',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: cs.onSurfaceVariant,
+          if (widget.allowSkip)
+            TextButton(
+              onPressed: _loading ? null : widget.onSkip,
+              child: Text(
+                'Skip for now',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
               ),
             ),
-          ),
           const SizedBox(height: AppSpacing.xxl),
         ],
       ),
@@ -727,19 +843,33 @@ class _RecoveryStepState extends ConsumerState<_RecoveryStep> {
       _error = null;
     });
     try {
+      final settings = ref.read(appSettingsProvider);
       final userId = widget.authService.currentUser?.uid;
       if (userId == null) throw Exception('Not signed in.');
+
+      // Same device already unlocked — never re-ask for the recovery code.
+      final localKey = await settings.getDataKeyB64();
+      if (localKey != null) {
+        await settings.setBackupEnabled(true);
+        await _registerThisDevice(userId);
+        await CloudBackupService.schedulePeriodicBackup();
+        if (mounted) widget.onAdvance();
+        return;
+      }
 
       final existing =
           await widget.keyService.fetchWrappedKeyFromFirestore(userId);
       if (existing != null) {
-        // Second device — unlock with existing recovery code.
+        // Another/new device — unlock with existing recovery code.
         List<DeviceInfo> devices = const [];
         try {
           devices = await _deviceService.listDevices(userId);
         } catch (e) {
           debugPrint('[Onboarding] listDevices failed: $e');
         }
+
+        // Device id already registered but local key missing (cleared storage):
+        // still need the recovery code — fall through to restore UI.
         if (!mounted) return;
         setState(() {
           _isRestore = true;
@@ -1287,17 +1417,39 @@ class _PinStepState extends State<_PinStep> {
 // Step 4 — Permissions (skippable)
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _PermissionsStep extends StatefulWidget {
+class _PermissionsStep extends ConsumerStatefulWidget {
   const _PermissionsStep({required this.onAdvance});
 
   final VoidCallback onAdvance;
 
   @override
-  State<_PermissionsStep> createState() => _PermissionsStepState();
+  ConsumerState<_PermissionsStep> createState() => _PermissionsStepState();
 }
 
-class _PermissionsStepState extends State<_PermissionsStep> {
+class _PermissionsStepState extends ConsumerState<_PermissionsStep> {
   bool _inWizard = false;
+  bool _checkedExisting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _skipIfAlreadyGranted());
+  }
+
+  Future<void> _skipIfAlreadyGranted() async {
+    if (_checkedExisting) return;
+    _checkedExisting = true;
+    try {
+      final status =
+          await ref.read(permissionStatusProvider.notifier).refresh(quiet: true);
+      final requiredOk = status.hasCallScreening && status.hasOverlay;
+      if (requiredOk && mounted) {
+        widget.onAdvance();
+      }
+    } catch (_) {
+      // Stay on the step if status cannot be read.
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1514,13 +1666,18 @@ class _WizardWrapperState extends State<_WizardWrapper> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _DoneStep extends ConsumerWidget {
-  const _DoneStep({required this.onComplete});
+  const _DoneStep({
+    required this.onComplete,
+    this.signInOnly = false,
+  });
 
   final VoidCallback onComplete;
+  final bool signInOnly;
 
   Future<void> _finish(WidgetRef ref) async {
     final settings = ref.read(appSettingsProvider);
     await settings.setOnboardingComplete(true);
+    await settings.setNeedsSignIn(false);
     if (settings.backupEnabled) {
       await CloudBackupService.schedulePeriodicBackup();
     }
@@ -1552,15 +1709,17 @@ class _DoneStep extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpacing.xl),
           Text(
-            "You're all set!",
+            signInOnly ? 'Welcome back!' : "You're all set!",
             style: theme.textTheme.headlineMedium
                 ?.copyWith(fontWeight: FontWeight.bold),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            'Your leads are ready to capture. Start adding customers and '
-            'tracking your pipeline.',
+            signInOnly
+                ? 'You are signed in again. Your leads and backups are ready.'
+                : 'Your leads are ready to capture. Start adding customers and '
+                    'tracking your pipeline.',
             style: theme.textTheme.bodyMedium
                 ?.copyWith(color: cs.onSurfaceVariant),
             textAlign: TextAlign.center,
@@ -1570,7 +1729,7 @@ class _DoneStep extends ConsumerWidget {
             width: double.infinity,
             child: FilledButton(
               onPressed: () => _finish(ref),
-              child: const Text('Start Using Kiko'),
+              child: Text(signInOnly ? 'Continue' : 'Start Using Kiko'),
             ),
           ),
         ],

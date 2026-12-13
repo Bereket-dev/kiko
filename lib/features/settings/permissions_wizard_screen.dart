@@ -247,6 +247,7 @@ class _PermissionsWizardScreenState
   int _currentStep = 0;
   bool _requesting = false;
   bool _attemptedCurrent = false;
+  bool _didAutoSkip = false;
 
   // OEM battery guide loaded when the battery step is reached.
   OemBatteryGuide? _batteryGuide;
@@ -270,6 +271,34 @@ class _PermissionsWizardScreenState
     } else {
       setState(() {
         _currentStep++;
+        _attemptedCurrent = false;
+        _showOemInstructions = false;
+      });
+      // Continue skipping already-granted steps after a manual advance.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _skipGrantedSteps();
+      });
+    }
+  }
+
+  /// Jump past permissions that Android already reports as granted.
+  void _skipGrantedSteps() {
+    final status = ref.read(permissionStatusProvider).valueOrNull;
+    if (status == null) return;
+
+    var index = _currentStep;
+    while (index < _steps.length && _isGranted(status, _steps[index].id)) {
+      index++;
+    }
+
+    if (index >= _steps.length) {
+      _finishWizard();
+      return;
+    }
+
+    if (index != _currentStep) {
+      setState(() {
+        _currentStep = index;
         _attemptedCurrent = false;
         _showOemInstructions = false;
       });
@@ -343,6 +372,14 @@ class _PermissionsWizardScreenState
     final statusAsync = ref.watch(permissionStatusProvider);
     final status = statusAsync.valueOrNull;
     final granted = status != null && _isGranted(status, _step.id);
+
+    // Once live status arrives, auto-skip steps that are already granted.
+    if (status != null && !_didAutoSkip) {
+      _didAutoSkip = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _skipGrantedSteps();
+      });
+    }
 
     if (_step.id == _PermissionId.batteryExemption &&
         _batteryGuide == null &&

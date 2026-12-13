@@ -46,16 +46,23 @@ abstract final class AppSpacing {
 
   /// Lift FABs above the floating pill bottom nav (`MainShellScreen`).
   /// Prefer [shellFabBottomPadding] so safe-area insets are included.
-  static const double shellFabClearance =
-      shellNavPillHeight + shellNavExtra + lg;
+  static const double shellFabClearance = shellNavPillHeight + shellNavExtra;
 
   /// List / scroll bottom padding so content clears the pill nav.
   static const double shellListBottomPadding = 112.0;
 
-  /// FAB bottom padding that clears the pill nav + system gesture inset.
+  /// FAB bottom padding that clears the floating pill nav.
+  ///
+  /// Scaffold already clears [MediaQuery.padding.bottom]. Parent shells with
+  /// `extendBody: true` may strip that padding, so we restore only the missing
+  /// system inset via [MediaQuery.viewPadding] — avoiding double-counting that
+  /// previously floated FABs near mid-screen.
   static EdgeInsets shellFabBottomPadding(BuildContext context) {
-    final safeBottom = MediaQuery.paddingOf(context).bottom;
-    return EdgeInsets.only(bottom: shellFabClearance + safeBottom);
+    final systemBottom = MediaQuery.viewPaddingOf(context).bottom;
+    final paddingBottom = MediaQuery.paddingOf(context).bottom;
+    final missingSafe =
+        (systemBottom - paddingBottom).clamp(0.0, double.infinity);
+    return EdgeInsets.only(bottom: shellFabClearance + missingSafe);
   }
 }
 

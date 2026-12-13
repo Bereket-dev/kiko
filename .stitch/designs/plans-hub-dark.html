@@ -1,0 +1,293 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Plans Hub — Dark</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="ed7ba2a3a8dd2683===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#2563EB',
+        'on-primary': '#FFFFFF',
+        'secondary': '#0D9488',
+        'on-secondary': '#1D1D1D',
+        'error': '#DC2626',
+        'on-error': '#FFFFFF',
+        'light-background': '#EDF2F7',
+        'light-on-background': '#0F172A',
+        'light-surface': '#FFFFFF',
+        'light-on-surface': '#0F172A',
+        'light-surface-variant': '#E2E8F0',
+        'light-on-surface-variant': '#475569',
+        'light-outline': '#DCE4EE',
+        'light-primary-container': '#EFF6FF',
+        'light-on-primary-container': '#1D4ED8',
+        'light-secondary-container': '#CCFBF1',
+        'light-on-secondary-container': '#0F766E',
+        'light-info-container': '#E0F2FE',
+        'light-on-info-container': '#0369A1',
+        'light-error-container': '#FEE2E2',
+        'light-on-error-container': '#B91C1C',
+        'light-status-new-bg': '#DBEAFE',
+        'light-status-new-fg': '#1E40AF',
+        'light-status-contacted-bg': '#EDE9FE',
+        'light-status-contacted-fg': '#5B21B6',
+        'light-status-interested-bg': '#E0E7FF',
+        'light-status-interested-fg': '#3730A3',
+        'light-status-followup-bg': '#CCFBF1',
+        'light-status-followup-fg': '#0F766E',
+        'light-status-won-bg': '#DCFCE7',
+        'light-status-won-fg': '#15803D',
+        'light-status-lost-bg': '#FEE2E2',
+        'light-status-lost-fg': '#B91C1C',
+        'dark-background': '#080C14',
+        'dark-on-background': '#F1F5F9',
+        'dark-surface': '#111827',
+        'dark-on-surface': '#F1F5F9',
+        'dark-surface-variant': '#182234',
+        'dark-on-surface-variant': '#94A3B8',
+        'dark-outline': '#1E293B',
+        'dark-primary-container': '#172554',
+        'dark-on-primary-container': '#93C5FD',
+        'dark-secondary-container': '#0F2F2E',
+        'dark-on-secondary-container': '#5EEAD4',
+        'dark-info-container': '#0C4A6E',
+        'dark-on-info-container': '#7DD3FC',
+        'dark-error-container': '#450A0A',
+        'dark-on-error-container': '#FCA5A5',
+        'dark-status-new-bg': '#172554',
+        'dark-status-new-fg': '#93C5FD',
+        'dark-status-contacted-bg': '#2E1065',
+        'dark-status-contacted-fg': '#DDD6FE',
+        'dark-status-interested-bg': '#1E1B4B',
+        'dark-status-interested-fg': '#C7D2FE',
+        'dark-status-followup-bg': '#0F2F2E',
+        'dark-status-followup-fg': '#5EEAD4',
+        'dark-status-won-bg': '#052E16',
+        'dark-status-won-fg': '#86EFAC',
+        'dark-status-lost-bg': '#450A0A',
+        'dark-status-lost-fg': '#FCA5A5',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'xxl': '24px',
+        'section': '32px',
+      },
+      fontFamily: {
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '800' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'title-lg': ['17px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'tap-feedback': '120ms',
+        'sheet-enter': '250ms',
+        'pill-morph': '180ms',
+      },
+      transitionDelay: {
+        'tap-feedback': '0ms',
+        'sheet-enter': '0ms',
+        'pill-morph': '0ms',
+      },
+      transitionTimingFunction: {
+        'tap-feedback': 'ease-out',
+        'sheet-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'pill-morph': 'ease-in-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Noto+Sans+Ethiopic:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:wght,FILL@400..600,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-rounded {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+      font-variation-settings: 'wght' 500, 'FILL' 0;
+    }
+    .icon-filled { font-variation-settings: 'wght' 500, 'FILL' 1; }
+  </style>
+</head>
+<body class="bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background font-body antialiased">
+  <div class="min-h-screen w-full max-w-[390px] mx-auto bg-light-background dark:bg-dark-background flex flex-col relative pb-36">
+    <!-- AppBar -->
+    <header class="px-xl pt-xl pb-md flex items-center justify-between bg-light-background dark:bg-dark-background sticky top-0 z-20">
+      <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">Call Plan</h1>
+      <button aria-label="Refresh plans" class="w-12 h-12 rounded-full bg-light-surface dark:bg-dark-surface border border-light-outline dark:border-dark-outline text-light-on-surface dark:text-dark-on-surface flex items-center justify-center hover:bg-dark-primary-container">
+        <span class="material-symbols-rounded text-[20px]">refresh</span>
+      </button>
+    </header>
+
+    <main class="px-xl space-y-xxl flex-1">
+      <!-- Call Cadence Analytics -->
+      <section class="grid grid-cols-2 gap-md">
+        <div class="bg-light-surface dark:bg-dark-surface border border-light-outline dark:border-dark-outline rounded-xl p-lg space-y-xs">
+          <p data-design-text-token="body-sm" class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Today&#39;s Goal</p>
+          <p data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface tabular-nums">3 / 8 <span class="text-body-sm font-semibold text-dark-on-primary-container">38%</span></p>
+        </div>
+        <div class="bg-light-surface dark:bg-dark-surface border border-light-outline dark:border-dark-outline rounded-xl p-lg space-y-xs">
+          <p data-design-text-token="body-sm" class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Reminders Due</p>
+          <p data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-secondary-container tabular-nums">2 <span class="text-body-sm font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">next 10 AM</span></p>
+        </div>
+      </section>
+
+      <!-- Section 1: Upcoming Call Plans -->
+      <section class="space-y-md">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="label-md" class="text-label-md uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">Upcoming Call Plans</h2>
+          <span data-design-text-token="label-sm" class="text-label-sm text-dark-on-primary-container tabular-nums">2 active</span>
+        </div>
+
+        <!-- Schedule Card 1 -->
+        <a href="#" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="block bg-light-surface dark:bg-dark-surface border border-primary/40 rounded-xl p-lg space-y-md hover:border-primary transition-colors">
+          <div class="flex items-start justify-between gap-md">
+            <div class="flex items-center gap-md min-w-0">
+              <div class="w-11 h-11 rounded-md bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container flex items-center justify-center shrink-0">
+                <span class="material-symbols-rounded text-[22px]">event_upcoming</span>
+              </div>
+              <div class="min-w-0">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">Today · 4:00 PM</h3>
+                <p data-design-text-token="body-sm" class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">Follow up on Q4 quotes</p>
+              </div>
+            </div>
+            <span data-design-text-token="label-sm" class="px-md py-xs rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container text-label-sm shrink-0">Textiles</span>
+          </div>
+
+          <div class="space-y-xs">
+            <div class="flex items-center justify-between text-body-sm">
+              <span data-design-text-token="body-sm" class="text-light-on-surface-variant dark:text-dark-on-surface-variant">Session progress</span>
+              <span data-design-text-token="label-md" class="text-label-md text-light-on-surface dark:text-dark-on-surface tabular-nums">3 / 8 called</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant overflow-hidden">
+              <div class="h-full bg-primary rounded-full" style="width: 37.5%;"></div>
+            </div>
+          </div>
+        </a>
+
+        <!-- Schedule Card 2 -->
+        <a href="#" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="block bg-light-surface dark:bg-dark-surface border border-light-outline dark:border-dark-outline rounded-xl p-lg space-y-md hover:border-primary transition-colors">
+          <div class="flex items-start justify-between gap-md">
+            <div class="flex items-center gap-md min-w-0">
+              <div class="w-11 h-11 rounded-md bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container flex items-center justify-center shrink-0">
+                <span class="material-symbols-rounded text-[22px]">event_upcoming</span>
+              </div>
+              <div class="min-w-0">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">Tue, Dec 8 · 9:30 AM</h3>
+                <p data-design-text-token="body-sm" class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">New gym leads outreach</p>
+              </div>
+            </div>
+            <span data-design-text-token="label-sm" class="px-md py-xs rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant text-label-sm shrink-0">All types</span>
+          </div>
+
+          <div class="flex items-center justify-between text-body-sm pt-xs border-t border-light-outline dark:border-dark-outline">
+            <span data-design-text-token="body-sm" class="text-light-on-surface-variant dark:text-dark-on-surface-variant">12 leads queued</span>
+            <span data-design-text-token="label-md" class="text-label-md text-dark-on-primary-container tabular-nums">0 / 12 called</span>
+          </div>
+        </a>
+      </section>
+
+      <!-- Section 2: Lead Reminders -->
+      <section class="space-y-md">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="label-md" class="text-label-md uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">Lead Reminders</h2>
+          <span data-design-text-token="label-sm" class="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">2 upcoming</span>
+        </div>
+
+        <!-- Reminder 1 -->
+        <a href="#" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="bg-light-surface dark:bg-dark-surface border border-light-outline dark:border-dark-outline rounded-xl p-lg flex items-center justify-between gap-md hover:border-primary transition-colors">
+          <div class="flex items-center gap-md min-w-0 flex-1">
+            <div class="w-11 h-11 rounded-md bg-light-info-container dark:bg-dark-info-container text-light-on-info-container dark:text-dark-on-info-container flex items-center justify-center shrink-0">
+              <span class="material-symbols-rounded text-[20px]">notifications_active</span>
+            </div>
+            <div class="min-w-0 flex-1">
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">ሰላማዊት ታደሰ</h3>
+              <p data-design-text-token="body-sm" class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">Today · 10:00 AM · ዋጋ ለማረጋገጥ መደወል</p>
+            </div>
+          </div>
+          <span class="material-symbols-rounded text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">chevron_right</span>
+        </a>
+
+        <!-- Reminder 2 -->
+        <a href="#" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="bg-light-surface dark:bg-dark-surface border border-light-outline dark:border-dark-outline rounded-xl p-lg flex items-center justify-between gap-md hover:border-primary transition-colors">
+          <div class="flex items-center gap-md min-w-0 flex-1">
+            <div class="w-11 h-11 rounded-md bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container flex items-center justify-center shrink-0">
+              <span class="material-symbols-rounded text-[20px]">alarm</span>
+            </div>
+            <div class="min-w-0 flex-1">
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">Dawit Mekonnen</h3>
+              <p data-design-text-token="body-sm" class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">Wed, Dec 9 · 2:00 PM · Check packaging sign-off</p>
+            </div>
+          </div>
+          <span class="material-symbols-rounded text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">chevron_right</span>
+        </a>
+      </section>
+    </main>
+
+    <!-- Floating New Plan FAB -->
+    <button aria-label="New Call Plan" class="fixed bottom-[92px] right-xl h-12 px-xl rounded-full bg-primary text-on-primary font-label text-label-lg flex items-center gap-sm z-30">
+      <span class="material-symbols-rounded text-[20px]" aria-hidden="true">add_alarm</span>
+      <span data-design-text-token="label-lg">New Plan</span>
+    </button>
+
+    <!-- Persistent Floating Pill Bottom Navigation -->
+    <div class="fixed bottom-lg left-1/2 -translate-x-1/2 w-full max-w-[390px] px-lg z-30">
+      <nav class="w-full h-[64px] bg-light-surface dark:bg-dark-surface border border-light-outline dark:border-dark-outline rounded-full px-sm grid grid-cols-4 items-center">
+        <a href="#" class="h-12 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant flex flex-col items-center justify-center gap-0.5">
+          <span class="material-symbols-rounded text-[20px]">people</span>
+          <span class="text-[10px] font-medium leading-none">Leads</span>
+        </a>
+        <a href="#" class="h-12 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant flex flex-col items-center justify-center gap-0.5">
+          <span class="material-symbols-rounded text-[20px]">call</span>
+          <span class="text-[10px] font-medium leading-none">Recent Calls</span>
+        </a>
+        <a href="#" class="h-12 rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container flex flex-col items-center justify-center gap-0.5">
+          <span class="material-symbols-rounded icon-filled text-[20px]">calendar_month</span>
+          <span class="text-[10px] font-bold leading-none">Plans</span>
+        </a>
+        <a href="#" class="h-12 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant flex flex-col items-center justify-center gap-0.5">
+          <span class="material-symbols-rounded text-[20px]">settings</span>
+          <span class="text-[10px] font-medium leading-none">Settings</span>
+        </a>
+      </nav>
+    </div>
+  </div>
+
+
+</body></html>
