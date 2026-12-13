@@ -409,8 +409,8 @@
   "replaceWithNew": "Replace with new",
   "@replaceWithNew": {"description": "Quick action to replace existing values with draft"},
 
-  "takeFromDraft": "Take from draft",
-  "@takeFromDraft": {"description": "Quick action to use draft values"},
+  "takeFromDraft": "Take from new",
+  "@takeFromDraft": {"description": "Quick action to use new/entry values"},
 
   "mergeAll": "Merge all",
   "@mergeAll": {"description": "Quick action to combine all fields"},
@@ -436,8 +436,8 @@
   "newBadge": "New",
   "@newBadge": {"description": "Badge for new draft data"},
 
-  "draftBadge": "Draft",
-  "@draftBadge": {"description": "Badge for draft data"},
+  "draftBadge": "New",
+  "@draftBadge": {"description": "Badge for new entry data (legacy key; prefer newBadge)"},
 
   "leadsMerged": "Leads merged",
   "@leadsMerged": {"description": "Snackbar text when merge is completed"},

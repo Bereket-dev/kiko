@@ -24,6 +24,9 @@ enum DuplicateAction {
   /// phones have been removed from the draft first — callers must verify).
   saveAsSeparate,
 
+  /// Navigate to the existing lead (call-origin / same-number shortcut).
+  openExisting,
+
   /// Do nothing; return to the editor.
   cancel,
 }
@@ -66,17 +69,22 @@ class DuplicateDetectionDialog extends StatefulWidget {
     required this.draft,
     required this.duplicates,
     required this.canSaveAsSeparate,
+    this.callOrigin = false,
   });
 
   final LeadDraft draft;
   final List<Lead> duplicates;
   final bool canSaveAsSeparate;
 
+  /// When true (Add from recent call), prefer "Open existing" over merge.
+  final bool callOrigin;
+
   static Future<DuplicateDetectionResult> show(
     BuildContext context, {
     required LeadDraft draft,
     required List<Lead> duplicates,
     required bool canSaveAsSeparate,
+    bool callOrigin = false,
   }) async {
     final result = await showModalBottomSheet<DuplicateDetectionResult>(
       context: context,
@@ -87,6 +95,7 @@ class DuplicateDetectionDialog extends StatefulWidget {
         draft: draft,
         duplicates: duplicates,
         canSaveAsSeparate: canSaveAsSeparate,
+        callOrigin: callOrigin,
       ),
     );
     return result ??
@@ -114,11 +123,14 @@ class _DuplicateDetectionDialogState extends State<DuplicateDetectionDialog> {
     final firstDuplicateName =
         widget.duplicates.isNotEmpty ? widget.duplicates.first.name : '';
 
-    final conflictSentence = widget.duplicates.length == 1
-        ? (l10n?.numberBelongsTo(firstDuplicateName) ??
-            'This number already belongs to $firstDuplicateName')
-        : (l10n?.multipleNumbersBelong(widget.duplicates.length) ??
-            '${widget.duplicates.length} leads share this phone number');
+    final conflictSentence = widget.callOrigin && widget.duplicates.length == 1
+        ? 'This number is already saved as $firstDuplicateName. '
+            'Open that lead instead of creating a duplicate.'
+        : widget.duplicates.length == 1
+            ? (l10n?.numberBelongsTo(firstDuplicateName) ??
+                'This number already belongs to $firstDuplicateName')
+            : (l10n?.multipleNumbersBelong(widget.duplicates.length) ??
+                '${widget.duplicates.length} leads share this phone number');
 
     return Container(
       decoration: BoxDecoration(
@@ -167,7 +179,9 @@ class _DuplicateDetectionDialogState extends State<DuplicateDetectionDialog> {
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
-                      Icons.merge_type_rounded,
+                      widget.callOrigin
+                          ? Icons.person_search_rounded
+                          : Icons.merge_type_rounded,
                       color: cs.secondary,
                       size: 24,
                     ),
@@ -175,7 +189,10 @@ class _DuplicateDetectionDialogState extends State<DuplicateDetectionDialog> {
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Text(
-                      l10n?.duplicatePhoneDetected ?? 'Duplicate phone detected',
+                      widget.callOrigin
+                          ? 'Number already saved'
+                          : (l10n?.duplicatePhoneDetected ??
+                              'Duplicate phone detected'),
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
@@ -293,9 +310,9 @@ class _DuplicateDetectionDialogState extends State<DuplicateDetectionDialog> {
 
               const SizedBox(height: AppSpacing.md),
 
-              // Draft Summary Card
+              // What you're trying to save
               Text(
-                'Your draft:',
+                'What you entered:',
                 style: theme.textTheme.labelMedium?.copyWith(
                   fontWeight: FontWeight.w600,
                   color: cs.onSurfaceVariant,
@@ -311,53 +328,88 @@ class _DuplicateDetectionDialogState extends State<DuplicateDetectionDialog> {
               const SizedBox(height: AppSpacing.lg),
 
               // ── Stacked Full-Width Buttons ──────────────────────────────────
-              // 1. Review & merge (primary)
-              FilledButton.icon(
-                icon: const Icon(Icons.merge_type_rounded, size: 20),
-                label: Text(l10n?.reviewAndMerge ?? 'Review & merge'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                ),
-                onPressed: () => Navigator.of(context).pop(
-                  DuplicateDetectionResult(
-                    action: DuplicateAction.reviewAndMerge,
-                    chosenTargetLeadId: _selectedLead.id,
+              if (widget.callOrigin) ...[
+                FilledButton.icon(
+                  icon: const Icon(Icons.person_rounded, size: 20),
+                  label: Text(
+                    widget.duplicates.length == 1
+                        ? 'Open $firstDuplicateName'
+                        : 'Open selected lead',
+                  ),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                  onPressed: () => Navigator.of(context).pop(
+                    DuplicateDetectionResult(
+                      action: DuplicateAction.openExisting,
+                      chosenTargetLeadId: _selectedLead.id,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-
-              // 2. Keep existing (outlined)
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
+                const SizedBox(height: AppSpacing.sm),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size.fromHeight(44),
+                  ),
+                  onPressed: () => Navigator.of(context).pop(
+                    DuplicateDetectionResult(
+                      action: DuplicateAction.reviewAndMerge,
+                      chosenTargetLeadId: _selectedLead.id,
+                    ),
+                  ),
+                  child: Text(l10n?.reviewAndMerge ?? 'Review & merge'),
                 ),
-                onPressed: () => Navigator.of(context).pop(
-                  const DuplicateDetectionResult(
-                    action: DuplicateAction.keepExisting,
+                const SizedBox(height: AppSpacing.sm),
+              ] else ...[
+                // 1. Review & merge (primary)
+                FilledButton.icon(
+                  icon: const Icon(Icons.merge_type_rounded, size: 20),
+                  label: Text(l10n?.reviewAndMerge ?? 'Review & merge'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                  onPressed: () => Navigator.of(context).pop(
+                    DuplicateDetectionResult(
+                      action: DuplicateAction.reviewAndMerge,
+                      chosenTargetLeadId: _selectedLead.id,
+                    ),
                   ),
                 ),
-                child: Text(l10n?.keepExisting ?? 'Keep existing'),
-              ),
-              const SizedBox(height: AppSpacing.sm),
+                const SizedBox(height: AppSpacing.sm),
 
-              // 3. Save as separate lead (only when logic allows)
-              if (widget.canSaveAsSeparate) ...[
+                // 2. Keep existing (outlined)
                 OutlinedButton(
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size.fromHeight(48),
                   ),
                   onPressed: () => Navigator.of(context).pop(
                     const DuplicateDetectionResult(
-                      action: DuplicateAction.saveAsSeparate,
+                      action: DuplicateAction.keepExisting,
                     ),
                   ),
-                  child: Text(l10n?.saveAsSeparateLead ?? 'Save as separate'),
+                  child: Text(l10n?.keepExisting ?? 'Keep existing'),
                 ),
                 const SizedBox(height: AppSpacing.sm),
+
+                // 3. Save as separate lead (only when logic allows)
+                if (widget.canSaveAsSeparate) ...[
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                    ),
+                    onPressed: () => Navigator.of(context).pop(
+                      const DuplicateDetectionResult(
+                        action: DuplicateAction.saveAsSeparate,
+                      ),
+                    ),
+                    child:
+                        Text(l10n?.saveAsSeparateLead ?? 'Save as separate'),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
               ],
 
-              // 4. Cancel
+              // Cancel
               TextButton(
                 style: TextButton.styleFrom(
                   minimumSize: const Size.fromHeight(44),
@@ -448,7 +500,7 @@ class _LeadCard extends StatelessWidget {
                 ),
               ),
               child: Text(
-                'Draft',
+                'New',
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: cs.onSecondaryContainer,
                   fontWeight: FontWeight.w600,

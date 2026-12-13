@@ -413,7 +413,7 @@ class AppLocalizationsAm extends AppLocalizations {
   String get replaceWithNew => 'በአዲሱ ተካ';
 
   @override
-  String get takeFromDraft => 'ከረቂቁ ውሰድ';
+  String get takeFromDraft => 'ከአዲሱ ውሰድ';
 
   @override
   String get mergeAll => 'ሁሉንም አዋህድ';
@@ -436,7 +436,7 @@ class AppLocalizationsAm extends AppLocalizations {
   String get newBadge => 'አዲስ';
 
   @override
-  String get draftBadge => 'ረቂቅ';
+  String get draftBadge => 'አዲስ';
 
   @override
   String get leadsMerged => 'ሊዶች ተዋህደዋል';

@@ -866,10 +866,10 @@ abstract class AppLocalizations {
   /// **'Replace with new'**
   String get replaceWithNew;
 
-  /// Quick action to use draft values
+  /// Quick action to use new/entry values
   ///
   /// In en, this message translates to:
-  /// **'Take from draft'**
+  /// **'Take from new'**
   String get takeFromDraft;
 
   /// Quick action to combine all fields
@@ -908,10 +908,10 @@ abstract class AppLocalizations {
   /// **'New'**
   String get newBadge;
 
-  /// Badge for draft data
+  /// Badge for new entry data (legacy key; prefer newBadge)
   ///
   /// In en, this message translates to:
-  /// **'Draft'**
+  /// **'New'**
   String get draftBadge;
 
   /// Snackbar text when merge is completed

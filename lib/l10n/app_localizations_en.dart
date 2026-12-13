@@ -417,7 +417,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get replaceWithNew => 'Replace with new';
 
   @override
-  String get takeFromDraft => 'Take from draft';
+  String get takeFromDraft => 'Take from new';
 
   @override
   String get mergeAll => 'Merge all';
@@ -440,7 +440,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get newBadge => 'New';
 
   @override
-  String get draftBadge => 'Draft';
+  String get draftBadge => 'New';
 
   @override
   String get leadsMerged => 'Leads merged';

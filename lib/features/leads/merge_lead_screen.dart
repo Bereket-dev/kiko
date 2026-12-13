@@ -850,7 +850,7 @@ class _QuickActionsBar extends StatelessWidget {
         ),
         ActionChip(
           avatar: const Icon(Icons.edit_note_outlined, size: 16),
-          label: Text(l10n?.replaceWithNew ?? 'Take from draft'),
+          label: Text(l10n?.replaceWithNew ?? 'Replace with new'),
           onPressed: onReplaceWithNew,
           visualDensity: VisualDensity.compact,
         ),
@@ -904,7 +904,7 @@ class _ColumnHeaders extends StatelessWidget {
           Expanded(
             child: Center(
               child: Text(
-                l10n?.draftBadge ?? 'Draft',
+                l10n?.newBadge ?? 'New',
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: theme.colorScheme.secondary,
                   fontWeight: FontWeight.bold,

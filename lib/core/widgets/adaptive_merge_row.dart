@@ -4,8 +4,8 @@ import '../theme/app_tokens.dart';
 
 /// Responsive Row/Stack for Duplicate Merge Screen
 ///
-/// On screens >= 360dp width, displays Existing and Draft side-by-side.
-/// On narrow screens (< 360dp), gracefully stacks Existing and Draft vertically
+/// On screens >= 360dp width, displays Existing and New side-by-side.
+/// On narrow screens (< 360dp), gracefully stacks Existing and New vertically
 /// so that Amharic script and long notes never overflow or clip.
 class AdaptiveMergeRow extends StatelessWidget {
   const AdaptiveMergeRow({
@@ -66,7 +66,7 @@ class AdaptiveMergeRow extends StatelessWidget {
                     isSelected: useDraft,
                     selectedColor: cs.secondaryContainer,
                     borderColor: cs.secondary,
-                    title: 'Draft',
+                    title: 'New',
                     child: draftWidget,
                   ),
                 ),
@@ -113,7 +113,7 @@ class AdaptiveMergeRow extends StatelessWidget {
                   size: 16,
                   color: cs.outline,
                 ),
-                tooltip: useDraft ? 'Keep existing' : 'Take draft',
+                tooltip: useDraft ? 'Keep existing' : 'Take new',
                 onPressed: () => onToggle(!useDraft),
               ),
               Expanded(
