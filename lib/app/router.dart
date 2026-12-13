@@ -217,6 +217,7 @@ final appRouter = GoRouter(
       path: '/onboarding',
       parentNavigatorKey: appNavigatorKey,
       builder: (context, _) => OnboardingScreen(
+        // Called after end-of-frame deferral in _DoneStep._finish.
         onComplete: () => context.go('/'),
       ),
     ),

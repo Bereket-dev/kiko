@@ -38,7 +38,7 @@ class OnboardingScreen extends ConsumerStatefulWidget {
 }
 
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
-  final _pageController = PageController();
+  PageController? _pageController;
   int _currentStep = _kStepLanguage;
   bool _ready = false;
 
@@ -82,18 +82,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
 
     if (!mounted) return;
+    // Create controller with the correct page so we never flash / stick on a
+    // skipped step (jumpToPage before attach left a blank language page).
+    _pageController?.dispose();
+    _pageController = PageController(initialPage: step);
     setState(() {
       _currentStep = step;
       _ready = true;
     });
-    if (step != 0) {
-      _pageController.jumpToPage(step);
-    }
   }
 
   @override
   void dispose() {
-    _pageController.dispose();
+    _pageController?.dispose();
     super.dispose();
   }
 
@@ -101,8 +102,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   void _goTo(int step) {
     if (step < 0 || step >= _kTotalSteps) return;
+    final controller = _pageController;
+    if (controller == null) return;
     setState(() => _currentStep = step);
-    _pageController.animateToPage(
+    controller.animateToPage(
       step,
       duration: const Duration(milliseconds: 350),
       curve: Curves.easeInOut,
@@ -205,17 +208,6 @@ class _LanguageStep extends ConsumerStatefulWidget {
 }
 
 class _LanguageStepState extends ConsumerState<_LanguageStep> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final settings = ref.read(appSettingsProvider);
-      if (settings.languageChosen) {
-        widget.onAdvance();
-      }
-    });
-  }
-
   Future<void> _select(String code) async {
     final settings = ref.read(appSettingsProvider);
     await settings.setLanguage(code);
@@ -227,8 +219,11 @@ class _LanguageStepState extends ConsumerState<_LanguageStep> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    // Bootstrap already skips this step when language is chosen. Never
+    // auto-advance from here — PageView can mount adjacent pages and that
+    // used to skip the account step (or leave a blank SizedBox.shrink).
     if (ref.read(appSettingsProvider).languageChosen) {
-      return const SizedBox.shrink();
+      return const Center(child: CircularProgressIndicator());
     }
 
     return Padding(
@@ -1674,14 +1669,18 @@ class _DoneStep extends ConsumerWidget {
   final VoidCallback onComplete;
   final bool signInOnly;
 
-  Future<void> _finish(WidgetRef ref) async {
+  Future<void> _finish(BuildContext context, WidgetRef ref) async {
     final settings = ref.read(appSettingsProvider);
     await settings.setOnboardingComplete(true);
     await settings.setNeedsSignIn(false);
     if (settings.backupEnabled) {
       await CloudBackupService.schedulePeriodicBackup();
     }
-    onComplete();
+    if (!context.mounted) return;
+    // Avoid '!_debugLocked' if a prior route transition is still settling.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted) onComplete();
+    });
   }
 
   @override
@@ -1728,7 +1727,7 @@ class _DoneStep extends ConsumerWidget {
           SizedBox(
             width: double.infinity,
             child: FilledButton(
-              onPressed: () => _finish(ref),
+              onPressed: () => _finish(context, ref),
               child: Text(signInOnly ? 'Continue' : 'Start Using Kiko'),
             ),
           ),

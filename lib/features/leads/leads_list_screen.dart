@@ -101,7 +101,9 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                 subtitle: 'Type name, phones, and notes',
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  context.push('/leads/add');
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (context.mounted) context.push('/leads/add');
+                  });
                 },
               ),
               const SizedBox(height: AppSpacing.xs),
@@ -112,7 +114,9 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                 subtitle: 'Parse contact from copied text',
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  context.push('/leads/paste');
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (context.mounted) context.push('/leads/paste');
+                  });
                 },
               ),
               const SizedBox(height: AppSpacing.xs),
@@ -123,7 +127,9 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                 subtitle: 'CSV or Excel spreadsheet',
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  context.push('/import');
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (context.mounted) context.push('/import');
+                  });
                 },
               ),
             ],

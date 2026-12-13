@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
+import '../../app/router.dart';
 import '../../core/pigeon/recording_files_api.g.dart';
 import '../../core/pigeon/settings_sync.g.dart';
 import '../../core/theme/app_tokens.dart';
@@ -258,7 +259,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 subtitle: 'Update your 4-digit PIN',
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  _onChangePin();
+                  // Sheet pop locks the navigator; push on the next frame.
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _onChangePin();
+                  });
                 },
               ),
               const SizedBox(height: AppSpacing.xs),
@@ -270,7 +274,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 destructive: true,
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  _onDisablePin();
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _onDisablePin();
+                  });
                 },
               ),
             ],
@@ -375,12 +381,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  /// go_router + dialog/sheet: Route.completed can fire while Navigator is
+  /// still locked. Wait out the exit transition before replacing routes.
+  Future<void> _goWhenNavigatorIdle(String location) async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    appRouter.go(location);
+  }
+
   // ── Sign out ──────────────────────────────────────────────────────────────
 
   Future<void> _onSignOut() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Sign out?'),
         content: const Text(
           'You will need to sign in again to use cloud backup and sync. '
@@ -388,11 +404,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('Sign out'),
           ),
         ],
@@ -403,10 +419,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     try {
       final settings = ref.read(appSettingsProvider);
       await ref.read(cloudAuthServiceProvider).signOut();
-      await settings.clearCloudState();
+      // Keep local E2E keys / device id so re-login on this device skips
+      // recovery-code entry. Only clear the signed-in email marker.
+      await settings.setCloudUserEmail(null);
       await settings.setNeedsSignIn(true);
       if (!mounted) return;
-      context.go('/onboarding');
+      await _goWhenNavigatorIdle('/onboarding');
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -420,7 +438,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _onDeleteAccount() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Delete account?'),
         content: const Text(
           'This permanently deletes your device registry and keystore in '
@@ -430,14 +448,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
             ),
-            onPressed: () => Navigator.of(context).pop(true),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('Delete'),
           ),
         ],
@@ -448,7 +466,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     try {
       await ref.read(deleteAccountServiceProvider).deleteAccount();
       if (!mounted) return;
-      context.go('/onboarding');
+      await _goWhenNavigatorIdle('/onboarding');
     } on ReauthRequiredException {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -754,10 +772,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     _SettingsNavRow(
                       icon: Icons.lock_rounded,
                       title: 'Lock now',
-                      onTap: () {
-                        appLockNotifier.value = true;
-                        context.pop();
-                      },
+                      onTap: () => appLockNotifier.value = true,
                     ),
                   ],
                 ],
