@@ -9,6 +9,7 @@ import '../../core/theme/app_tokens.dart';
 import '../../core/widgets/app_bottom_sheet.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_content_container.dart';
+import '../cloud/cloud_auth_service.dart';
 import '../security/app_lock_wrapper.dart';
 import '../security/pin_setup_screen.dart';
 
@@ -348,8 +349,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       builder: (_) => AlertDialog(
         title: const Text('Delete account?'),
         content: const Text(
-          'This permanently deletes your cloud backups, device registry, '
-          'and Firebase account, then wipes local data on this device.\n\n'
+          'This permanently deletes your device registry and keystore in '
+          'Firestore, your Firebase account, local encrypted backups, and '
+          'all data on this device.\n\n'
           'This cannot be undone.',
         ),
         actions: [
@@ -373,6 +375,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       await ref.read(deleteAccountServiceProvider).deleteAccount();
       if (!mounted) return;
       context.go('/onboarding');
+    } on ReauthRequiredException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'For security, sign out and sign in again, then retry delete account.',
+          ),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -515,7 +526,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             AppSpacing.xl,
             AppSpacing.md,
             AppSpacing.xl,
-            112,
+            AppSpacing.shellListBottomPadding,
           ),
           children: [
             // ── Overlay ────────────────────────────────────────────────────
@@ -780,8 +791,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     icon: Icons.cloud_sync_rounded,
                     iconColor: cs.primary,
                     title: 'Backup & restore',
-                    subtitle:
-                        settings.cloudUserEmail ?? 'Encrypted cloud backup',
+                    subtitle: settings.cloudUserEmail ??
+                        'Encrypted export & restore',
                     onTap: () => context.push('/backup'),
                   ),
                   const _SettingsDivider(),

@@ -401,128 +401,151 @@ class _PermissionsWizardScreenState
           ],
 
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    _step.icon,
-                    size: 72,
-                    color: cs.primary,
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    _step.title,
-                    style: theme.textTheme.headlineSmall,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 12),
-                  _PermissionStatusBadge(
-                    loading: statusAsync.isLoading && status == null,
-                    granted: granted,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    _step.rationale,
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(color: cs.onSurfaceVariant),
-                    textAlign: TextAlign.center,
-                  ),
-                  if (_attemptedCurrent && !granted && status != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      'Permission not granted. You can try again or open '
-                      'system settings if the prompt no longer appears.',
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: cs.error),
-                      textAlign: TextAlign.center,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final showOemDetails = _step.id == _PermissionId.batteryExemption &&
+                    _showOemInstructions &&
+                    _batteryGuide != null;
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(32, 24, 32, 16),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight - 40,
                     ),
-                  ],
-
-                  if (_step.id == _PermissionId.batteryExemption) ...[
-                    const SizedBox(height: 16),
-                    if (_batteryGuideLoading)
-                      const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    else if (_batteryGuide != null) ...[
-                      if (_batteryGuide!.manufacturer != 'Unknown') ...[
-                        Text(
-                          'Device detected: ${_batteryGuide!.manufacturer}',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: cs.primary,
-                            fontWeight: FontWeight.bold,
-                          ),
+                    child: Column(
+                      mainAxisAlignment: showOemDetails
+                          ? MainAxisAlignment.start
+                          : MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          _step.icon,
+                          size: 72,
+                          color: cs.primary,
                         ),
-                        const SizedBox(height: 8),
-                      ],
-                      TextButton.icon(
-                        onPressed: () => setState(
-                            () => _showOemInstructions = !_showOemInstructions),
-                        icon: Icon(_showOemInstructions
-                            ? Icons.expand_less
-                            : Icons.expand_more),
-                        label: Text(_showOemInstructions
-                            ? 'Hide device-specific instructions'
-                            : 'Show device-specific instructions'),
-                      ),
-                      if (_showOemInstructions) ...[
-                        const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: cs.outlineVariant),
+                        const SizedBox(height: 24),
+                        Text(
+                          _step.title,
+                          style: theme.textTheme.headlineSmall,
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 12),
+                        _PermissionStatusBadge(
+                          loading: statusAsync.isLoading && status == null,
+                          granted: granted,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          _step.rationale,
+                          style: theme.textTheme.bodyMedium
+                              ?.copyWith(color: cs.onSurfaceVariant),
+                          textAlign: TextAlign.center,
+                        ),
+                        if (_attemptedCurrent &&
+                            !granted &&
+                            status != null) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            'Permission not granted. You can try again or open '
+                            'system settings if the prompt no longer appears.',
+                            style: theme.textTheme.bodySmall
+                                ?.copyWith(color: cs.error),
+                            textAlign: TextAlign.center,
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (_batteryGuide!.autostartLabel != null) ...[
-                                Text(
-                                  '${_batteryGuide!.autostartLabel}:',
-                                  style: theme.textTheme.labelMedium
-                                      ?.copyWith(fontWeight: FontWeight.bold),
+                        ],
+
+                        if (_step.id == _PermissionId.batteryExemption) ...[
+                          const SizedBox(height: 16),
+                          if (_batteryGuideLoading)
+                            const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          else if (_batteryGuide != null) ...[
+                            if (_batteryGuide!.manufacturer != 'Unknown') ...[
+                              Text(
+                                'Device detected: ${_batteryGuide!.manufacturer}',
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: cs.primary,
+                                  fontWeight: FontWeight.bold,
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  _batteryGuide!.autostartPath!,
-                                  style: theme.textTheme.bodySmall,
+                              ),
+                              const SizedBox(height: 8),
+                            ],
+                            TextButton.icon(
+                              onPressed: () => setState(() =>
+                                  _showOemInstructions = !_showOemInstructions),
+                              icon: Icon(_showOemInstructions
+                                  ? Icons.expand_less
+                                  : Icons.expand_more),
+                              label: Text(_showOemInstructions
+                                  ? 'Hide device-specific instructions'
+                                  : 'Show device-specific instructions'),
+                            ),
+                            if (_showOemInstructions) ...[
+                              const SizedBox(height: 8),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: cs.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border:
+                                      Border.all(color: cs.outlineVariant),
                                 ),
-                                const SizedBox(height: 12),
-                              ],
-                              Text(
-                                'Battery:',
-                                style: theme.textTheme.labelMedium
-                                    ?.copyWith(fontWeight: FontWeight.bold),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                _batteryGuide!.batteryPath,
-                                style: theme.textTheme.bodySmall,
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                'Steps:',
-                                style: theme.textTheme.labelMedium
-                                    ?.copyWith(fontWeight: FontWeight.bold),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                _batteryGuide!.instructions,
-                                style: theme.textTheme.bodySmall,
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    if (_batteryGuide!.autostartLabel !=
+                                        null) ...[
+                                      Text(
+                                        '${_batteryGuide!.autostartLabel}:',
+                                        style: theme.textTheme.labelMedium
+                                            ?.copyWith(
+                                                fontWeight: FontWeight.bold),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        _batteryGuide!.autostartPath!,
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                      const SizedBox(height: 12),
+                                    ],
+                                    Text(
+                                      'Battery:',
+                                      style: theme.textTheme.labelMedium
+                                          ?.copyWith(
+                                              fontWeight: FontWeight.bold),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      _batteryGuide!.batteryPath,
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      'Steps:',
+                                      style: theme.textTheme.labelMedium
+                                          ?.copyWith(
+                                              fontWeight: FontWeight.bold),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      _batteryGuide!.instructions,
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                  ],
+                                ),
                               ),
                             ],
-                          ),
-                        ),
+                          ],
+                        ],
                       ],
-                    ],
-                  ],
-                ],
-              ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
 
