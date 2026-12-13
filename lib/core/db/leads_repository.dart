@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../features/parser/phone_match.dart';
 import '../../features/search/lead_filter.dart';
 import '../db/database.dart';
 import '../pigeon/recording_files_api.g.dart';
@@ -507,33 +508,108 @@ class LeadsRepository {
 
   /// Returns all leads whose stored e164 phones conflict with any phone in
   /// [e164s], excluding [excludeLeadId] (the lead currently being edited).
+  ///
+  /// Matches exact E.164 strings first, then falls back to last-9-digit
+  /// subscriber matching so call-log / local formats still conflict-detect.
   Future<List<Lead>> findDuplicatesByPhones(
     List<String> e164s, {
     String? excludeLeadId,
   }) async {
     if (e164s.isEmpty) return [];
 
-    // Build placeholders: (?, ?, ...)
-    final placeholders = List.filled(e164s.length, '?').join(', ');
-    final variables = <Variable>[
-      for (final e in e164s) Variable.withString(e),
-    ];
-
-    String sql;
-    if (excludeLeadId != null) {
-      sql = 'SELECT DISTINCT lead_id FROM lead_phones '
-          'WHERE e164 IN ($placeholders) AND lead_id != ?';
-      variables.add(Variable.withString(excludeLeadId));
-    } else {
-      sql = 'SELECT DISTINCT lead_id FROM lead_phones '
-          'WHERE e164 IN ($placeholders)';
-    }
-
-    final rows = await _db.customSelect(sql, variables: variables).get();
-    final ids = rows.map((r) => r.read<String>('lead_id')).toList();
+    final ids = await _leadIdsMatchingPhones(
+      e164s,
+      excludeLeadId: excludeLeadId,
+    );
     if (ids.isEmpty) return [];
 
     return (_db.select(_db.leads)..where((t) => t.id.isIn(ids))).get();
+  }
+
+  /// Resolves call-log / form phones → lead id + name, including last-9
+  /// digit fallback so slight E.164 format differences still map.
+  Future<Map<String, ({String id, String name})>> mapPhonesToLeads(
+    Iterable<String> phones,
+  ) async {
+    final unique = phones.where((p) => p.trim().isNotEmpty).toSet();
+    if (unique.isEmpty) return {};
+
+    final leads = await findDuplicatesByPhones(unique.toList());
+    if (leads.isEmpty) return {};
+
+    final byExact = <String, ({String id, String name})>{};
+    final byLast9 = <String, ({String id, String name})>{};
+
+    for (final lead in leads) {
+      final info = (id: lead.id, name: lead.name);
+      final leadPhones = await getPhonesForLead(lead.id);
+      for (final ph in leadPhones) {
+        byExact.putIfAbsent(ph.e164, () => info);
+        final l9 = PhoneMatch.lastDigits(ph.e164);
+        if (l9 != null) byLast9.putIfAbsent(l9, () => info);
+      }
+    }
+
+    final out = <String, ({String id, String name})>{};
+    for (final phone in unique) {
+      final exact = byExact[phone];
+      if (exact != null) {
+        out[phone] = exact;
+        continue;
+      }
+      final l9 = PhoneMatch.lastDigits(phone);
+      if (l9 != null) {
+        final fuzzy = byLast9[l9];
+        if (fuzzy != null) out[phone] = fuzzy;
+      }
+    }
+    return out;
+  }
+
+  Future<List<String>> _leadIdsMatchingPhones(
+    List<String> e164s, {
+    String? excludeLeadId,
+  }) async {
+    final idSet = <String>{};
+
+    // Exact match
+    final placeholders = List.filled(e164s.length, '?').join(', ');
+    final exactVars = <Variable>[
+      for (final e in e164s) Variable.withString(e),
+    ];
+    final exactSql = excludeLeadId != null
+        ? 'SELECT DISTINCT lead_id FROM lead_phones '
+            'WHERE e164 IN ($placeholders) AND lead_id != ?'
+        : 'SELECT DISTINCT lead_id FROM lead_phones '
+            'WHERE e164 IN ($placeholders)';
+    if (excludeLeadId != null) {
+      exactVars.add(Variable.withString(excludeLeadId));
+    }
+    final exactRows =
+        await _db.customSelect(exactSql, variables: exactVars).get();
+    idSet.addAll(exactRows.map((r) => r.read<String>('lead_id')));
+
+    // Last-9 digit fallback (covers +251… vs 09… vs bare subscriber).
+    final last9s = e164s
+        .map(PhoneMatch.lastDigits)
+        .whereType<String>()
+        .where((d) => d.length >= 7)
+        .toSet();
+    for (final l9 in last9s) {
+      final likeVars = <Variable>[Variable.withString('%$l9')];
+      final likeSql = excludeLeadId != null
+          ? 'SELECT DISTINCT lead_id FROM lead_phones '
+              'WHERE e164 LIKE ? AND lead_id != ?'
+          : 'SELECT DISTINCT lead_id FROM lead_phones WHERE e164 LIKE ?';
+      if (excludeLeadId != null) {
+        likeVars.add(Variable.withString(excludeLeadId));
+      }
+      final likeRows =
+          await _db.customSelect(likeSql, variables: likeVars).get();
+      idSet.addAll(likeRows.map((r) => r.read<String>('lead_id')));
+    }
+
+    return idSet.toList();
   }
 
   // ── Merge ─────────────────────────────────────────────────────────────────
@@ -816,16 +892,12 @@ class LeadsRepository {
   }
 
   /// Returns every lead id that has a phone in [e164s], mapped e164 → leadId.
+  /// Includes last-9-digit fallback keys for each input phone.
   Future<Map<String, String>> mapPhonesToLeadIds(List<String> e164s) async {
     if (e164s.isEmpty) return {};
-    final placeholders = List.filled(e164s.length, '?').join(', ');
-    final rows = await _db.customSelect(
-      'SELECT e164, lead_id FROM lead_phones WHERE e164 IN ($placeholders)',
-      variables: [for (final e in e164s) Variable.withString(e)],
-    ).get();
+    final mapped = await mapPhonesToLeads(e164s);
     return {
-      for (final r in rows)
-        r.read<String>('e164'): r.read<String>('lead_id'),
+      for (final e in mapped.entries) e.key: e.value.id,
     };
   }
 
