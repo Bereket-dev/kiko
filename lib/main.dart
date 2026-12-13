@@ -67,9 +67,7 @@ void main() async {
 
   // Ensure the periodic task matches the current backup preference.
   if (boot.settings.backupEnabled) {
-    await CloudBackupService.schedulePeriodicBackup(
-      wifiOnly: boot.settings.backupWifiOnly,
-    );
+    await CloudBackupService.schedulePeriodicBackup();
   }
 
   runApp(
