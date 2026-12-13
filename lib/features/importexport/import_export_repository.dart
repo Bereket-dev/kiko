@@ -319,6 +319,10 @@ class ImportExportRepository {
     int merged = 0;
     int skipped = 0;
     final errors = <String>[];
+    // Collect lead IDs that were created or updated so we can upsert only
+    // those entries into the native lookup index (avoids a full rebuild that
+    // sends every entry in one oversized Pigeon message).
+    final touchedLeadIds = <String>{};
 
     for (final row in rows) {
       if (!row.isValid) {
@@ -335,7 +339,7 @@ class ImportExportRepository {
       if (conflictLeadId == null) {
         // No conflict — create
         try {
-          await _leads.createLead(
+          final lead = await _leads.createLead(
             name: row.name,
             businessType: row.businessType,
             status: row.status.dbValue,
@@ -346,6 +350,7 @@ class ImportExportRepository {
                 (e164: e, label: null, isPrimary: i == 0),
             ],
           );
+          touchedLeadIds.add(lead.id);
           created++;
         } catch (e) {
           errors.add('Row ${row.rowIndex}: $e');
@@ -394,6 +399,7 @@ class ImportExportRepository {
                   .map((s) => (title: s.title, body: s.body))
                   .toList(),
             );
+            touchedLeadIds.add(conflictLeadId);
             merged++;
           } catch (e) {
             errors.add('Row ${row.rowIndex}: $e');
@@ -405,7 +411,7 @@ class ImportExportRepository {
               .where((e) => !conflictMap.containsKey(e))
               .toList();
           try {
-            await _leads.createLead(
+            final lead = await _leads.createLead(
               name: row.name,
               businessType: row.businessType,
               status: row.status.dbValue,
@@ -416,6 +422,7 @@ class ImportExportRepository {
                   (e164: e, label: null, isPrimary: i == 0),
               ],
             );
+            touchedLeadIds.add(lead.id);
             created++;
           } catch (e) {
             errors.add('Row ${row.rowIndex}: $e');
@@ -427,9 +434,14 @@ class ImportExportRepository {
       }
     }
 
-    // Spec: rebuild native lookup index and full search index after an import batch.
-    await _rebuildLookupIndex();
+    // Rebuild the FTS search index for all imported rows.
     await _leads.rebuildAllSearchIndex();
+
+    // Update the native lookup index for affected lead IDs only.
+    // A full rebuildIndex call sends all entries in one Pigeon message which
+    // can exceed channel limits on large databases. Upserting only the touched
+    // leads is equivalent and matches what the per-lead save path does.
+    await _upsertLookupForLeadIds(touchedLeadIds);
 
     return ImportResult(
       created: created,
@@ -439,18 +451,18 @@ class ImportExportRepository {
     );
   }
 
-  Future<void> _rebuildLookupIndex() async {
-    final leads = await _leads.queryLeads(
-      const LeadFilter(includeArchived: true),
-    );
-    final phonesByLeadId = <String, List<LeadPhone>>{};
-    for (final lead in leads) {
-      phonesByLeadId[lead.id] = await _leads.getPhonesForLead(lead.id);
+  Future<void> _upsertLookupForLeadIds(Set<String> leadIds) async {
+    for (final id in leadIds) {
+      try {
+        final lead = await _leads.getLeadById(id);
+        if (lead == null) continue;
+        final phones = await _leads.getPhonesForLead(id);
+        await _lookup.upsertLead(lead: lead, phones: phones);
+      } catch (e) {
+        // Best-effort — a lookup index failure must never block the import.
+        // The index can be rebuilt the next time a lead is edited.
+      }
     }
-    await _lookup.rebuildIndex(
-      leads: leads,
-      phonesByLeadId: phonesByLeadId,
-    );
   }
 
   // ── Conflict detection (public for wizard) ────────────────────────────────
