@@ -114,6 +114,29 @@ void main() {
           await repo.findDuplicatesByPhones(['+251999999999']);
       expect(dupes, isEmpty);
     });
+
+    test('detects duplicate via last-9 digit fallback', () async {
+      final existing = await seedLead(e164s: ['+251911000001']);
+      final dupes = await repo.findDuplicatesByPhones(['0911000001']);
+      expect(dupes.length, 1);
+      expect(dupes.first.id, existing.id);
+    });
+  });
+
+  group('mapPhonesToLeads', () {
+    test('maps local and E.164 forms to the same lead', () async {
+      final existing = await seedLead(
+        name: 'Caller',
+        e164s: ['+251911000001'],
+      );
+      final mapped = await repo.mapPhonesToLeads([
+        '+251911000001',
+        '0911000001',
+      ]);
+      expect(mapped['+251911000001']?.id, existing.id);
+      expect(mapped['0911000001']?.id, existing.id);
+      expect(mapped['0911000001']?.name, 'Caller');
+    });
   });
 
   // ── mergeLead ─────────────────────────────────────────────────────────────
@@ -545,7 +568,39 @@ void main() {
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(RadioListTile<int>), findsNWidgets(2));
+      expect(find.byType(Radio<int>), findsNWidgets(2));
+      expect(find.text('Existing Lead'), findsOneWidget);
+      expect(find.text('Second Lead'), findsOneWidget);
+    });
+
+    testWidgets('call-origin shows Open existing instead of Review & merge',
+        (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: _dbOverrides(db),
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () => DuplicateDetectionDialog.show(
+                  context,
+                  draft: LeadDraft(name: 'From call'),
+                  duplicates: [fakeLead],
+                  canSaveAsSeparate: false,
+                  callOrigin: true,
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Number already saved'), findsOneWidget);
+      expect(find.textContaining('Open Existing Lead'), findsOneWidget);
+      expect(find.text('Review & merge'), findsOneWidget);
     });
   });
 
@@ -608,11 +663,11 @@ void main() {
       expect(find.text('Merge Lead'), findsOneWidget);
     });
 
-    testWidgets('displays existing and draft column headers', (tester) async {
+    testWidgets('displays existing and new column headers', (tester) async {
       await tester.pumpWidget(buildScreen());
       await tester.pumpAndSettle();
       expect(find.text('Existing'), findsWidgets);
-      expect(find.text('Draft'), findsWidgets);
+      expect(find.text('New'), findsWidgets);
     });
 
     testWidgets('shows both existing and draft phone in phone list',
@@ -638,7 +693,7 @@ void main() {
       await tester.pumpWidget(buildScreen());
       await tester.pumpAndSettle();
       expect(find.text('Keep existing'), findsOneWidget);
-      expect(find.text('Take from draft'), findsOneWidget);
+      expect(find.text('Replace with new'), findsOneWidget);
       expect(find.text('Merge all'), findsOneWidget);
     });
 
