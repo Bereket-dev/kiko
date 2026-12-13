@@ -8,6 +8,8 @@ import android.database.Cursor
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
@@ -22,11 +24,15 @@ import com.bereket.kiko.pigeon.RecordingFile
 import com.bereket.kiko.pigeon.RecordingFilesApi
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.Executors
 
 private const val TAG = "RecordingFilesApiImpl"
 private const val PREFS_NAME = "kiko_recording_prefs"
 private const val KEY_FOLDER_URI = "recordings_folder_uri"
 private const val LEAD_RECORDINGS_DIR = "lead_recordings"
+
+/** Cap MediaMetadataRetriever probes per scan so OEM trees cannot ANR. */
+private const val MAX_DURATION_PROBES_PER_SCAN = 24
 
 /**
  * Discovers OEM call recordings via MediaStore (works across devices) and
@@ -35,6 +41,13 @@ private const val LEAD_RECORDINGS_DIR = "lead_recordings"
 class RecordingFilesApiImpl(private val context: Context) : RecordingFilesApi {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "kiko-recordings-io").apply { isDaemon = true }
+    }
+
+    /** Remaining duration probes for the in-flight scan (background thread only). */
+    private var durationProbesRemaining = MAX_DURATION_PROBES_PER_SCAN
 
     private var folderPickerLauncher: ActivityResultLauncher<Uri?>? = null
     private var pendingPickCallback: ((Result<String?>) -> Unit)? = null
@@ -108,7 +121,17 @@ class RecordingFilesApiImpl(private val context: Context) : RecordingFilesApi {
         sinceTimestampMs: Long,
         callback: (Result<List<RecordingFile>>) -> Unit,
     ) {
-        callback(Result.success(queryAllRecordingsSince(sinceTimestampMs)))
+        // MediaStore / SAF walk + duration probes must not run on the UI thread
+        // or Android shows "Kiko isn't responding".
+        ioExecutor.execute {
+            val result = try {
+                Result.success(queryAllRecordingsSince(sinceTimestampMs))
+            } catch (e: Exception) {
+                Log.e(TAG, "getRecordingsSince failed: ${e.message}", e)
+                Result.failure(e)
+            }
+            mainHandler.post { callback(result) }
+        }
     }
 
     override fun importRecordingToLeadStorage(
@@ -117,14 +140,15 @@ class RecordingFilesApiImpl(private val context: Context) : RecordingFilesApi {
         fileKey: String,
         callback: (Result<String?>) -> Unit,
     ) {
-        callback(
-            try {
+        ioExecutor.execute {
+            val result = try {
                 Result.success(copyToLeadStorage(sourceUri, leadId, fileKey))
             } catch (e: Exception) {
                 Log.e(TAG, "importRecordingToLeadStorage failed: ${e.message}", e)
                 Result.success(null)
-            },
-        )
+            }
+            mainHandler.post { callback(result) }
+        }
     }
 
     override fun deleteLeadRecordings(leadId: String) {
@@ -255,6 +279,7 @@ class RecordingFilesApiImpl(private val context: Context) : RecordingFilesApi {
 
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun queryAllRecordingsSince(sinceTimestampMs: Long): List<RecordingFile> {
+        durationProbesRemaining = MAX_DURATION_PROBES_PER_SCAN
         val byUri = LinkedHashMap<String, RecordingFile>()
 
         if (hasAudioPermission()) {
@@ -458,6 +483,8 @@ class RecordingFilesApiImpl(private val context: Context) : RecordingFilesApi {
     }
 
     private fun probeDurationMs(uri: Uri): Long {
+        if (durationProbesRemaining <= 0) return 0L
+        durationProbesRemaining--
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, uri)

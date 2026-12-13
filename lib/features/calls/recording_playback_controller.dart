@@ -78,24 +78,18 @@ class RecordingPlaybackController
   Future<void> _init() async {
     try {
       final session = await AudioSession.instance;
-      await session.configure(
-        const AudioSessionConfiguration(
-          avAudioSessionCategory: AVAudioSessionCategory.playback,
-          avAudioSessionMode: AVAudioSessionMode.spokenAudio,
-          avAudioSessionCategoryOptions:
-              AVAudioSessionCategoryOptions.duckOthers,
-          androidAudioAttributes: AndroidAudioAttributes(
-            contentType: AndroidAudioContentType.speech,
-            usage: AndroidAudioUsage.media,
-          ),
-          androidAudioFocusGainType: AndroidAudioFocusGainType.gain,
-          androidWillPauseWhenDucked: true,
-        ),
-      );
+      // Media/music stream so playback level tracks the device volume
+      // controller (STREAM_MUSIC), not a separate in-app gain.
+      await session.configure(const AudioSessionConfiguration.music());
       _sessionReady = true;
     } catch (e) {
       debugPrint('AudioSession configure failed: $e');
     }
+
+    // Player gain stays at unity; loudness is entirely system media volume.
+    try {
+      await _player.setVolume(1.0);
+    } catch (_) {}
 
     _posSub = _player.positionStream.listen((pos) {
       if (!mounted) return;
@@ -159,7 +153,7 @@ class RecordingPlaybackController
       if (!_sessionReady) {
         try {
           final session = await AudioSession.instance;
-          await session.configure(const AudioSessionConfiguration.speech());
+          await session.configure(const AudioSessionConfiguration.music());
           _sessionReady = true;
         } catch (_) {}
       }
@@ -177,6 +171,11 @@ class RecordingPlaybackController
 
       _loadedLogicalUri = uri;
       _loadedFilePath = path;
+
+      // Keep player gain at 1.0 so hardware volume keys alone set loudness.
+      try {
+        await _player.setVolume(1.0);
+      } catch (_) {}
 
       // Required on Android so ExoPlayer can take audio focus after configure.
       try {

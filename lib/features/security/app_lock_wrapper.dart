@@ -13,15 +13,18 @@ import 'lock_screen.dart';
 //   • The app was just launched and a PIN is set.
 //
 // Auto-lock logic:
-//   • When the app is fully backgrounded ([AppLifecycleState.paused]), record
-//     the timestamp. Transient [hidden]/[inactive] states (dialer, picker,
-//     permission sheets, biometric UI) are ignored so in-app actions don't
-//     re-lock.
+//   • Arm the timer only when the app is [AppLifecycleState.hidden] (not
+//     visible). That is a real leave (Home / Recents / another app).
+//   • [paused] / [inactive] alone do NOT arm lock — ANR dialogs, biometric
+//     sheets, permission prompts, and other system UI pause without hiding
+//     and must not lock the session.
 //   • On resume, compare elapsed time to [AppSettings.autoLockTimeoutMs].
 //   • A timeout of 0 ms means "lock ASAP after a real background" — a short
 //     floor still filters flickers from system UI.
 //   • After unlock, a brief grace window absorbs biometric / system-UI resume
 //     churn so the lock screen does not immediately reappear.
+//   • Cold start and explicit "Lock now" still lock immediately when a PIN
+//     is set (security).
 //   • If no PIN is set, the wrapper is transparent (passes through).
 //
 // The [LockScreen] is shown as a full-screen overlay using [Stack] so the
@@ -89,16 +92,19 @@ class _AppLockWrapperState extends ConsumerState<AppLockWrapper>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
-      case AppLifecycleState.paused:
-        // Only a full background counts — not hidden/inactive flickers from
-        // dialer, pickers, share sheets, or biometric prompts.
-        _backgroundedAt = DateTime.now();
+      case AppLifecycleState.hidden:
+        // App is not visible — real background leave. Arm auto-lock timer.
+        _backgroundedAt ??= DateTime.now();
 
       case AppLifecycleState.resumed:
         _checkAutoLock();
 
-      case AppLifecycleState.hidden:
       case AppLifecycleState.inactive:
+      case AppLifecycleState.paused:
+        // Pause/inactive without hide = system UI (ANR, biometric, sheets).
+        // Do not arm auto-lock here.
+        break;
+
       case AppLifecycleState.detached:
         break;
     }

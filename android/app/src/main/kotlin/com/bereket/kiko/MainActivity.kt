@@ -1,5 +1,6 @@
 package com.bereket.kiko
 
+import android.media.AudioManager
 import android.view.WindowManager
 import com.bereket.kiko.bridge.KikoApplication
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -8,6 +9,13 @@ import io.flutter.plugin.common.MethodChannel
 
 // FlutterFragmentActivity is required by local_auth (BiometricPrompt needs a FragmentActivity).
 class MainActivity : FlutterFragmentActivity() {
+
+    override fun onResume() {
+        super.onResume()
+        // Route hardware volume keys to the media stream so the in-app
+        // recording player follows the device volume controller.
+        volumeControlStream = AudioManager.STREAM_MUSIC
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
