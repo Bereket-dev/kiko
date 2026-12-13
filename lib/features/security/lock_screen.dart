@@ -248,97 +248,113 @@ class _LockScreenState extends ConsumerState<LockScreen>
       body: SafeArea(
         child: AppContentContainer(
           maxWidth: 480,
-          child: Column(
-            children: [
-              const Spacer(flex: 2),
-
-              // App icon / lock icon
-              Icon(Icons.lock_outline_rounded, size: 56, color: cs.primary),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'Kiko is locked',
-                style: theme.textTheme.headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Enter your PIN to continue',
-                style: theme.textTheme.bodyMedium
-                    ?.copyWith(color: cs.onSurfaceVariant),
-              ),
-
-              const SizedBox(height: AppSpacing.xl),
-
-              // PIN dots (shake on wrong PIN)
-              AnimatedBuilder(
-                animation: _shakeAnimation,
-                builder: (context, child) {
-                  return Transform.translate(
-                    offset: Offset(_shakeAnimation.value, 0),
-                    child: child,
-                  );
-                },
-                child: _PinDots(
-                  length: _enteredDigits.length,
-                  isVerifying: _isVerifying,
-                ),
-              ),
-
-              const SizedBox(height: AppSpacing.md),
-
-              // Error / lockout message
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                child: _lockout.isLockedOut
-                    ? Padding(
-                        padding:
-                            const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-                        child: Text(
-                          _lockoutMessage ?? '',
-                          key: ValueKey(_lockoutMessage),
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(color: cs.error),
-                        ),
-                      )
-                    : (_errorMessage != null
-                        ? Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.xl),
-                            child: Text(
-                              _errorMessage!,
-                              key: ValueKey(_errorMessage),
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodySmall
-                                  ?.copyWith(color: cs.error),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxHeight < 640;
+              return Column(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        AppSpacing.lg,
+                        compact ? AppSpacing.lg : AppSpacing.xxl,
+                        AppSpacing.lg,
+                        AppSpacing.md,
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.lock_outline_rounded,
+                            size: compact ? 40 : 56,
+                            color: cs.primary,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Text(
+                            'Kiko is locked',
+                            style: theme.textTheme.headlineSmall
+                                ?.copyWith(fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            'Enter your PIN to continue',
+                            style: theme.textTheme.bodyMedium
+                                ?.copyWith(color: cs.onSurfaceVariant),
+                          ),
+                          SizedBox(
+                            height: compact ? AppSpacing.md : AppSpacing.xl,
+                          ),
+                          AnimatedBuilder(
+                            animation: _shakeAnimation,
+                            builder: (context, child) {
+                              return Transform.translate(
+                                offset: Offset(_shakeAnimation.value, 0),
+                                child: child,
+                              );
+                            },
+                            child: _PinDots(
+                              length: _enteredDigits.length,
+                              isVerifying: _isVerifying,
                             ),
-                          )
-                        : const SizedBox(height: 20, key: ValueKey('empty'))),
-              ),
-
-              const Spacer(flex: 1),
-
-              // Numeric keypad using AppKeypad
-              AppKeypad(
-                onDigit: _lockout.isLockedOut ? null : _onDigitPressed,
-                onBackspace: _lockout.isLockedOut ? null : _onBackspace,
-                onBiometric: _lockout.isLockedOut ? null : _tryBiometric,
-                // Only disable for biometric sheet — PIN verify keeps keypad look
-                // snappy while hashing runs off-isolate.
-                isBusy: _isBusy,
-              ),
-
-              const Spacer(flex: 1),
-
-              // Forgot PIN
-              if (widget.showForgotPin)
-                TextButton(
-                  onPressed: _isBusy ? null : _onForgotPin,
-                  child: const Text('Forgot PIN'),
-                ),
-
-              const SizedBox(height: AppSpacing.lg),
-            ],
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 200),
+                            child: _lockout.isLockedOut
+                                ? Text(
+                                    _lockoutMessage ?? '',
+                                    key: ValueKey(_lockoutMessage),
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.bodySmall
+                                        ?.copyWith(color: cs.error),
+                                  )
+                                : (_errorMessage != null
+                                    ? Text(
+                                        _errorMessage!,
+                                        key: ValueKey(_errorMessage),
+                                        textAlign: TextAlign.center,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(color: cs.error),
+                                      )
+                                    : const SizedBox(
+                                        height: 20,
+                                        key: ValueKey('empty'),
+                                      )),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // Pin keypad to the bottom; scale down if the remaining
+                  // height is tight (fingerprint sheet / short devices).
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: (constraints.maxHeight * 0.55).clamp(160.0, 340.0),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SizedBox(
+                        width: constraints.maxWidth,
+                        child: AppKeypad(
+                          onDigit:
+                              _lockout.isLockedOut ? null : _onDigitPressed,
+                          onBackspace:
+                              _lockout.isLockedOut ? null : _onBackspace,
+                          onBiometric:
+                              _lockout.isLockedOut ? null : _tryBiometric,
+                          isBusy: _isBusy,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (widget.showForgotPin)
+                    TextButton(
+                      onPressed: _isBusy ? null : _onForgotPin,
+                      child: const Text('Forgot PIN'),
+                    ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
+              );
+            },
           ),
         ),
       ),

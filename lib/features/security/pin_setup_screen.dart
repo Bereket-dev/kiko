@@ -139,80 +139,91 @@ class _PinSetupScreenState extends ConsumerState<PinSetupScreen> {
       body: SafeArea(
         child: AppContentContainer(
           maxWidth: 480,
-          child: Column(
-            children: [
-              const Spacer(flex: 2),
-
-              Icon(
-                _isConfirmStep
-                    ? Icons.lock_outline_rounded
-                    : Icons.lock_open_outlined,
-                size: 56,
-                color: cs.primary,
-              ),
-              const SizedBox(height: AppSpacing.md),
-
-              Text(
-                _title,
-                style: theme.textTheme.headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-                child: Text(
-                  _subtitle,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: cs.onSurfaceVariant),
-                ),
-              ),
-
-              const SizedBox(height: AppSpacing.xl),
-
-              // PIN dots
-              _PinDots(length: _entered.length),
-
-              const SizedBox(height: AppSpacing.md),
-
-              // Error message
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                child: _errorMessage != null
-                    ? Padding(
-                        key: ValueKey(_errorMessage),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.xl),
-                        child: Text(
-                          _errorMessage!,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(color: cs.error),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxHeight < 640;
+              return Column(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        AppSpacing.lg,
+                        compact ? AppSpacing.lg : AppSpacing.xxl,
+                        AppSpacing.lg,
+                        AppSpacing.md,
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(
+                            _isConfirmStep
+                                ? Icons.lock_outline_rounded
+                                : Icons.lock_open_outlined,
+                            size: compact ? 40 : 56,
+                            color: cs.primary,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Text(
+                            _title,
+                            style: theme.textTheme.headlineSmall
+                                ?.copyWith(fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            _subtitle,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodyMedium
+                                ?.copyWith(color: cs.onSurfaceVariant),
+                          ),
+                          SizedBox(
+                            height: compact ? AppSpacing.md : AppSpacing.xl,
+                          ),
+                          _PinDots(length: _entered.length),
+                          const SizedBox(height: AppSpacing.md),
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 200),
+                            child: _errorMessage != null
+                                ? Text(
+                                    _errorMessage!,
+                                    key: ValueKey(_errorMessage),
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.bodySmall
+                                        ?.copyWith(color: cs.error),
+                                  )
+                                : const SizedBox(
+                                    height: 20,
+                                    key: ValueKey('empty'),
+                                  ),
+                          ),
+                          if (_isSaving)
+                            const Padding(
+                              padding: EdgeInsets.only(top: AppSpacing.sm),
+                              child: LinearProgressIndicator(),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight:
+                          (constraints.maxHeight * 0.55).clamp(160.0, 340.0),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SizedBox(
+                        width: constraints.maxWidth,
+                        child: AppKeypad(
+                          onDigit: _isSaving ? null : _onDigitPressed,
+                          onBackspace: _isSaving ? null : _onBackspace,
                         ),
-                      )
-                    : const SizedBox(height: 20, key: ValueKey('empty')),
-              ),
-
-              if (_isSaving)
-                const Padding(
-                  padding: EdgeInsets.only(top: AppSpacing.sm),
-                  child: LinearProgressIndicator(),
-                ),
-
-              const Spacer(flex: 1),
-
-              // Numeric keypad using AppKeypad
-              AppKeypad(
-                onDigit: _isSaving ? null : _onDigitPressed,
-                onBackspace: _isSaving ? null : _onBackspace,
-              ),
-
-              const Spacer(flex: 1),
-
-              // Step indicator
-              _StepIndicator(step: _isConfirmStep ? 2 : 1),
-              const SizedBox(height: AppSpacing.lg),
-            ],
+                      ),
+                    ),
+                  ),
+                  _StepIndicator(step: _isConfirmStep ? 2 : 1),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
+              );
+            },
           ),
         ),
       ),
