@@ -11,6 +11,7 @@ import '../../core/theme/app_tokens.dart';
 import '../../core/utils/date_display.dart';
 import '../../core/widgets/app_card.dart';
 import 'cloud_device_service.dart';
+import 'cloud_error_messages.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DevicesScreen
@@ -72,7 +73,7 @@ class _DevicesScreenState extends ConsumerState<DevicesScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = friendlyCloudError(e);
         _loading = false;
       });
     }
@@ -132,8 +133,41 @@ class _DevicesScreenState extends ConsumerState<DevicesScreen> {
 
     final settings = ref.read(appSettingsProvider);
     final deviceId = await settings.getOrCreateDeviceId();
-    final email = settings.cloudUserEmail ?? user.email ?? '';
 
+    // Spark path: Auth session is enough — skip email OTP (needs Functions).
+    if (!CloudDeviceService.emailOtpRequired) {
+      try {
+        final deviceName = Platform.isAndroid
+            ? 'Android Device'
+            : (Platform.isIOS ? 'iPhone' : 'Mobile Device');
+        await _deviceService.registerDevice(
+          userId: user.uid,
+          deviceId: deviceId,
+          deviceName: deviceName,
+        );
+        await _load();
+      } on DeviceAlreadyRegisteredException {
+        await _load();
+      } on MaxDevicesException {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Maximum of ${CloudDeviceService.maxDevices} devices reached. '
+              'Remove a device first.',
+            ),
+          ),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to add device: ${friendlyCloudError(e)}')),
+        );
+      }
+      return;
+    }
+
+    final email = settings.cloudUserEmail ?? user.email ?? '';
     if (!mounted) return;
 
     final registered = await showDialog<bool>(
@@ -170,29 +204,47 @@ class _DevicesScreenState extends ConsumerState<DevicesScreen> {
     if (_loading) {
       body = const Center(child: CircularProgressIndicator());
     } else if (_error != null) {
-      body = Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.error_outline,
-                  size: 48, color: theme.colorScheme.error),
-              const SizedBox(height: 12),
-              Text(
-                _error!,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium,
+      body = LayoutBuilder(
+        builder: (context, constraints) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints:
+                  BoxConstraints(minHeight: constraints.maxHeight - 48),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.cloud_off_outlined,
+                        size: 48, color: theme.colorScheme.error),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Couldn’t load devices',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      friendlyCloudError(_error!),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    FilledButton.icon(
+                      onPressed: _load,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Retry'),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: _load,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       );
     } else if (_devices == null || _devices!.isEmpty) {
       body = Center(

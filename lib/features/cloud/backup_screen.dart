@@ -1,19 +1,22 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../app/providers.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/theme/app_tokens.dart';
 import 'cloud_backup_service.dart';
+import 'cloud_error_messages.dart';
 import 'e2e_key_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BackupScreen
+// BackupScreen — Spark option 1: local encrypted export / import
 // ─────────────────────────────────────────────────────────────────────────────
 
 class BackupScreen extends ConsumerStatefulWidget {
@@ -29,6 +32,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   List<BackupEntry> _history = [];
   bool _historyLoading = false;
   bool _backingUp = false;
+  bool _restoring = false;
 
   static final _dtFormat = DateFormat('d MMM yyyy, HH:mm');
 
@@ -44,17 +48,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     _loadHistory();
   }
 
-  // ── History loading ───────────────────────────────────────────────────────
-
   Future<void> _loadHistory() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
     if (!mounted) return;
     setState(() => _historyLoading = true);
 
     try {
-      final entries = await _backupService.listBackups(user.uid);
+      final entries = await _backupService.listBackups();
       if (!mounted) return;
       setState(() {
         _history = entries.take(3).toList();
@@ -66,8 +65,6 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     }
   }
 
-  // ── Backup now ────────────────────────────────────────────────────────────
-
   Future<void> _backupNow() async {
     if (_backingUp) return;
     setState(() => _backingUp = true);
@@ -77,49 +74,95 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
       if (!mounted) return;
 
-      final message = switch (result) {
-        BackupSuccess(:final sizeBytes) =>
-          'Backup complete (${_formatSize(sizeBytes)})',
-        BackupSkipped() => 'Up to date — nothing to back up',
-        BackupFailed(:final reason) => 'Backup failed: $reason',
-      };
-
-      final isError = result is BackupFailed;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: isError
-              ? Theme.of(context).colorScheme.errorContainer
-              : null,
-        ),
-      );
-
-      if (!isError) await _loadHistory();
+      switch (result) {
+        case BackupSuccess(:final sizeBytes, :final filePath):
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Backup ready (${_formatSize(sizeBytes)})'),
+            ),
+          );
+          await SharePlus.instance.share(
+            ShareParams(
+              files: [XFile(filePath, mimeType: 'application/octet-stream')],
+              subject: 'Kiko encrypted backup',
+              text: 'Encrypted Kiko backup. Keep your recovery code safe.',
+            ),
+          );
+          await _loadHistory();
+        case BackupSkipped():
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Up to date — nothing to back up')),
+          );
+        case BackupFailed(:final reason):
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Backup failed: ${friendlyCloudError(reason)}'),
+              backgroundColor: Theme.of(context).colorScheme.errorContainer,
+            ),
+          );
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Backup failed: $e')),
+        SnackBar(
+          content: Text('Backup failed: ${friendlyCloudError(e)}'),
+        ),
       );
     } finally {
       if (mounted) setState(() => _backingUp = false);
     }
   }
 
-  // ── Restore flow ──────────────────────────────────────────────────────────
-
   Future<void> _restoreEntry(BackupEntry entry) async {
+    await _restoreWithSource(filePath: entry.path, label: entry.timestamp);
+  }
+
+  Future<void> _restoreFromFile() async {
+    final picked = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['enc'],
+      withData: true,
+      allowMultiple: false,
+    );
+    if (picked == null || picked.files.isEmpty) return;
+
+    final file = picked.files.first;
+    final blob = file.bytes;
+    final path = file.path;
+    if ((blob == null || blob.isEmpty) && (path == null || path.isEmpty)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not read the selected backup file')),
+      );
+      return;
+    }
+
+    await _restoreWithSource(
+      filePath: path,
+      blob: blob == null ? null : Uint8List.fromList(blob),
+      label: null,
+    );
+  }
+
+  Future<void> _restoreWithSource({
+    String? filePath,
+    Uint8List? blob,
+    DateTime? label,
+  }) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
+    if (_restoring) return;
 
-    // Step 1: Confirmation dialog.
+    final when = label != null
+        ? _dtFormat.format(label.toLocal())
+        : 'the selected file';
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Restore backup?'),
         content: Text(
-          'This will replace ALL current data with the backup from '
-          '${_dtFormat.format(entry.timestamp.toLocal())}.\n\n'
+          'This will replace ALL current data with the backup from $when.\n\n'
           'This action cannot be undone.',
         ),
         actions: [
@@ -139,7 +182,6 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     );
     if (confirmed != true || !mounted) return;
 
-    // Step 2: Recovery code dialog.
     final recoveryCode = await showDialog<String>(
       context: context,
       barrierDismissible: false,
@@ -147,13 +189,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     );
     if (recoveryCode == null || !mounted) return;
 
-    // Step 3: Unwrap the data key using the recovery code.
+    setState(() => _restoring = true);
+
     Uint8List dataKey;
     try {
       final settings = ref.read(appSettingsProvider);
       final keyService = E2EKeyService(settings);
 
-      // Prefer Firestore keystore (authoritative); fall back to local copy.
       Uint8List? wrappedBlob =
           await keyService.fetchWrappedKeyFromFirestore(user.uid);
       if (wrappedBlob == null) {
@@ -174,24 +216,25 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       await keyService.storeDataKey(dataKey);
     } on InvalidRecoveryCodeException {
       if (!mounted) return;
+      setState(() => _restoring = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Invalid recovery code')),
       );
       return;
     } catch (e) {
       if (!mounted) return;
+      setState(() => _restoring = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Failed to unwrap key: $e')),
       );
       return;
     }
 
-    // Step 4: Restore.
     try {
       await _backupService.restoreBackup(
-        userId: user.uid,
-        storagePath: entry.path,
         dataKey: dataKey,
+        filePath: filePath,
+        blob: blob,
       );
 
       if (!mounted) return;
@@ -203,18 +246,16 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Restore failed: $e')),
       );
+    } finally {
+      if (mounted) setState(() => _restoring = false);
     }
   }
-
-  // ── Helpers ────────────────────────────────────────────────────────────────
 
   static String _formatSize(int bytes) {
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
-
-  // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
@@ -228,7 +269,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             DateTime.fromMillisecondsSinceEpoch(lastBackupMs).toLocal())
         : 'Never';
     final nextBackupLabel = settings.backupEnabled
-        ? 'Daily at 2:00 AM'
+        ? 'Daily on this device'
         : 'Manual only';
 
     return Scaffold(
@@ -236,11 +277,19 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       body: ListView(
         padding: AppSpacing.screenPadding,
         children: [
-          // ── Backup Status card ────────────────────────────────────────────
           AppSectionCard(
             header: 'BACKUP STATUS',
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Text(
+                  'Encrypted backups are saved on this device. Share a copy to '
+                  'Drive, Files, or email — cloud Storage is not used on the free plan.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
                 _StatusRow(
                   icon: Icons.history_outlined,
                   label: 'Last Backup',
@@ -252,7 +301,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     color: cs.outlineVariant.withValues(alpha: 0.5)),
                 _StatusRow(
                   icon: Icons.schedule_outlined,
-                  label: 'Next Backup',
+                  label: 'Automatic',
                   value: nextBackupLabel,
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -266,8 +315,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                             height: 18,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(Icons.backup_outlined),
-                    label: Text(_backingUp ? 'Backing up…' : 'Back Up Now'),
+                        : const Icon(Icons.ios_share_outlined),
+                    label: Text(
+                      _backingUp ? 'Exporting…' : 'Export & Share Backup',
+                    ),
                   ),
                 ),
               ],
@@ -276,46 +327,24 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
           const SizedBox(height: AppSpacing.md),
 
-          // ── Settings ──────────────────────────────────────────────────────
           AppSectionCard(
             header: 'SETTINGS',
             child: Column(
               children: [
                 _ToggleRow(
-                  icon: Icons.cloud_sync_outlined,
+                  icon: Icons.phone_android_outlined,
                   title: 'Automatic Backup',
-                  subtitle: 'Back up daily in the background',
+                  subtitle: 'Save an encrypted copy on this device daily',
                   value: settings.backupEnabled,
                   onChanged: (v) async {
                     await settings.setBackupEnabled(v);
                     if (v) {
-                      await CloudBackupService.schedulePeriodicBackup(
-                        wifiOnly: settings.backupWifiOnly,
-                      );
+                      await CloudBackupService.schedulePeriodicBackup();
                     } else {
                       await CloudBackupService.cancelPeriodicBackup();
                     }
                     setState(() {});
                   },
-                ),
-                Divider(
-                    height: 1,
-                    indent: AppSpacing.lg + 30,
-                    color: cs.outlineVariant.withValues(alpha: 0.5)),
-                _ToggleRow(
-                  icon: Icons.wifi_outlined,
-                  title: 'Wi-Fi Only',
-                  subtitle: 'Only run automatic backup on Wi-Fi',
-                  value: settings.backupWifiOnly,
-                  onChanged: settings.backupEnabled
-                      ? (v) async {
-                          await settings.setBackupWifiOnly(v);
-                          await CloudBackupService.schedulePeriodicBackup(
-                            wifiOnly: v,
-                          );
-                          setState(() {});
-                        }
-                      : null,
                 ),
               ],
             ),
@@ -323,7 +352,6 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
           const SizedBox(height: AppSpacing.md),
 
-          // ── Backup History ────────────────────────────────────────────────
           if (_historyLoading)
             const Padding(
               padding: EdgeInsets.all(AppSpacing.lg),
@@ -331,7 +359,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             )
           else if (_history.isNotEmpty)
             AppSectionCard(
-              header: 'BACKUP HISTORY',
+              header: 'ON THIS DEVICE',
               child: Column(
                 children: [
                   for (int i = 0; i < _history.length; i++) ...[
@@ -342,7 +370,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                           color: cs.outlineVariant.withValues(alpha: 0.5)),
                     _BackupHistoryTile(
                       entry: _history[i],
-                      onRestore: () => _restoreEntry(_history[i]),
+                      onRestore: _restoring
+                          ? null
+                          : () => _restoreEntry(_history[i]),
                     ),
                   ],
                 ],
@@ -351,18 +381,22 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
           const SizedBox(height: AppSpacing.md),
 
-          // ── Restore CTA ───────────────────────────────────────────────────
-          if (!_historyLoading && _history.isNotEmpty)
-            OutlinedButton.icon(
-              icon: const Icon(Icons.restore_rounded),
-              label: const Text('Restore from Backup'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(48),
-              ),
-              onPressed: _history.isNotEmpty
-                  ? () => _restoreEntry(_history.first)
-                  : null,
+          OutlinedButton.icon(
+            icon: _restoring
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.folder_open_outlined),
+            label: Text(
+              _restoring ? 'Restoring…' : 'Restore from File',
             ),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+            onPressed: _restoring ? null : _restoreFromFile,
+          ),
 
           const SizedBox(height: AppSpacing.xl),
         ],
@@ -422,7 +456,7 @@ class _StatusRow extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// _ToggleRow — settings toggle matching backup-restore-light.html
+// _ToggleRow
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _ToggleRow extends StatelessWidget {
@@ -496,7 +530,7 @@ class _BackupHistoryTile extends StatelessWidget {
   });
 
   final BackupEntry entry;
-  final VoidCallback onRestore;
+  final VoidCallback? onRestore;
 
   static final _dtFormat = DateFormat('d MMM yyyy, HH:mm');
 
@@ -516,7 +550,7 @@ class _BackupHistoryTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Row(
         children: [
-          Icon(Icons.cloud_done_outlined, size: 22, color: cs.primary),
+          Icon(Icons.lock_outline, size: 22, color: cs.primary),
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
@@ -551,9 +585,6 @@ class _BackupHistoryTile extends StatelessWidget {
 // _RecoveryCodeDialog
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Prompts the user for their recovery code.
-/// Returns the entered code string on "Restore", null on cancel.
-/// The caller is responsible for key-unwrapping and showing errors.
 class _RecoveryCodeDialog extends StatefulWidget {
   const _RecoveryCodeDialog();
 

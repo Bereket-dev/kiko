@@ -4,15 +4,16 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:drift/drift.dart' show InsertMode, OrderingTerm, Value;
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../../core/db/database.dart';
 import '../../core/settings/app_settings.dart';
+import 'cloud_error_messages.dart';
 import 'e2e_key_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -22,14 +23,21 @@ import 'e2e_key_service.dart';
 sealed class BackupResult {
   const BackupResult._();
 
-  factory BackupResult.success({required int sizeBytes}) = BackupSuccess;
+  factory BackupResult.success({
+    required int sizeBytes,
+    required String filePath,
+  }) = BackupSuccess;
   factory BackupResult.skipped() = BackupSkipped;
   factory BackupResult.failed(String reason) = BackupFailed;
 }
 
 class BackupSuccess extends BackupResult {
-  const BackupSuccess({required this.sizeBytes}) : super._();
+  const BackupSuccess({
+    required this.sizeBytes,
+    required this.filePath,
+  }) : super._();
   final int sizeBytes;
+  final String filePath;
 }
 
 class BackupSkipped extends BackupResult {
@@ -42,7 +50,7 @@ class BackupFailed extends BackupResult {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// BackupEntry  (metadata for a single stored backup file)
+// BackupEntry  (metadata for a single local backup file)
 // ─────────────────────────────────────────────────────────────────────────────
 
 class BackupEntry {
@@ -58,7 +66,7 @@ class BackupEntry {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CloudBackupService
+// CloudBackupService — Spark option 1: local encrypted export / import
 // ─────────────────────────────────────────────────────────────────────────────
 
 class CloudBackupService {
@@ -74,20 +82,19 @@ class CloudBackupService {
   final AppSettings _settings;
   final E2EKeyService _keyService;
 
-  /// WorkManager unique name / task name for the daily backup job.
+  /// WorkManager unique name / task name for the daily local backup job.
   static const String backupTaskUniqueName = 'kiko_backup';
   static const String backupTaskName = 'kikoBackupTask';
 
-  // Maximum backups to retain per user.
   static const int _maxBackups = 3;
-
-  // AES-256-GCM: 12-byte nonce, 16-byte tag.
   static const int _nonceLength = 12;
+  static const String _backupsFolderName = 'backups';
 
   // ── runBackup ─────────────────────────────────────────────────────────────
 
-  /// Performs a full encrypted backup to Firebase Storage via a short-lived
-  /// signed upload URL from the `getUploadUrl` Cloud Function.
+  /// Builds an encrypted `.enc` backup on device (no Firebase Storage).
+  ///
+  /// Returns the local [BackupSuccess.filePath] so the UI can share/export it.
   Future<BackupResult> runBackup({bool force = false}) async {
     try {
       if (!_settings.backupEnabled && !force) {
@@ -259,60 +266,59 @@ class CloudBackupService {
         ..setRange(nonce.length + ciphertext.length,
             nonce.length + ciphertext.length + tag.length, tag);
 
-      // ── 6. Upload via signed URL ──────────────────────────────────────────
+      // ── 6. Write local encrypted file ─────────────────────────────────────
 
       final timestampMs = now.millisecondsSinceEpoch;
       final filename = '$timestampMs.enc';
-      final upload = await _getUploadUrl(user.uid, filename);
-      await _httpPut(upload.uploadUrl, blob);
-      final storagePath = upload.storagePath;
+      final dir = await _backupsDirectory();
+      final filePath = p.join(dir.path, filename);
+      await File(filePath).writeAsBytes(blob, flush: true);
 
-      // ── 7. Trim old backups ───────────────────────────────────────────────
+      // ── 7. Trim old local backups ─────────────────────────────────────────
 
-      await _trimOldBackups(user.uid);
+      await _trimOldBackups();
 
       // ── 8. Persist metadata ───────────────────────────────────────────────
 
       await _settings.setLastBackupMs(timestampMs);
       await _settings.setLastBackupHash(newHash);
 
-      // Ignore unused local — storagePath kept for clarity/debugging.
-      assert(storagePath.isNotEmpty);
-
-      return BackupResult.success(sizeBytes: blob.length);
+      return BackupResult.success(sizeBytes: blob.length, filePath: filePath);
     } catch (e, stack) {
       // ignore: avoid_print
       print('[CloudBackupService] runBackup failed: $e\n$stack');
-      return BackupResult.failed(e.toString());
+      return BackupResult.failed(friendlyCloudError(e));
     }
   }
 
   // ── listBackups ───────────────────────────────────────────────────────────
 
-  /// Lists all encrypted backup files stored for [userId], sorted newest first.
-  Future<List<BackupEntry>> listBackups(String userId) async {
-    final ref = FirebaseStorage.instance.ref().child('users/$userId/backups');
-    final ListResult result = await ref.listAll();
+  /// Lists encrypted backups in the app documents folder, newest first.
+  Future<List<BackupEntry>> listBackups() async {
+    final dir = await _backupsDirectory();
+    if (!await dir.exists()) return [];
 
     final entries = <BackupEntry>[];
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is! File) continue;
+      final name = p.basename(entity.path);
+      if (!name.endsWith('.enc')) continue;
 
-    for (final item in result.items) {
       try {
-        final meta = await item.getMetadata();
-        final fileName = item.name;
-        final tsStr = fileName.replaceAll('.enc', '');
+        final tsStr = name.replaceAll('.enc', '');
         final tsMs = int.tryParse(tsStr);
+        final stat = await entity.stat();
         final timestamp = tsMs != null
             ? DateTime.fromMillisecondsSinceEpoch(tsMs, isUtc: true)
-            : (meta.updated ?? meta.timeCreated ?? DateTime.now().toUtc());
+            : stat.modified.toUtc();
 
         entries.add(BackupEntry(
-          path: item.fullPath,
+          path: entity.path,
           timestamp: timestamp,
-          sizeBytes: meta.size ?? 0,
+          sizeBytes: stat.size,
         ));
       } catch (_) {
-        // Skip items whose metadata cannot be retrieved.
+        // Skip unreadable files.
       }
     }
 
@@ -322,24 +328,89 @@ class CloudBackupService {
 
   // ── restoreBackup ─────────────────────────────────────────────────────────
 
-  /// Downloads the backup at [storagePath] via a signed URL, decrypts it using
-  /// [dataKey], decompresses it, and restores leads + phones + sections in a
-  /// single Drift transaction (all existing leads are wiped first).
+  /// Restores from a local `.enc` file path and/or raw [blob] bytes.
   Future<void> restoreBackup({
-    required String userId,
-    required String storagePath,
     required Uint8List dataKey,
+    String? filePath,
+    Uint8List? blob,
   }) async {
-    // ── Download via signed URL ───────────────────────────────────────────
-
-    final downloadUrl = await _getDownloadUrl(userId, storagePath);
-    final blob = await _httpGet(downloadUrl);
-    if (blob.isEmpty) {
-      throw StateError('Downloaded backup is empty: $storagePath');
+    final bytes = blob ??
+        (filePath != null ? await File(filePath).readAsBytes() : null);
+    if (bytes == null || bytes.isEmpty) {
+      throw StateError('Backup file is empty or missing');
     }
 
-    // ── Decrypt ───────────────────────────────────────────────────────────
+    await _restoreFromBlob(bytes, dataKey);
+  }
 
+  /// Deletes all local encrypted backup files (e.g. on account wipe).
+  Future<void> clearLocalBackups() async {
+    try {
+      final dir = await _backupsDirectory();
+      if (!await dir.exists()) return;
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is File) {
+          await entity.delete();
+        }
+      }
+    } catch (_) {
+      // Best-effort.
+    }
+  }
+
+  // ── schedulePeriodicBackup ────────────────────────────────────────────────
+
+  /// Computes the SHA-256 hex hash of a backup snapshot [backupMap].
+  static Future<String> computeSnapshotHash(
+      Map<String, dynamic> backupMap) async {
+    final jsonString = jsonEncode(backupMap);
+    final jsonBytes = Uint8List.fromList(utf8.encode(jsonString));
+
+    final sha256 = Sha256();
+    final hashSink = sha256.newHashSink();
+    hashSink.add(jsonBytes);
+    hashSink.close();
+    final hashBytes = await hashSink.hash();
+    return hashBytes.bytes
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+  }
+
+  /// Registers a daily local backup task (no network required).
+  ///
+  /// [wifiOnly] is kept for API compatibility but ignored — local export does
+  /// not use the network.
+  static Future<void> schedulePeriodicBackup({bool wifiOnly = true}) async {
+    await Workmanager().registerPeriodicTask(
+      backupTaskUniqueName,
+      backupTaskName,
+      frequency: const Duration(hours: 24),
+      constraints: Constraints(
+        networkType: NetworkType.notRequired,
+        requiresCharging: false,
+      ),
+      existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
+      tag: backupTaskUniqueName,
+    );
+  }
+
+  /// Cancels the scheduled periodic backup task.
+  static Future<void> cancelPeriodicBackup() async {
+    await Workmanager().cancelByUniqueName(backupTaskUniqueName);
+  }
+
+  // ── Private helpers ───────────────────────────────────────────────────────
+
+  Future<Directory> _backupsDirectory() async {
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory(p.join(docs.path, _backupsFolderName));
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
+  Future<void> _restoreFromBlob(Uint8List blob, Uint8List dataKey) async {
     if (blob.length <= _nonceLength + 16) {
       throw StateError(
           'Backup file too small to be valid (${blob.length} bytes).');
@@ -362,20 +433,14 @@ class CloudBackupService {
       await aesGcm.decrypt(secretBox, secretKey: secretKey),
     );
 
-    // ── Decompress ────────────────────────────────────────────────────────
-
     final jsonBytes =
         Uint8List.fromList(GZipDecoder().decodeBytes(compressed));
     final jsonString = utf8.decode(jsonBytes);
     final Map<String, dynamic> backupMap =
         jsonDecode(jsonString) as Map<String, dynamic>;
 
-    // ── Parse ─────────────────────────────────────────────────────────────
-
-    final leadsRaw =
-        (backupMap['leads'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
-
-    // ── Restore in a single transaction ──────────────────────────────────
+    final leadsRaw = (backupMap['leads'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>();
 
     await _db.transaction(() async {
       await _db.delete(_db.leads).go();
@@ -431,128 +496,6 @@ class CloudBackupService {
     });
   }
 
-  // ── schedulePeriodicBackup ────────────────────────────────────────────────
-
-  /// Computes the SHA-256 hex hash of a backup snapshot [backupMap].
-  ///
-  /// The hash is used for the skip-if-unchanged check: before uploading a new
-  /// backup, [runBackup] compares [computeSnapshotHash] against the previously
-  /// stored hash. When they match, the upload is skipped.
-  ///
-  /// Exposed as a static method so it can be unit-tested independently of
-  /// Firebase Auth / Storage.
-  static Future<String> computeSnapshotHash(Map<String, dynamic> backupMap) async {
-    final jsonString = jsonEncode(backupMap);
-    final jsonBytes = Uint8List.fromList(utf8.encode(jsonString));
-
-    final sha256 = Sha256();
-    final hashSink = sha256.newHashSink();
-    hashSink.add(jsonBytes);
-    hashSink.close();
-    final hashBytes = await hashSink.hash();
-    return hashBytes.bytes
-        .map((b) => b.toRadixString(16).padLeft(2, '0'))
-        .join();
-  }
-
-  /// Registers a WorkManager periodic task that fires every 24 hours on a
-  /// connected network (Wi-Fi only when [wifiOnly] is true).
-  static Future<void> schedulePeriodicBackup({bool wifiOnly = true}) async {    await Workmanager().registerPeriodicTask(
-      backupTaskUniqueName,
-      backupTaskName,
-      frequency: const Duration(hours: 24),
-      constraints: Constraints(
-        networkType:
-            wifiOnly ? NetworkType.unmetered : NetworkType.connected,
-        requiresCharging: false,
-      ),
-      existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
-      tag: backupTaskUniqueName,
-    );
-  }
-
-  /// Cancels the scheduled periodic backup task.
-  static Future<void> cancelPeriodicBackup() async {
-    await Workmanager().cancelByUniqueName(backupTaskUniqueName);
-  }
-
-  // ── Private helpers ───────────────────────────────────────────────────────
-
-  Future<({String uploadUrl, String storagePath})> _getUploadUrl(
-    String userId,
-    String filename,
-  ) async {
-    final callable = FirebaseFunctions.instance.httpsCallable('getUploadUrl');
-    final result = await callable.call<dynamic>({
-      'userId': userId,
-      'filename': filename,
-    });
-    final data = _asMap(result.data);
-    final uploadUrl = data['uploadUrl'] as String?;
-    final storagePath = data['storagePath'] as String?;
-    if (uploadUrl == null || storagePath == null) {
-      throw StateError('getUploadUrl: missing uploadUrl/storagePath');
-    }
-    return (uploadUrl: uploadUrl, storagePath: storagePath);
-  }
-
-  Future<String> _getDownloadUrl(String userId, String storagePath) async {
-    final callable =
-        FirebaseFunctions.instance.httpsCallable('getDownloadUrl');
-    final result = await callable.call<dynamic>({
-      'userId': userId,
-      'storagePath': storagePath,
-    });
-    final data = _asMap(result.data);
-    final downloadUrl = data['downloadUrl'] as String?;
-    if (downloadUrl == null) {
-      throw StateError('getDownloadUrl: missing downloadUrl');
-    }
-    return downloadUrl;
-  }
-
-  static Map<String, dynamic> _asMap(dynamic data) {
-    if (data is Map) {
-      return data.map((k, v) => MapEntry(k.toString(), v));
-    }
-    return {};
-  }
-
-  static Future<void> _httpPut(String url, Uint8List body) async {
-    final client = HttpClient();
-    try {
-      final request = await client.putUrl(Uri.parse(url));
-      request.headers.set(HttpHeaders.contentTypeHeader, 'application/octet-stream');
-      request.headers.contentLength = body.length;
-      request.add(body);
-      final response = await request.close();
-      await response.drain<void>();
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw StateError('Upload failed with HTTP ${response.statusCode}');
-      }
-    } finally {
-      client.close(force: true);
-    }
-  }
-
-  static Future<Uint8List> _httpGet(String url) async {
-    final client = HttpClient();
-    try {
-      final request = await client.getUrl(Uri.parse(url));
-      final response = await request.close();
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw StateError('Download failed with HTTP ${response.statusCode}');
-      }
-      final builder = BytesBuilder(copy: false);
-      await for (final chunk in response) {
-        builder.add(chunk);
-      }
-      return builder.takeBytes();
-    } finally {
-      client.close(force: true);
-    }
-  }
-
   static Uint8List _generateRandomBytes(int length) {
     final rng = Random.secure();
     return Uint8List.fromList(
@@ -570,16 +513,14 @@ class CloudBackupService {
     return DateTime.now().millisecondsSinceEpoch;
   }
 
-  Future<void> _trimOldBackups(String userId) async {
+  Future<void> _trimOldBackups() async {
     try {
-      final entries = await listBackups(userId);
+      final entries = await listBackups();
       if (entries.length <= _maxBackups) return;
 
       final toDelete = entries.sublist(_maxBackups);
       await Future.wait(
-        toDelete.map(
-          (e) => FirebaseStorage.instance.ref().child(e.path).delete(),
-        ),
+        toDelete.map((e) => File(e.path).delete()),
       );
     } catch (_) {
       // Trim failures are non-fatal; backup has already been stored.

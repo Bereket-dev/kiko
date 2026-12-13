@@ -1,9 +1,12 @@
-import 'package:cloud_functions/cloud_functions.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../core/crypto/db_key_manager.dart';
 import '../../core/db/database.dart';
 import '../../core/settings/app_settings.dart';
+import 'cloud_auth_service.dart';
+import 'cloud_backup_service.dart';
+import 'e2e_key_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DeleteAccountException
@@ -21,12 +24,10 @@ class DeleteAccountException implements Exception {
 // DeleteAccountService
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// Performs the full account-deletion wipe sequence:
-//   1. Call the `deleteAccount` Cloud Function to remove server-side data.
-//   2. Sign out of Firebase Auth.
-//   3. Delete the local DB encryption key (DbKeyManager).
-//   4. Clear all app settings (SharedPreferences + SecureStorage).
-//   5. Close the Drift database (the missing key prevents it reopening).
+// Spark option 1 (no Storage / Functions):
+//   1. Delete Firestore devices + keystore + user doc.
+//   2. Delete Firebase Auth user (may require recent login).
+//   3. Clear local encrypted backups, DB key, settings, and close DB.
 //
 // The caller is responsible for navigating to /onboarding afterwards.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -43,40 +44,80 @@ class DeleteAccountService {
 
   Future<void> deleteAccount() async {
     try {
-      // 1. Get current user UID — must be signed in.
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) {
         throw const DeleteAccountException('No signed-in user found.');
       }
       final uid = user.uid;
 
-      // 2. Call the deleteAccount Cloud Function.
-      await FirebaseFunctions.instance
-          .httpsCallable('deleteAccount')
-          .call<void>({'userId': uid});
+      // 1. Wipe Firestore data while still authenticated.
+      await _deleteFirestoreData(uid);
 
-      // 3. Sign out of Firebase Auth.
-      await FirebaseAuth.instance.signOut();
+      // 2. Delete the Auth account.
+      try {
+        await user.delete();
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'requires-recent-login') {
+          throw const ReauthRequiredException();
+        }
+        throw DeleteAccountException(
+          e.message ?? 'Account deletion failed (${e.code})',
+        );
+      }
 
-      // 4. Delete the local DB encryption key.
+      // 3. Local wipe (backups + keys + settings + DB).
+      final backupService = CloudBackupService(
+        db: _db,
+        settings: _settings,
+        keyService: E2EKeyService(_settings),
+      );
+      await backupService.clearLocalBackups();
       await DbKeyManager().deleteKey();
-
-      // 5. Clear all app settings (SharedPreferences + SecureStorage).
       await _settings.clearAll();
-
-      // 6. Close the Drift database.
-      //    The DB key is gone so it cannot be reopened; the app will
-      //    need to restart / navigate to onboarding which triggers a fresh
-      //    bootstrap on next cold start.
       await _db.close();
     } on DeleteAccountException {
       rethrow;
-    } on FirebaseFunctionsException catch (e) {
-      throw DeleteAccountException(
-        'Cloud Function failed (${e.code}): ${e.message}',
-      );
+    } on ReauthRequiredException {
+      rethrow;
     } catch (e) {
       throw DeleteAccountException(e.toString());
+    }
+  }
+
+  Future<void> _deleteFirestoreData(String uid) async {
+    final userRef = FirebaseFirestore.instance.collection('users').doc(uid);
+
+    await Future.wait([
+      _deleteCollection(userRef.collection('devices')),
+      _deleteCollection(userRef.collection('keystore')),
+    ]);
+
+    final userSnap = await userRef.get();
+    if (userSnap.exists) {
+      await userRef.delete();
+    }
+  }
+
+  Future<void> _deleteCollection(
+    CollectionReference<Map<String, dynamic>> col,
+  ) async {
+    final snap = await col.get();
+    if (snap.docs.isEmpty) return;
+
+    WriteBatch? batch;
+    var ops = 0;
+    for (final doc in snap.docs) {
+      batch ??= FirebaseFirestore.instance.batch();
+      batch.delete(doc.reference);
+      ops++;
+      if (ops >= 400) {
+        await batch.commit();
+        batch = null;
+        ops = 0;
+      }
+    }
+    if (batch != null) {
+      await batch.commit();
     }
   }
 }

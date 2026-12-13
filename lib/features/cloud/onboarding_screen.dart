@@ -738,12 +738,13 @@ class _RecoveryStepState extends ConsumerState<_RecoveryStep> {
         try {
           devices = await _deviceService.listDevices(userId);
         } catch (e) {
-          debugPrint('[Onboarding] Cloud functions unavailable for listDevices: $e');
+          debugPrint('[Onboarding] listDevices failed: $e');
         }
         if (!mounted) return;
         setState(() {
           _isRestore = true;
-          _needsOtp = devices.isNotEmpty;
+          // Email OTP needs Cloud Functions (Blaze). On Spark, Auth is enough.
+          _needsOtp = CloudDeviceService.emailOtpRequired && devices.isNotEmpty;
           _initializing = false;
         });
         return;
@@ -795,7 +796,7 @@ class _RecoveryStepState extends ConsumerState<_RecoveryStep> {
     } on DeviceAlreadyRegisteredException {
       // Already registered — fine.
     } catch (e) {
-      debugPrint('[Onboarding] Cloud functions unavailable for registerDevice: $e');
+      debugPrint('[Onboarding] registerDevice failed: $e');
       await settings.setDevicesRegistered(1);
     }
   }
@@ -847,9 +848,7 @@ class _RecoveryStepState extends ConsumerState<_RecoveryStep> {
       await widget.keyService.saveRecoveryCodeHashLocally(_recoveryCode!);
       await settings.setBackupEnabled(true);
       await _registerThisDevice(userId);
-      await CloudBackupService.schedulePeriodicBackup(
-        wifiOnly: settings.backupWifiOnly,
-      );
+      await CloudBackupService.schedulePeriodicBackup();
 
       if (mounted) widget.onAdvance();
     } catch (e) {
@@ -907,9 +906,7 @@ class _RecoveryStepState extends ConsumerState<_RecoveryStep> {
       await widget.keyService.saveRecoveryCodeHashLocally(code);
       await settings.setBackupEnabled(true);
       await _registerThisDevice(userId);
-      await CloudBackupService.schedulePeriodicBackup(
-        wifiOnly: settings.backupWifiOnly,
-      );
+      await CloudBackupService.schedulePeriodicBackup();
 
       if (mounted) widget.onAdvance();
     } on InvalidRecoveryCodeException {
@@ -1525,9 +1522,7 @@ class _DoneStep extends ConsumerWidget {
     final settings = ref.read(appSettingsProvider);
     await settings.setOnboardingComplete(true);
     if (settings.backupEnabled) {
-      await CloudBackupService.schedulePeriodicBackup(
-        wifiOnly: settings.backupWifiOnly,
-      );
+      await CloudBackupService.schedulePeriodicBackup();
     }
     onComplete();
   }

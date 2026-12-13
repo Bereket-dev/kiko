@@ -1,4 +1,5 @@
-import 'package:cloud_functions/cloud_functions.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../core/settings/app_settings.dart';
 
@@ -27,6 +28,7 @@ class DeviceInfo {
   }
 
   static DateTime _parseDateTime(dynamic value) {
+    if (value is Timestamp) return value.toDate().toLocal();
     if (value is String) return DateTime.parse(value).toLocal();
     if (value is int) return DateTime.fromMillisecondsSinceEpoch(value);
     if (value is double) {
@@ -55,8 +57,6 @@ class DeviceInfo {
 // Custom exceptions
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Thrown when [CloudDeviceService.registerDevice] is called for a device that
-/// has already been registered (Cloud Function code `already-exists`).
 class DeviceAlreadyRegisteredException implements Exception {
   const DeviceAlreadyRegisteredException();
 
@@ -65,9 +65,6 @@ class DeviceAlreadyRegisteredException implements Exception {
       'DeviceAlreadyRegisteredException: this device is already registered';
 }
 
-/// Thrown when [CloudDeviceService.registerDevice] is refused because the user
-/// has reached the [CloudDeviceService.maxDevices] limit
-/// (Cloud Function code `resource-exhausted`).
 class MaxDevicesException implements Exception {
   const MaxDevicesException();
 
@@ -77,8 +74,6 @@ class MaxDevicesException implements Exception {
       '(limit: ${CloudDeviceService.maxDevices})';
 }
 
-/// Thrown when [CloudDeviceService.verifyOtp] is called with an incorrect or
-/// expired OTP code.
 class InvalidOtpException implements Exception {
   const InvalidOtpException();
 
@@ -87,15 +82,14 @@ class InvalidOtpException implements Exception {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CloudDeviceService
+// CloudDeviceService — Spark-compatible (Firestore client, no Cloud Functions)
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Manages device registration and OTP verification via Firebase Cloud
-/// Functions.
+/// Manages device registration via Firestore.
 ///
-/// Each user may register at most [maxDevices] devices. Device management
-/// operations are delegated to Cloud Functions so that validation and
-/// quota-enforcement happen server-side.
+/// Cloud Functions require Blaze billing. This client path works on Spark by
+/// writing `users/{uid}/devices/{deviceId}` directly under security rules.
+/// Email OTP is skipped: Firebase Auth sign-in already proves account access.
 class CloudDeviceService {
   CloudDeviceService(this._settings);
 
@@ -104,132 +98,107 @@ class CloudDeviceService {
   /// Maximum number of devices a single user may register.
   static const int maxDevices = 2;
 
-  // ── Device registration ────────────────────────────────────────────────────
+  /// Email OTP via Cloud Functions is unavailable on Spark.
+  /// Auth session is treated as sufficient proof.
+  static const bool emailOtpRequired = false;
 
-  /// Registers a device with the cloud backend.
-  ///
-  /// Calls the `registerDevice` Cloud Function with
-  /// `{userId, deviceId, deviceName}`.
-  ///
-  /// Throws:
-  /// * [DeviceAlreadyRegisteredException] — if the device is already registered
-  ///   (`already-exists` from the function).
-  /// * [MaxDevicesException] — if the user has reached [maxDevices]
-  ///   (`resource-exhausted` from the function).
+  CollectionReference<Map<String, dynamic>> _devicesCol(String userId) =>
+      FirebaseFirestore.instance
+          .collection('users')
+          .doc(userId)
+          .collection('devices');
+
   Future<void> registerDevice({
     required String userId,
     required String deviceId,
     required String deviceName,
   }) async {
-    try {
-      final callable =
-          FirebaseFunctions.instance.httpsCallable('registerDevice');
-      await callable.call<void>({
-        'userId': userId,
-        'deviceId': deviceId,
-        'deviceName': deviceName,
-      });
-    } on FirebaseFunctionsException catch (e) {
-      if (e.code == 'already-exists') {
-        throw const DeviceAlreadyRegisteredException();
-      }
-      if (e.code == 'resource-exhausted') {
-        throw const MaxDevicesException();
-      }
-      rethrow;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || user.uid != userId) {
+      throw StateError('Must be signed in as $userId to register a device');
     }
+
+    final col = _devicesCol(userId);
+    final existing = await col.doc(deviceId).get();
+    if (existing.exists) {
+      throw const DeviceAlreadyRegisteredException();
+    }
+
+    final all = await col.get();
+    if (all.size >= maxDevices) {
+      throw const MaxDevicesException();
+    }
+
+    await col.doc(deviceId).set({
+      'deviceId': deviceId,
+      'deviceName': deviceName,
+      'registeredAt': FieldValue.serverTimestamp(),
+    });
   }
 
-  /// Returns all devices registered by [userId].
-  ///
-  /// Calls the `listDevices` Cloud Function and parses the result into a
-  /// `List<DeviceInfo>`.
   Future<List<DeviceInfo>> listDevices(String userId) async {
-    final callable = FirebaseFunctions.instance.httpsCallable('listDevices');
-    final result = await callable.call<dynamic>({'userId': userId});
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || user.uid != userId) {
+      throw StateError('Must be signed in as $userId to list devices');
+    }
 
-    final data = result.data;
-    final List<dynamic> rawList = switch (data) {
-      List() => data,
-      Map() => (data['devices'] as List?) ?? const [],
-      _ => const [],
-    };
-
-    return rawList.map((item) {
-      final map = _asStringKeyedMap(item);
-      return DeviceInfo.fromMap(map);
-    }).toList();
+    final snap = await _devicesCol(userId).get();
+    return snap.docs.map((doc) {
+      final data = doc.data();
+      return DeviceInfo.fromMap({
+        'deviceId': data['deviceId'] ?? doc.id,
+        'deviceName': data['deviceName'] ?? 'Device',
+        'registeredAt': data['registeredAt'],
+      });
+    }).toList()
+      ..sort((a, b) => b.registeredAt.compareTo(a.registeredAt));
   }
 
-  /// Removes the device with [deviceId] from [userId]'s registration list.
-  ///
-  /// Calls the `removeDevice` Cloud Function.
   Future<void> removeDevice({
     required String userId,
     required String deviceId,
   }) async {
-    final callable = FirebaseFunctions.instance.httpsCallable('removeDevice');
-    await callable.call<void>({
-      'userId': userId,
-      'deviceId': deviceId,
-    });
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || user.uid != userId) {
+      throw StateError('Must be signed in as $userId to remove a device');
+    }
+    await _devicesCol(userId).doc(deviceId).delete();
   }
 
-  // ── OTP ────────────────────────────────────────────────────────────────────
-
-  /// Requests a one-time password to be sent to [email].
-  ///
-  /// Calls the `requestOtp` Cloud Function and returns the `otpToken` (a
-  /// server-side session token) that must be passed to [verifyOtp].
+  /// No-op token for Spark — Auth session replaces email OTP.
   Future<String> requestOtp(String email) async {
-    final callable = FirebaseFunctions.instance.httpsCallable('requestOtp');
-    final result = await callable.call<dynamic>({'email': email});
-
-    final data = _asStringKeyedMap(result.data);
-    final token = data['otpToken'] as String?;
-    if (token != null) return token;
-    throw StateError(
-      'requestOtp: unexpected response format — missing otpToken',
-    );
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      throw StateError('Sign in before requesting device verification');
+    }
+    final normalized = email.trim().toLowerCase();
+    final accountEmail = user.email?.trim().toLowerCase();
+    if (accountEmail != null &&
+        accountEmail.isNotEmpty &&
+        normalized.isNotEmpty &&
+        accountEmail != normalized) {
+      throw StateError('Email must match the signed-in account');
+    }
+    return 'client-auth:${user.uid}';
   }
 
-  /// Verifies a one-time password.
-  ///
-  /// * [otpToken] — the session token returned by [requestOtp].
-  /// * [otpCode] — the numeric/alphanumeric code entered by the user.
-  ///
-  /// Throws [InvalidOtpException] if the code is wrong or expired.
+  /// Accepts the Spark client-auth token from [requestOtp].
   Future<void> verifyOtp({
     required String otpToken,
     required String otpCode,
   }) async {
-    try {
-      final callable = FirebaseFunctions.instance.httpsCallable('verifyOtp');
-      await callable.call<void>({
-        'otpToken': otpToken,
-        'otpCode': otpCode,
-      });
-    } on FirebaseFunctionsException {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || otpToken != 'client-auth:${user.uid}') {
       throw const InvalidOtpException();
     }
+    // otpCode ignored — Cloud Functions OTP is not available on Spark.
   }
 
-  // ── Convenience helpers ────────────────────────────────────────────────────
-
-  /// Returns `true` if the current device (identified by the device-id stored
-  /// in [AppSettings]) is in the list of devices registered to [userId].
   Future<bool> isCurrentDeviceRegistered(String userId) async {
     final currentDeviceId = await _settings.getDeviceId();
     if (currentDeviceId == null) return false;
 
     final devices = await listDevices(userId);
     return devices.any((d) => d.deviceId == currentDeviceId);
-  }
-
-  static Map<String, dynamic> _asStringKeyedMap(dynamic value) {
-    if (value is Map) {
-      return value.map((k, v) => MapEntry(k.toString(), v));
-    }
-    throw StateError('Expected a map, got ${value.runtimeType}');
   }
 }
