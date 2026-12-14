@@ -1,17 +1,29 @@
-# kiko
+# Kiko
 
-A new Flutter project.
+Call CRM for Ethiopian sales teams — leads, call plans, reminders, and encrypted backup.
 
-## Getting Started
+## Build
 
-This project is a starting point for a Flutter application.
+```bash
+flutter pub get
+flutter run
+```
 
-A few resources to get you started if this is your first Flutter project:
+### Release (Android)
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+1. Create an upload keystore, then copy `android/key.properties.example` → `android/key.properties` and fill in the values.
+2. Build:
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+flutter build appbundle --release
+# or
+flutter build apk --release
+```
+
+Release builds use R8 minify/shrink and strip verbose native `Log.d` / `Log.v` output.
+
+## Docs
+
+- `docs/privacy-policy.md`
+- `docs/play-policy-package.md`
+- `docs/device-matrix.md`
