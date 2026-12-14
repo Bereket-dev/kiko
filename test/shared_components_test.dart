@@ -293,7 +293,7 @@ void main() {
   });
 
   group('AppLoadingState Widget Tests', () {
-    testWidgets('Renders full loading state with progress indicator and message', (tester) async {
+    testWidgets('Renders full loading state with skeleton and message', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light,
@@ -302,8 +302,9 @@ void main() {
           ),
         ),
       );
+      await tester.pump();
 
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(AppPinSkeleton), findsOneWidget);
       expect(find.text('Loading leads...'), findsOneWidget);
     });
 

@@ -87,7 +87,7 @@ class MainShellScreen extends StatelessWidget {
                   return Expanded(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.xs,
+                        horizontal: 2,
                         vertical: AppSpacing.xs,
                       ),
                       child: Material(
@@ -102,27 +102,29 @@ class MainShellScreen extends StatelessWidget {
                             duration: const Duration(milliseconds: 180),
                             curve: Curves.easeOut,
                             padding: EdgeInsets.symmetric(
-                              horizontal: selected ? AppSpacing.md : 0,
+                              horizontal: selected ? AppSpacing.sm : 0,
                               vertical: AppSpacing.xs,
                             ),
                             child: selected
                                 ? Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
-                                    mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Icon(dest.selected,
                                           size: 20, color: color),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        dest.label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                          color: color,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 11,
-                                          height: 1.1,
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          dest.label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          softWrap: false,
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                            color: color,
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 11,
+                                            height: 1.1,
+                                          ),
                                         ),
                                       ),
                                     ],

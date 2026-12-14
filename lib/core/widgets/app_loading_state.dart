@@ -25,6 +25,7 @@ class AppLoadingState extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
+    // Prefer skeletons for full-screen loads; compact keeps a quiet indicator.
     if (compact) {
       return Center(
         child: Padding(
@@ -33,11 +34,11 @@ class AppLoadingState extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(
-                width: 20,
-                height: 20,
+                width: 18,
+                height: 18,
                 child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: cs.primary,
+                  strokeWidth: 2,
+                  color: cs.onSurfaceVariant.withValues(alpha: 0.5),
                 ),
               ),
               if (message != null) ...[
@@ -59,49 +60,49 @@ class AppLoadingState extends StatelessWidget {
       );
     }
 
+    // Full-screen: skeleton rows instead of a spinner.
     return Semantics(
       label: message ?? 'Loading',
       liveRegion: true,
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHigh,
-                  shape: BoxShape.circle,
-                ),
-                child: Center(
-                  child: SizedBox(
-                    width: 32,
-                    height: 32,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 3.0,
-                      color: cs.primary,
-                    ),
-                  ),
-                ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const skeleton = AppPinSkeleton(count: 5);
+          if (message == null) return skeleton;
+
+          final header = Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.md,
+              AppSpacing.lg,
+              0,
+            ),
+            child: Text(
+              message!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: cs.onSurfaceVariant,
               ),
-              if (message != null) ...[
-                const SizedBox(height: AppSpacing.lg),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 320),
-                  child: Text(
-                    message!,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ),
+            ),
+          );
+
+          if (!constraints.hasBoundedHeight) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                const SizedBox(height: 280, child: skeleton),
               ],
+            );
+          }
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              header,
+              const Expanded(child: skeleton),
             ],
-          ),
-        ),
+          );
+        },
       ),
     );
   }

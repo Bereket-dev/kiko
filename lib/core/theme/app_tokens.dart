@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../models/lead_status.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AppSpacing — 8dp spatial grid
+// AppSpacing — strict 4/8px scale (8, 12, 16, 24, 32)
+// Generous whitespace is the main "light app" lever.
 // ─────────────────────────────────────────────────────────────────────────────
 
 abstract final class AppSpacing {
@@ -23,15 +24,16 @@ abstract final class AppSpacing {
   static const double maxContentWidth = 600.0;
 
   static const EdgeInsets screenPadding = EdgeInsets.all(lg);
-  static const EdgeInsets cardPadding = EdgeInsets.symmetric(horizontal: lg, vertical: md);
-  static const EdgeInsets compactCardPadding = EdgeInsets.symmetric(horizontal: md, vertical: sm);
+  static const EdgeInsets cardPadding = EdgeInsets.all(lg);
+  static const EdgeInsets compactCardPadding =
+      EdgeInsets.symmetric(horizontal: md, vertical: sm);
   static const EdgeInsets horizontalScreenPadding =
       EdgeInsets.symmetric(horizontal: lg);
   static const EdgeInsets bottomSheetPadding =
       EdgeInsets.fromLTRB(lg, sm, lg, xl);
 
-  /// Vertical spacing between pin cards in a list.
-  static const double pinCardGap = 8.0;
+  /// Vertical spacing between list rows — prefer gap over heavy boxes.
+  static const double pinCardGap = 12.0;
 
   /// Pin avatar / image dimensions.
   static const double pinAvatarSm = 40.0;
@@ -67,7 +69,7 @@ abstract final class AppSpacing {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AppRadii — Signal Field: generous rounding on flat bordered surfaces
+// AppRadii — one scale: 12 for cards/inputs, 999 for pills & primary buttons
 // ─────────────────────────────────────────────────────────────────────────────
 
 abstract final class AppRadii {
@@ -93,12 +95,12 @@ abstract final class AppRadii {
   static const BorderRadius borderPill = BorderRadius.all(rPill);
   static const BorderRadius borderSheet = BorderRadius.vertical(top: rXxl);
 
-  /// Card radius — Signal Field xl (24dp).
-  static const BorderRadius pinCard = BorderRadius.all(rXxl);
+  /// Cards / surfaces — locked to 12dp.
+  static const BorderRadius pinCard = BorderRadius.all(rMd);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AppElevation
+// AppElevation / AppShadows — hairline border + very soft shadow (no heavy lift)
 // ─────────────────────────────────────────────────────────────────────────────
 
 abstract final class AppElevation {
@@ -109,87 +111,137 @@ abstract final class AppElevation {
   static const double level4 = 6.0;
 }
 
+abstract final class AppShadows {
+  /// Soft card lift: 0 1px 2px rgba(0,0,0,0.04)
+  static const List<BoxShadow> soft = [
+    BoxShadow(
+      color: Color(0x0A000000),
+      offset: Offset(0, 1),
+      blurRadius: 2,
+    ),
+  ];
+
+  /// Slightly stronger for hero / modal surfaces only.
+  static const List<BoxShadow> softLift = [
+    BoxShadow(
+      color: Color(0x0A000000),
+      offset: Offset(0, 1),
+      blurRadius: 2,
+    ),
+    BoxShadow(
+      color: Color(0x08000000),
+      offset: Offset(0, 4),
+      blurRadius: 12,
+    ),
+  ];
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
-// AppDurations — 3 motion signatures only
+// AppDurations — 150–250ms ease-out; press scale 0.97
 // ─────────────────────────────────────────────────────────────────────────────
 
 abstract final class AppDurations {
-  /// Card press scale (0.98×).
+  /// Card / button press scale (0.97×).
   static const Duration pinPress = Duration(milliseconds: 150);
 
-  /// Bottom sheet spring entry.
-  static const Duration sheetSpring = Duration(milliseconds: 320);
+  /// Bottom sheet entry (smooth, not a full-page jump).
+  static const Duration sheetSpring = Duration(milliseconds: 250);
 
   /// Status pill color morph.
   static const Duration pillMorph = Duration(milliseconds: 220);
 
   // Legacy aliases kept for existing call sites.
   static const Duration quick = pinPress;
-  static const Duration normal = Duration(milliseconds: 250);
+  static const Duration normal = Duration(milliseconds: 200);
   static const Duration emphasize = sheetSpring;
+
+  /// Subtle press feedback scale.
+  static const double pressScale = 0.97;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AppPinboardColors — Kiko Signal Field
+// AppTypeScale — 5 sizes only; hierarchy via weight (500–600), not many sizes
 //
-// Warm-white ground with Electric Cobalt primary — intentionally lighter
-// than typical CRM apps.  Borders are almost invisible on light surfaces;
-// tonal fills carry hierarchy instead.
+// Latin: system UI font (Roboto on Android). Amharic: NotoSansEthiopic.
+// Inter / Geist / Plus Jakarta lack Ethiopic glyphs — keep one Latin face +
+// Ethiopic fallback rather than a Latin-only display font.
+// ─────────────────────────────────────────────────────────────────────────────
+
+abstract final class AppTypeScale {
+  static const double xs = 12.0;
+  static const double sm = 14.0;
+  static const double md = 16.0;
+  static const double lg = 20.0;
+  static const double xl = 28.0;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AppPinboardColors — light app neutrals + one brand accent
 //
-//   Warm white ground  #F8F9FB  / Deep ink  #0D1117
-//   Electric Cobalt    #2563EB  primary CTAs & nav
-//   Signal Teal        #0D9488  call actions & follow-ups
+//   Background  #F7F7F8
+//   Cards       #FFFFFF
+//   Text         #111111
+//   Secondary   #6B7280
+//   Borders     #EBEBEB
+//   Brand       #2563EB  (buttons, active states only)
 // ─────────────────────────────────────────────────────────────────────────────
 
 abstract final class AppPinboardColors {
-  // Light surfaces — Warm White
-  static const Color boardLight = Color(0xFFF8F9FB);   // warmer, less grey
+  // Light surfaces
+  static const Color boardLight = Color(0xFFF7F7F8);
   static const Color pinLight = Color(0xFFFFFFFF);
-  static const Color pinTonalLight = Color(0xFFF0F2F5); // softer tonal
-  static const Color charcoalLight = Color(0xFF0D1117); // deeper ink
+  static const Color pinTonalLight = Color(0xFFF0F0F2);
+  static const Color charcoalLight = Color(0xFF111111);
 
-  // Dark surfaces — Deep Ink
-  static const Color boardDark = Color(0xFF0A0D14);
-  static const Color pinDark = Color(0xFF111520);
-  static const Color pinTonalDark = Color(0xFF181D2C);
-  static const Color charcoalDark = Color(0xFFF0F4FA);
+  // Dark surfaces — same philosophy, inverted
+  static const Color boardDark = Color(0xFF0C0C0E);
+  static const Color pinDark = Color(0xFF161618);
+  static const Color pinTonalDark = Color(0xFF1E1E22);
+  static const Color charcoalDark = Color(0xFFF5F5F5);
 
-  // Primary — Electric Cobalt
+  // Primary — single brand (Electric Cobalt), used sparingly
   static const Color accentCobalt = Color(0xFF2563EB);
-  static const Color accentCobaltContainerLight = Color(0xFFEFF6FF);
+  static const Color accentCobaltContainerLight = Color(0xFFEFF4FF);
   static const Color accentCobaltOnContainerLight = Color(0xFF1D4ED8);
   static const Color accentCobaltContainerDark = Color(0xFF172554);
   static const Color accentCobaltOnContainerDark = Color(0xFF93C5FD);
 
-  // Secondary — Signal Teal (call actions)
+  // Quiet secondary for Material slots (not a second brand)
+  static const Color accentQuiet = Color(0xFF374151);
+  static const Color accentQuietOn = Color(0xFFFFFFFF);
+  static const Color accentQuietContainerLight = Color(0xFFF3F4F6);
+  static const Color accentQuietOnContainerLight = Color(0xFF1F2937);
+  static const Color accentQuietContainerDark = Color(0xFF1F2937);
+  static const Color accentQuietOnContainerDark = Color(0xFFE5E7EB);
+
+  // Semantic call accent — use only on dial / call CTAs, not chrome
   static const Color accentTeal = Color(0xFF0D9488);
   static const Color accentTealOn = Color(0xFFFFFFFF);
-  static const Color accentTealContainerLight = Color(0xFFE6FAF8);  // softer
+  static const Color accentTealContainerLight = Color(0xFFE8F8F6);
   static const Color accentTealOnContainerLight = Color(0xFF0F766E);
   static const Color accentTealContainerDark = Color(0xFF0F2F2E);
   static const Color accentTealOnContainerDark = Color(0xFF5EEAD4);
 
   // Error
   static const Color error = Color(0xFFDC2626);
-  static const Color errorContainerLight = Color(0xFFFEE2E2);
+  static const Color errorContainerLight = Color(0xFFFEF2F2);
   static const Color errorOnContainerLight = Color(0xFFB91C1C);
   static const Color errorContainerDark = Color(0xFF450A0A);
   static const Color errorOnContainerDark = Color(0xFFFCA5A5);
 
   // Info
-  static const Color infoContainerLight = Color(0xFFE0F2FE);
-  static const Color infoOnContainerLight = Color(0xFF0369A1);
+  static const Color infoContainerLight = Color(0xFFEFF6FF);
+  static const Color infoOnContainerLight = Color(0xFF1D4ED8);
   static const Color infoContainerDark = Color(0xFF0C4A6E);
   static const Color infoOnContainerDark = Color(0xFF7DD3FC);
 
-  // Neutrals — lighter borders, more readable meta text
-  static const Color borderLight = Color(0xFFE8ECF2);  // was DCE4EE, softer
-  static const Color borderDark = Color(0xFF1A2235);
-  static const Color metaLight = Color(0xFF64748B);    // was 475569, slightly lighter
-  static const Color metaDark = Color(0xFF8899B0);
+  // Neutrals
+  static const Color borderLight = Color(0xFFEBEBEB);
+  static const Color borderDark = Color(0xFF2A2A2E);
+  static const Color metaLight = Color(0xFF6B7280);
+  static const Color metaDark = Color(0xFF9CA3AF);
 
-  // ── Legacy aliases (Option B Forest/Terracotta names) ──────────────────────
-  // Kept so existing call sites compile; prefer accentCobalt / accentTeal.
+  // ── Legacy aliases ─────────────────────────────────────────────────────────
   static const Color accentForest = accentCobalt;
   static const Color accentForestLight = accentCobaltContainerLight;
   static const Color accentForestOnDark = accentCobaltContainerDark;
@@ -200,37 +252,35 @@ abstract final class AppPinboardColors {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AppStatusColors — Signal Field status tokens (light + dark)
-// Backgrounds are intentionally low-saturation so they don't fight the
-// lead name on a white card; foreground carries the status identity.
+// AppStatusColors — low-saturation fills so badges stay quiet
 // ─────────────────────────────────────────────────────────────────────────────
 
 abstract final class AppStatusColors {
-  // Light — softer fills, legible foregrounds
-  static const Color lightNewFg = Color(0xFF2563EB);       // cobalt
+  // Light — soft fills; foregrounds stay WCAG ≥4.5:1 on their fills
+  static const Color lightNewFg = Color(0xFF1D4ED8);
   static const Color lightNewBg = Color(0xFFEFF6FF);
-  static const Color lightContactedFg = Color(0xFF7C3AED); // violet
+  static const Color lightContactedFg = Color(0xFF7C3AED);
   static const Color lightContactedBg = Color(0xFFF5F3FF);
-  static const Color lightInterestedFg = Color(0xFF4338CA); // indigo
+  static const Color lightInterestedFg = Color(0xFF4F46E5);
   static const Color lightInterestedBg = Color(0xFFEEF2FF);
-  static const Color lightFollowUpFg = Color(0xFF0D9488);   // teal
-  static const Color lightFollowUpBg = Color(0xFFE6FAF8);
-  static const Color lightWonFg = Color(0xFF16A34A);        // green
+  static const Color lightFollowUpFg = Color(0xFF0F766E);
+  static const Color lightFollowUpBg = Color(0xFFF0FDFA);
+  static const Color lightWonFg = Color(0xFF15803D);
   static const Color lightWonBg = Color(0xFFF0FDF4);
-  static const Color lightLostFg = Color(0xFFDC2626);       // red
-  static const Color lightLostBg = Color(0xFFFFF1F2);
+  static const Color lightLostFg = Color(0xFFB91C1C);
+  static const Color lightLostBg = Color(0xFFFEF2F2);
 
   // Dark
   static const Color darkNewFg = Color(0xFF93C5FD);
-  static const Color darkNewBg = Color(0xFF172554);
+  static const Color darkNewBg = Color(0xFF1E293B);
   static const Color darkContactedFg = Color(0xFFDDD6FE);
-  static const Color darkContactedBg = Color(0xFF2E1065);
+  static const Color darkContactedBg = Color(0xFF1E1B2E);
   static const Color darkInterestedFg = Color(0xFFC7D2FE);
-  static const Color darkInterestedBg = Color(0xFF1E1B4B);
+  static const Color darkInterestedBg = Color(0xFF1E1B2E);
   static const Color darkFollowUpFg = Color(0xFF5EEAD4);
-  static const Color darkFollowUpBg = Color(0xFF0F2F2E);
+  static const Color darkFollowUpBg = Color(0xFF134E4A);
   static const Color darkWonFg = Color(0xFF86EFAC);
-  static const Color darkWonBg = Color(0xFF052E16);
+  static const Color darkWonBg = Color(0xFF14532D);
   static const Color darkLostFg = Color(0xFFFCA5A5);
   static const Color darkLostBg = Color(0xFF450A0A);
 

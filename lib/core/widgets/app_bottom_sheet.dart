@@ -48,13 +48,13 @@ class AppBottomSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header
+            // Header — spacing instead of a hard divider
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppSpacing.lg,
                 AppSpacing.xs,
                 AppSpacing.sm,
-                AppSpacing.sm,
+                AppSpacing.md,
               ),
               child: Row(
                 children: [
@@ -65,11 +65,11 @@ class AppBottomSheet extends StatelessWidget {
                         Text(
                           title,
                           style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         if (subtitle != null) ...[
-                          const SizedBox(height: 2),
+                          const SizedBox(height: AppSpacing.xs),
                           Text(
                             subtitle!,
                             style: theme.textTheme.bodySmall?.copyWith(
@@ -88,7 +88,6 @@ class AppBottomSheet extends StatelessWidget {
                 ],
               ),
             ),
-            const Divider(),
 
             // Content
             Flexible(
@@ -103,11 +102,16 @@ class AppBottomSheet extends StatelessWidget {
                     ),
             ),
 
-            // Optional bottom action bar
+            // Optional bottom action bar — spacing, not a box divider
             if (bottomBar != null) ...[
-              const Divider(),
+              const SizedBox(height: AppSpacing.sm),
               Padding(
-                padding: const EdgeInsets.all(AppSpacing.md),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.sm,
+                  AppSpacing.lg,
+                  AppSpacing.md,
+                ),
                 child: bottomBar!,
               ),
             ],

@@ -3,13 +3,10 @@ import 'package:flutter/material.dart';
 import 'app_tokens.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AppTheme — Kiko Signal Field (Stitch Option A)
+// AppTheme — light, non-generic system
 //
-// Cool-toned flat utility:
-//   • Glacier slate board (#EDF2F7) / Midnight navy (#080C14)
-//   • Electric Cobalt (#2563EB) primary CTAs & nav
-//   • Signal Teal (#0D9488) call actions
-//   • Hierarchy via tonal surfaces + 1px borders — no drop shadows
+// One brand accent + neutrals. Hierarchy via weight & whitespace, not chrome.
+// Ethiopic: NotoSansEthiopic when locale is `am` (Latin-only fonts can't).
 // ─────────────────────────────────────────────────────────────────────────────
 
 abstract final class AppTheme {
@@ -23,10 +20,10 @@ abstract final class AppTheme {
     primaryContainer: AppPinboardColors.accentCobaltContainerLight,
     onPrimaryContainer: AppPinboardColors.accentCobaltOnContainerLight,
 
-    secondary: AppPinboardColors.accentTeal,
-    onSecondary: AppPinboardColors.accentTealOn,
-    secondaryContainer: AppPinboardColors.accentTealContainerLight,
-    onSecondaryContainer: AppPinboardColors.accentTealOnContainerLight,
+    secondary: AppPinboardColors.accentQuiet,
+    onSecondary: AppPinboardColors.accentQuietOn,
+    secondaryContainer: AppPinboardColors.accentQuietContainerLight,
+    onSecondaryContainer: AppPinboardColors.accentQuietOnContainerLight,
 
     tertiary: AppPinboardColors.infoOnContainerLight,
     onTertiary: Color(0xFFFFFFFF),
@@ -40,21 +37,21 @@ abstract final class AppTheme {
 
     surface: AppPinboardColors.boardLight,
     onSurface: AppPinboardColors.charcoalLight,
-    surfaceDim: Color(0xFFEBEEF3),
+    surfaceDim: Color(0xFFEEEEF0),
     surfaceBright: AppPinboardColors.boardLight,
     surfaceContainerLowest: AppPinboardColors.pinLight,
-    surfaceContainerLow: Color(0xFFFAFBFC),
+    surfaceContainerLow: Color(0xFFFAFAFA),
     surfaceContainer: AppPinboardColors.pinTonalLight,
-    surfaceContainerHigh: Color(0xFFEBEEF3),
+    surfaceContainerHigh: Color(0xFFEEEEF0),
     surfaceContainerHighest: AppPinboardColors.borderLight,
 
     onSurfaceVariant: AppPinboardColors.metaLight,
     outline: AppPinboardColors.borderLight,
-    outlineVariant: Color(0xFFF0F2F5),
+    outlineVariant: Color(0xFFF3F3F4),
     shadow: Color(0xFF000000),
     scrim: Color(0xFF000000),
-    inverseSurface: Color(0xFF0D1117),
-    onInverseSurface: Color(0xFFF0F4FA),
+    inverseSurface: Color(0xFF111111),
+    onInverseSurface: Color(0xFFF5F5F5),
     inversePrimary: AppPinboardColors.accentCobaltOnContainerDark,
   );
 
@@ -68,10 +65,10 @@ abstract final class AppTheme {
     primaryContainer: AppPinboardColors.accentCobaltContainerDark,
     onPrimaryContainer: AppPinboardColors.accentCobaltOnContainerDark,
 
-    secondary: AppPinboardColors.accentTeal,
-    onSecondary: Color(0xFFFFFFFF),
-    secondaryContainer: AppPinboardColors.accentTealContainerDark,
-    onSecondaryContainer: AppPinboardColors.accentTealOnContainerDark,
+    secondary: AppPinboardColors.accentQuietOnContainerDark,
+    onSecondary: AppPinboardColors.boardDark,
+    secondaryContainer: AppPinboardColors.accentQuietContainerDark,
+    onSecondaryContainer: AppPinboardColors.accentQuietOnContainerDark,
 
     tertiary: AppPinboardColors.infoOnContainerDark,
     onTertiary: AppPinboardColors.infoContainerDark,
@@ -85,13 +82,13 @@ abstract final class AppTheme {
 
     surface: AppPinboardColors.boardDark,
     onSurface: AppPinboardColors.charcoalDark,
-    surfaceDim: Color(0xFF05070C),
-    surfaceBright: Color(0xFF1E293B),
-    surfaceContainerLowest: Color(0xFF05070C),
+    surfaceDim: Color(0xFF08080A),
+    surfaceBright: Color(0xFF2A2A2E),
+    surfaceContainerLowest: Color(0xFF08080A),
     surfaceContainerLow: AppPinboardColors.boardDark,
     surfaceContainer: AppPinboardColors.pinDark,
     surfaceContainerHigh: AppPinboardColors.pinTonalDark,
-    surfaceContainerHighest: Color(0xFF1E293B),
+    surfaceContainerHighest: Color(0xFF2A2A2E),
 
     onSurfaceVariant: AppPinboardColors.metaDark,
     outline: AppPinboardColors.borderDark,
@@ -103,45 +100,46 @@ abstract final class AppTheme {
     inversePrimary: AppPinboardColors.accentCobalt,
   );
 
-  // ── Typography ─────────────────────────────────────────────────────────────
-  //
-  // Name = heavy title anchor, meta recedes.
-  // Line-heights expanded for Amharic / Ethiopic script.
-  // Font family stays NotoSansEthiopic (Stitch Inter/Jakarta → Ethiopic fallback).
+  // ── Typography — 12 / 14 / 16 / 20 / 28; weight creates hierarchy ───────────
 
   static TextTheme _buildTextTheme(Brightness brightness) {
-    final base = brightness == Brightness.dark
-        ? ThemeData.dark().textTheme
-        : ThemeData.light().textTheme;
+    final onSurface = brightness == Brightness.dark
+        ? AppPinboardColors.charcoalDark
+        : AppPinboardColors.charcoalLight;
+    final meta = brightness == Brightness.dark
+        ? AppPinboardColors.metaDark
+        : AppPinboardColors.metaLight;
 
-    return base.copyWith(
-      displayLarge:
-          base.displayLarge?.copyWith(height: 1.25, fontWeight: FontWeight.w700),
-      displayMedium: base.displayMedium
-          ?.copyWith(height: 1.25, fontWeight: FontWeight.w700),
-      displaySmall:
-          base.displaySmall?.copyWith(height: 1.28, fontWeight: FontWeight.w700),
-      headlineLarge: base.headlineLarge
-          ?.copyWith(height: 1.30, fontWeight: FontWeight.w700),
-      headlineMedium: base.headlineMedium
-          ?.copyWith(height: 1.32, fontWeight: FontWeight.w600),
-      headlineSmall: base.headlineSmall
-          ?.copyWith(height: 1.35, fontWeight: FontWeight.w600),
-      titleLarge:
-          base.titleLarge?.copyWith(height: 1.35, fontWeight: FontWeight.w700),
-      titleMedium:
-          base.titleMedium?.copyWith(height: 1.38, fontWeight: FontWeight.w700),
-      titleSmall:
-          base.titleSmall?.copyWith(height: 1.40, fontWeight: FontWeight.w600),
-      bodyLarge: base.bodyLarge?.copyWith(fontSize: 16.0, height: 1.50),
-      bodyMedium: base.bodyMedium?.copyWith(fontSize: 14.0, height: 1.50),
-      bodySmall: base.bodySmall?.copyWith(fontSize: 12.0, height: 1.50),
-      labelLarge:
-          base.labelLarge?.copyWith(height: 1.40, fontWeight: FontWeight.w600),
-      labelMedium:
-          base.labelMedium?.copyWith(height: 1.40, fontWeight: FontWeight.w500),
-      labelSmall:
-          base.labelSmall?.copyWith(height: 1.40, fontWeight: FontWeight.w500),
+    TextStyle base(double size, FontWeight weight, {double height = 1.4}) {
+      return TextStyle(
+        fontSize: size,
+        fontWeight: weight,
+        height: height,
+        color: onSurface,
+        letterSpacing: size >= AppTypeScale.lg ? -0.3 : 0,
+      );
+    }
+
+    return TextTheme(
+      displayLarge: base(AppTypeScale.xl, FontWeight.w600, height: 1.25),
+      displayMedium: base(AppTypeScale.xl, FontWeight.w600, height: 1.25),
+      displaySmall: base(AppTypeScale.xl, FontWeight.w600, height: 1.28),
+      headlineLarge: base(AppTypeScale.xl, FontWeight.w600, height: 1.28),
+      headlineMedium: base(AppTypeScale.lg, FontWeight.w600, height: 1.30),
+      headlineSmall: base(AppTypeScale.lg, FontWeight.w600, height: 1.32),
+      titleLarge: base(AppTypeScale.lg, FontWeight.w600, height: 1.32),
+      titleMedium: base(AppTypeScale.md, FontWeight.w600, height: 1.38),
+      titleSmall: base(AppTypeScale.sm, FontWeight.w600, height: 1.40),
+      bodyLarge: base(AppTypeScale.md, FontWeight.w500, height: 1.50),
+      bodyMedium: base(AppTypeScale.sm, FontWeight.w500, height: 1.50)
+          .copyWith(color: onSurface),
+      bodySmall: base(AppTypeScale.xs, FontWeight.w500, height: 1.50)
+          .copyWith(color: meta),
+      labelLarge: base(AppTypeScale.sm, FontWeight.w600, height: 1.40),
+      labelMedium: base(AppTypeScale.xs, FontWeight.w500, height: 1.40)
+          .copyWith(color: meta),
+      labelSmall: base(AppTypeScale.xs, FontWeight.w500, height: 1.40)
+          .copyWith(color: meta),
     );
   }
 
@@ -165,6 +163,7 @@ abstract final class AppTheme {
     final tt = _buildTextTheme(cs.brightness);
     final textTheme =
         fontFamily != null ? tt.apply(fontFamily: fontFamily) : tt;
+    final isLight = cs.brightness == Brightness.light;
 
     return ThemeData(
       useMaterial3: true,
@@ -181,15 +180,13 @@ abstract final class AppTheme {
         backgroundColor: cs.surface,
         foregroundColor: cs.onSurface,
         elevation: 0,
-        scrolledUnderElevation: 0.5,     // hairline shadow only on scroll
-        shadowColor: cs.outline.withValues(alpha: 0.5),
+        scrolledUnderElevation: 0,
         centerTitle: false,
         surfaceTintColor: Colors.transparent,
         titleTextStyle: textTheme.titleLarge?.copyWith(
           color: cs.onSurface,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w600,
           fontFamily: fontFamily,
-          letterSpacing: -0.3,
         ),
       ),
 
@@ -203,7 +200,8 @@ abstract final class AppTheme {
           final sel = states.contains(WidgetState.selected);
           return tt.labelMedium?.copyWith(
             color: sel ? cs.primary : cs.onSurfaceVariant,
-            fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
+            fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
+            fontSize: AppTypeScale.xs,
           );
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
@@ -215,7 +213,7 @@ abstract final class AppTheme {
         }),
       ),
 
-      // ── Card — flat surface + 1px outline (Signal Field) ─────────────────────
+      // ── Card — white + hairline + soft shadow ────────────────────────────────
       cardTheme: CardThemeData(
         color: cs.surfaceContainerLowest,
         elevation: 0,
@@ -228,7 +226,7 @@ abstract final class AppTheme {
         margin: EdgeInsets.zero,
       ),
 
-      // ── FAB ─────────────────────────────────────────────────────────────────
+      // ── FAB — primary brand only ────────────────────────────────────────────
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: cs.primary,
         foregroundColor: cs.onPrimary,
@@ -236,7 +234,7 @@ abstract final class AppTheme {
         focusElevation: 0,
         hoverElevation: 0,
         highlightElevation: 0,
-        shape: const RoundedRectangleBorder(borderRadius: AppRadii.borderLg),
+        shape: const RoundedRectangleBorder(borderRadius: AppRadii.borderPill),
       ),
 
       // ── Input ───────────────────────────────────────────────────────────────
@@ -257,7 +255,7 @@ abstract final class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: AppRadii.borderMd,
-          borderSide: BorderSide(color: cs.primary, width: 2),
+          borderSide: BorderSide(color: cs.primary, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: AppRadii.borderMd,
@@ -265,13 +263,13 @@ abstract final class AppTheme {
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: AppRadii.borderMd,
-          borderSide: BorderSide(color: cs.error, width: 2),
+          borderSide: BorderSide(color: cs.error, width: 1.5),
         ),
         labelStyle: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
         hintStyle: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
       ),
 
-      // ── Buttons ─────────────────────────────────────────────────────────────
+      // ── Buttons — pill primary; quiet text for secondary actions ────────────
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size(
@@ -281,6 +279,7 @@ abstract final class AppTheme {
           shape: const RoundedRectangleBorder(
               borderRadius: AppRadii.borderPill),
           textStyle: tt.labelLarge,
+          elevation: 0,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -290,7 +289,7 @@ abstract final class AppTheme {
           padding: const EdgeInsets.symmetric(
               horizontal: AppSpacing.lg, vertical: AppSpacing.md),
           shape: const RoundedRectangleBorder(
-              borderRadius: AppRadii.borderMd),
+              borderRadius: AppRadii.borderPill),
           side: BorderSide(color: cs.outline),
           textStyle: tt.labelLarge,
         ),
@@ -302,8 +301,9 @@ abstract final class AppTheme {
           padding: const EdgeInsets.symmetric(
               horizontal: AppSpacing.md, vertical: AppSpacing.sm),
           shape: const RoundedRectangleBorder(
-              borderRadius: AppRadii.borderMd),
-          textStyle: tt.labelLarge,
+              borderRadius: AppRadii.borderPill),
+          textStyle: tt.labelLarge?.copyWith(fontWeight: FontWeight.w500),
+          foregroundColor: cs.onSurfaceVariant,
         ),
       ),
 
@@ -324,36 +324,36 @@ abstract final class AppTheme {
         backgroundColor: cs.surfaceContainerLowest,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: AppRadii.borderXxl,
+          borderRadius: AppRadii.borderMd,
           side: BorderSide(color: cs.outline),
         ),
         titleTextStyle: tt.titleLarge?.copyWith(
           color: cs.onSurface,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w600,
         ),
       ),
 
-      // ── Chip ────────────────────────────────────────────────────────────────
+      // ── Chip — soft fills, pill shape ────────────────────────────────────────
       chipTheme: ChipThemeData(
-        backgroundColor: cs.surfaceContainerLowest,
+        backgroundColor: cs.surfaceContainer,
         disabledColor: cs.surfaceContainer.withValues(alpha: 0.38),
-        selectedColor: cs.primary,
+        selectedColor: cs.primaryContainer,
         secondarySelectedColor: cs.primaryContainer,
         labelStyle: tt.labelMedium?.copyWith(color: cs.onSurface),
         secondaryLabelStyle:
-            tt.labelMedium?.copyWith(color: cs.onPrimary),
+            tt.labelMedium?.copyWith(color: cs.onPrimaryContainer),
         padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
         shape: const RoundedRectangleBorder(
             borderRadius: AppRadii.borderPill),
-        side: BorderSide(color: cs.outline),
+        side: BorderSide(color: cs.outline.withValues(alpha: isLight ? 0.0 : 1)),
       ),
 
-      // ── Divider ─────────────────────────────────────────────────────────────
+      // ── Divider — prefer spacing; keep hairline when needed ─────────────────
       dividerTheme: DividerThemeData(
         color: cs.outline,
         thickness: 1,
-        space: 1,
+        space: AppSpacing.lg,
       ),
 
       // ── SnackBar ────────────────────────────────────────────────────────────
@@ -371,9 +371,10 @@ abstract final class AppTheme {
       listTileTheme: ListTileThemeData(
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.lg,
-          vertical: AppSpacing.xs,
+          vertical: AppSpacing.sm,
         ),
         minLeadingWidth: 24,
+        minVerticalPadding: AppSpacing.sm,
         shape: const RoundedRectangleBorder(
             borderRadius: AppRadii.borderMd),
         iconColor: cs.onSurfaceVariant,
@@ -397,7 +398,7 @@ abstract final class AppTheme {
         unselectedLabelColor: cs.onSurfaceVariant,
         indicatorColor: cs.primary,
         labelStyle:
-            tt.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+            tt.labelLarge?.copyWith(fontWeight: FontWeight.w600),
         unselectedLabelStyle:
             tt.labelLarge?.copyWith(fontWeight: FontWeight.w500),
       ),
@@ -423,6 +424,7 @@ abstract final class AppTheme {
           foregroundColor: cs.onSurfaceVariant,
         ),
       ),
+
     );
   }
 }

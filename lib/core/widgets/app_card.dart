@@ -3,26 +3,22 @@ import 'package:flutter/material.dart';
 import '../theme/app_tokens.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Card primitives — Signal Field flat surfaces
+// Card primitives — light surfaces
 //
 // Three variants:
-//   AppPinCard      list rows — white/slate fill + 1px outline
-//   AppSectionCard  forms / settings groups — tonal fill + 1px outline
-//   AppHeroPin      lead detail header — full-bleed, larger radius
+//   AppPinCard      list rows — white + hairline + soft shadow
+//   AppSectionCard  forms / settings — same surface language
+//   AppHeroPin      lead detail header
 //
-// All variants:
-//   • Press: InkWell ripple only (no per-row AnimationController — keeps
-//     long lists light)
-//   • Minimum touch target 48dp when tappable
-//   • Zero drop shadows — hierarchy via border + surface tone only
+// Prefer spacing between rows over heavy chrome. Press: 0.97 scale, 150ms.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// ── AppPinCard ────────────────────────────────────────────────────────────────
-//
-// Use for lead list rows and anywhere a single card-like item appears.
-// Default: surface fill, 24dp radius, 1px outline.
+List<BoxShadow>? _cardShadow(bool isLight) =>
+    isLight ? AppShadows.soft : null;
 
-class AppPinCard extends StatelessWidget {
+// ── AppPinCard ────────────────────────────────────────────────────────────────
+
+class AppPinCard extends StatefulWidget {
   const AppPinCard({
     super.key,
     required this.child,
@@ -43,26 +39,41 @@ class AppPinCard extends StatelessWidget {
   final Color? color;
   final BorderRadius borderRadius;
 
-  /// Kept for API compatibility; scale animation removed for list performance.
+  /// Subtle 0.97 press scale when tappable.
   final bool enablePressScale;
+
+  @override
+  State<AppPinCard> createState() => _AppPinCardState();
+}
+
+class _AppPinCardState extends State<AppPinCard> {
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final cardColor = color ?? cs.surfaceContainerLowest;
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final cardColor = widget.color ?? cs.surfaceContainerLowest;
+    final interactive = widget.onTap != null || widget.onLongPress != null;
+    final scale = interactive &&
+            widget.enablePressScale &&
+            _pressed
+        ? AppDurations.pressScale
+        : 1.0;
 
     Widget content = Padding(
-      padding: padding,
-      child: child,
+      padding: widget.padding,
+      child: widget.child,
     );
-
-    final interactive = onTap != null || onLongPress != null;
 
     if (interactive) {
       content = InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        borderRadius: borderRadius,
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+        onHighlightChanged: widget.enablePressScale
+            ? (v) => setState(() => _pressed = v)
+            : null,
+        borderRadius: widget.borderRadius,
         child: ConstrainedBox(
           constraints: const BoxConstraints(
             minHeight: AppSpacing.minTouchTarget,
@@ -72,31 +83,30 @@ class AppPinCard extends StatelessWidget {
       );
     }
 
-    return Container(
-      margin: margin,
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: borderRadius,
-        border: Border.all(
-          color: cs.outline.withValues(alpha: 0.7),
-          width: 0.5,
+    return AnimatedScale(
+      scale: scale,
+      duration: AppDurations.pinPress,
+      curve: Curves.easeOut,
+      child: Container(
+        margin: widget.margin,
+        decoration: BoxDecoration(
+          color: cardColor,
+          borderRadius: widget.borderRadius,
+          border: Border.all(color: cs.outline, width: 1),
+          boxShadow: _cardShadow(isLight),
         ),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: borderRadius,
-        clipBehavior: Clip.antiAlias,
-        child: content,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: widget.borderRadius,
+          clipBehavior: Clip.antiAlias,
+          child: content,
+        ),
       ),
     );
   }
 }
 
 // ── AppSectionCard ────────────────────────────────────────────────────────────
-//
-// Use for form sections, settings groups, and content boards.
-// Same shape as AppPinCard but slightly more internal padding —
-// it sits as a container rather than a floating card.
 
 class AppSectionCard extends StatelessWidget {
   const AppSectionCard({
@@ -124,28 +134,50 @@ class AppSectionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final cardColor = color ?? cs.surfaceContainerLowest;
 
-    final content = header == null
-        ? child
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                header!.toUpperCase(),
-                style: tt.labelSmall?.copyWith(
-                  color: cs.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1.2,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              child,
-            ],
-          );
+    final headerStyle = tt.labelSmall?.copyWith(
+      color: cs.onSurfaceVariant,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.8,
+    );
 
-    Widget body = Padding(padding: padding, child: content);
+    Widget body;
+    if (header == null) {
+      body = Padding(padding: padding, child: child);
+    } else if (padding == EdgeInsets.zero) {
+      // Settings-style: flush rows, but section title still inset like About.
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.lg,
+              AppSpacing.lg,
+              AppSpacing.sm,
+            ),
+            child: Text(header!.toUpperCase(), style: headerStyle),
+          ),
+          child,
+        ],
+      );
+    } else {
+      body = Padding(
+        padding: padding,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(header!.toUpperCase(), style: headerStyle),
+            const SizedBox(height: AppSpacing.md),
+            child,
+          ],
+        ),
+      );
+    }
 
     if (onTap != null) {
       body = InkWell(
@@ -165,6 +197,7 @@ class AppSectionCard extends StatelessWidget {
         color: cardColor,
         borderRadius: borderRadius,
         border: Border.all(color: cs.outline, width: 1),
+        boxShadow: _cardShadow(isLight),
       ),
       child: Material(
         color: Colors.transparent,
@@ -177,9 +210,6 @@ class AppSectionCard extends StatelessWidget {
 }
 
 // ── AppHeroPin ────────────────────────────────────────────────────────────────
-//
-// Use for lead detail header — wider card, more radius on top corners,
-// optional full-bleed image area above the content.
 
 class AppHeroPin extends StatelessWidget {
   const AppHeroPin({
@@ -209,6 +239,7 @@ class AppHeroPin extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final cardColor = color ?? cs.surfaceContainerLowest;
 
     return Container(
@@ -217,6 +248,7 @@ class AppHeroPin extends StatelessWidget {
         color: cardColor,
         borderRadius: borderRadius,
         border: Border.all(color: cs.outline, width: 1),
+        boxShadow: isLight ? AppShadows.softLift : null,
       ),
       child: Material(
         color: Colors.transparent,
@@ -240,9 +272,6 @@ class AppHeroPin extends StatelessWidget {
 }
 
 // ── AppCard (deprecated) ─────────────────────────────────────────────────────
-//
-// Prefer AppPinCard / AppSectionCard / AppHeroPin. Kept temporarily so older
-// tests that still construct AppCard compile; remove once callers are gone.
 
 @Deprecated('Use AppPinCard, AppSectionCard, or AppHeroPin instead')
 class AppCard extends StatelessWidget {
@@ -266,7 +295,7 @@ class AppCard extends StatelessWidget {
   final VoidCallback? onLongPress;
   final Color? color;
 
-  /// Ignored — border is always the theme outline (Signal Field 1px).
+  /// Ignored — border is always the theme outline.
   final Color? borderColor;
   final BorderRadius borderRadius;
 

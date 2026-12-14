@@ -7,8 +7,7 @@ import '../theme/app_tokens.dart';
 /// Hashed-colour initials circle, or photo when [imagePath] exists on disk.
 ///
 /// Shared across leads list, search, detail, merge, and duplicate dialogs.
-/// Light mode uses cool Signal Field pastels; dark mode uses muted slate fills
-/// so avatars don't glow on dark cards.
+/// Soft, low-saturation fills so avatars don't compete with content.
 class LeadAvatar extends StatelessWidget {
   const LeadAvatar({
     super.key,
@@ -21,23 +20,23 @@ class LeadAvatar extends StatelessWidget {
   final String? imagePath;
   final double size;
 
-  // Warmer, more distinct light pairs — each hue is clearly different at a glance
+  // Light: quiet pastel fills + mid-tone glyphs
   static const _lightPairs = <(Color, Color)>[
-    (Color(0xFFEFF6FF), Color(0xFF2563EB)), // cobalt blue
-    (Color(0xFFE6FAF8), Color(0xFF0D9488)), // signal teal
-    (Color(0xFFFFF7ED), Color(0xFFEA580C)), // warm amber/orange
-    (Color(0xFFF5F3FF), Color(0xFF7C3AED)), // violet
-    (Color(0xFFF0FDF4), Color(0xFF16A34A)), // fresh green
-    (Color(0xFFFFF1F2), Color(0xFFE11D48)), // rose
+    (Color(0xFFEFF6FF), Color(0xFF3B82F6)), // blue
+    (Color(0xFFF0FDFA), Color(0xFF0F766E)), // teal
+    (Color(0xFFFFF7ED), Color(0xFFC2410C)), // amber
+    (Color(0xFFF5F3FF), Color(0xFF6D28D9)), // violet
+    (Color(0xFFF0FDF4), Color(0xFF15803D)), // green
+    (Color(0xFFFFF1F2), Color(0xFFBE123C)), // rose
   ];
 
-  // Dark pairs: muted fills, lighter foregrounds for contrast on dark cards
+  // Dark: muted fills, lighter foregrounds
   static const _darkPairs = <(Color, Color)>[
-    (Color(0xFF172554), Color(0xFF93C5FD)), // cobalt
-    (Color(0xFF0F2F2E), Color(0xFF5EEAD4)), // teal
+    (Color(0xFF1E293B), Color(0xFF93C5FD)), // blue
+    (Color(0xFF134E4A), Color(0xFF5EEAD4)), // teal
     (Color(0xFF431407), Color(0xFFFBBF24)), // amber
-    (Color(0xFF2E1065), Color(0xFFDDD6FE)), // violet
-    (Color(0xFF052E16), Color(0xFF86EFAC)), // green
+    (Color(0xFF1E1B2E), Color(0xFFDDD6FE)), // violet
+    (Color(0xFF14532D), Color(0xFF86EFAC)), // green
     (Color(0xFF4C0519), Color(0xFFFDA4AF)), // rose
   ];
 
@@ -109,8 +108,8 @@ class _InitialsCircle extends StatelessWidget {
         LeadAvatar.initials(name),
         style: Theme.of(context).textTheme.titleSmall?.copyWith(
               color: fg,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.2,
               fontSize: size * 0.32,
             ),
       ),

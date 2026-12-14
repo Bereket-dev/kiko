@@ -28,31 +28,25 @@ class AppStatusPill extends StatelessWidget {
     final hPad = compact ? 7.0 : AppSpacing.md;
     final vPad = compact ? 3.0 : (AppSpacing.xs + 2.0);
 
+    // Soft fill only — no border so chips stay quiet on white cards.
     Widget pill = AnimatedContainer(
       duration: AppDurations.pillMorph,
-      curve: Curves.easeInOut,
+      curve: Curves.easeOut,
       padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
       decoration: BoxDecoration(
         color: colors.background,
         borderRadius: AppRadii.borderPill,
-        // No border on compact — the fill color is distinct enough
-        border: compact
-            ? null
-            : Border.all(
-                color: colors.foreground.withValues(alpha: 0.25),
-                width: 1,
-              ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           AnimatedContainer(
             duration: AppDurations.pillMorph,
-            curve: Curves.easeInOut,
+            curve: Curves.easeOut,
             width: compact ? 6 : 7,
             height: compact ? 6 : 7,
             decoration: BoxDecoration(
-              color: colors.foreground,
+              color: colors.foreground.withValues(alpha: 0.85),
               shape: BoxShape.circle,
             ),
           ),
@@ -60,11 +54,11 @@ class AppStatusPill extends StatelessWidget {
           Flexible(
             child: AnimatedDefaultTextStyle(
               duration: AppDurations.pillMorph,
-              curve: Curves.easeInOut,
+              curve: Curves.easeOut,
               style: TextStyle(
                 color: colors.foreground,
                 fontWeight: FontWeight.w600,
-                fontSize: compact ? 10.5 : 12,
+                fontSize: compact ? AppTypeScale.xs - 1 : AppTypeScale.xs,
                 letterSpacing: 0.1,
               ),
               child: Text(
