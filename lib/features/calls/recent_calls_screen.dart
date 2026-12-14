@@ -20,6 +20,16 @@ import 'recording_player_widget.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // RecentCallsScreen — lead-focused call history + unregistered intake
+//
+// Live-update strategy:
+//   • _fetchNative() hits CallLogApiClient + MediaStore (expensive, runs on
+//     first load and on AppLifecycle.resume).
+//   • ref.watch(watchRecentCallEventsProvider) listens to Drift call_events.
+//     When a drain writes new rows the stream fires _enrichFromCache(), which
+//     re-runs the cheap lead-name lookup against the already-fetched native
+//     list without touching the native API.
+//   • Result: the list refreshes automatically whenever a call lands or the
+//     app returns from background — no manual refresh button needed.
 // ─────────────────────────────────────────────────────────────────────────────
 
 enum _CallFilter { leads, unregistered }
@@ -36,35 +46,69 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
   static const _sinceMs = 0;
   static const _engine = RecordingMatchEngine();
 
+  // ── State ─────────────────────────────────────────────────────────────────
+
+  /// Raw entries from the native call log — refreshed on load / resume.
+  List<CallLogEntry> _nativeEntries = const [];
+
+  /// Enriched list shown to the user.
   List<_EnrichedEntry>? _entries;
   bool _loading = false;
   String? _error;
   _CallFilter _filter = _CallFilter.leads;
   bool _askedAudio = false;
 
+  /// Phone → lead mapping cached so DB-driven re-enrichment is instant.
+  Map<String, ({String id, String name})> _phoneToLead = {};
+
+  late final AppLifecycleListener _lifecycleListener;
+
+  // ── Lifecycle ─────────────────────────────────────────────────────────────
+
   @override
   void initState() {
     super.initState();
-    _load();
+    _lifecycleListener = AppLifecycleListener(
+      onResume: _onResume,
+    );
+    _fetchNative();
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    _lifecycleListener.dispose();
+    super.dispose();
+  }
+
+  void _onResume() {
+    // Re-fetch the native call log whenever the app comes back to foreground.
+    // The drain that fires on resume (via _AppLifecycleObserver in main.dart)
+    // will also update call_events, which triggers _enrichFromCache via the
+    // Drift stream watched in build().
+    _fetchNative();
+  }
+
+  // ── Data fetching ─────────────────────────────────────────────────────────
+
+  /// Full load: hits native call log + MediaStore + lead DB lookup.
+  Future<void> _fetchNative() async {
     if (_loading) return;
     setState(() {
       _loading = true;
       _error = null;
     });
+
     try {
       try {
         await ref.read(permissionStatusProvider.notifier).refresh(quiet: true);
-      } catch (_) {
-        // Permissions bridge may be down independently; still try call log.
-      }
+      } catch (_) {}
+
       final hasCallLog =
           ref.read(permissionStatusProvider).asData?.value.hasCallLog;
       if (hasCallLog == false) {
         if (mounted) {
           setState(() {
+            _nativeEntries = const [];
             _entries = const [];
             _loading = false;
           });
@@ -76,21 +120,22 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
       final leadsRepo = ref.read(leadsRepositoryProvider);
       final raw = await callApi.getRecentCalls(_sinceMs, _limit);
       final entries = raw.whereType<CallLogEntry>().toList();
+      _nativeEntries = entries;
 
-      // Batch lead lookup (exact E.164 + last-9 digit fallback).
+      // Batch lead lookup.
       final phones =
           entries.map((e) => e.e164).where((p) => p.isNotEmpty).toSet();
-      final phoneToLead = phones.isEmpty
-          ? <String, ({String id, String name})>{}
+      _phoneToLead = phones.isEmpty
+          ? {}
           : await leadsRepo.mapPhonesToLeads(phones);
 
-      // Paint the call list immediately — recordings attach in a second pass.
+      // First paint — no recordings yet.
       final preliminary = [
-        for (final entry in entries)
+        for (final e in entries)
           _EnrichedEntry(
-            raw: entry,
-            leadId: phoneToLead[entry.e164]?.id,
-            leadName: phoneToLead[entry.e164]?.name,
+            raw: e,
+            leadId: _phoneToLead[e.e164]?.id,
+            leadName: _phoneToLead[e.e164]?.name,
           ),
       ];
       if (mounted) {
@@ -100,7 +145,7 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
         });
       }
 
-      await _attachRecordings(entries, phoneToLead);
+      await _attachRecordings(entries);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -111,11 +156,42 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
     }
   }
 
-  /// Second pass: DB + MediaStore recording match without blocking first paint.
-  Future<void> _attachRecordings(
-    List<CallLogEntry> entries,
-    Map<String, ({String id, String name})> phoneToLead,
-  ) async {
+  /// Light re-enrichment: re-runs lead-name lookup against already-fetched
+  /// native entries. Called when Drift emits (drain wrote new rows).
+  Future<void> _enrichFromCache() async {
+    if (_nativeEntries.isEmpty) return;
+
+    final leadsRepo = ref.read(leadsRepositoryProvider);
+    final phones = _nativeEntries
+        .map((e) => e.e164)
+        .where((p) => p.isNotEmpty)
+        .toSet();
+    if (phones.isNotEmpty) {
+      _phoneToLead = await leadsRepo.mapPhonesToLeads(phones);
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _entries = [
+        for (final e in _nativeEntries)
+          _EnrichedEntry(
+            raw: e,
+            leadId: _phoneToLead[e.e164]?.id,
+            leadName: _phoneToLead[e.e164]?.name,
+            // Keep existing recording if we already matched it.
+            recording: _entries
+                ?.firstWhere(
+                  (en) => en.raw.timestampMs == e.timestampMs,
+                  orElse: () => _EnrichedEntry(raw: e),
+                )
+                .recording,
+          ),
+      ];
+    });
+  }
+
+  /// Second pass: attach recordings without blocking first paint.
+  Future<void> _attachRecordings(List<CallLogEntry> entries) async {
     if (entries.isEmpty || !mounted) return;
 
     List<RecordingFile> recordingFiles = const [];
@@ -126,14 +202,11 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
         _askedAudio = true;
         await ref.read(permissionStatusProvider.notifier).requestAudio();
       }
-      final oldest = entries
-          .map((e) => e.timestampMs)
-          .reduce((a, b) => a < b ? a : b);
+      final oldest =
+          entries.map((e) => e.timestampMs).reduce((a, b) => a < b ? a : b);
       recordingFiles =
           await RecordingFilesApiClient().getRecordingsSince(oldest);
-    } catch (_) {
-      // Audio permission / folder may be unset; cards simply omit play.
-    }
+    } catch (_) {}
 
     if (!mounted) return;
 
@@ -141,12 +214,9 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
     final archive = ref.read(leadRecordingArchiveServiceProvider);
 
     final lookupKeys = <({String leadId, int startedAtMs})>[
-      for (final entry in entries)
-        if (phoneToLead[entry.e164] != null)
-          (
-            leadId: phoneToLead[entry.e164]!.id,
-            startedAtMs: entry.timestampMs,
-          ),
+      for (final e in entries)
+        if (_phoneToLead[e.e164] != null)
+          (leadId: _phoneToLead[e.e164]!.id, startedAtMs: e.timestampMs),
     ];
     final eventsByKey = await callEvents.findByLeadAndStartedAts(lookupKeys);
     final recordingsByEvent = await callEvents.getRecordingsForCalls(
@@ -154,14 +224,11 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
     );
 
     final enriched = <_EnrichedEntry>[];
-    final toArchive = <({
-      String leadId,
-      CallLogEntry entry,
-      RecordingFile file,
-    })>[];
+    final toArchive =
+        <({String leadId, CallLogEntry entry, RecordingFile file})>[];
 
     for (final entry in entries) {
-      final lead = phoneToLead[entry.e164];
+      final lead = _phoneToLead[entry.e164];
       RecordingFile? recording;
 
       if (lead != null) {
@@ -205,9 +272,7 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
       ));
     }
 
-    if (mounted) {
-      setState(() => _entries = enriched);
-    }
+    if (mounted) setState(() => _entries = enriched);
 
     for (final item in toArchive) {
       try {
@@ -223,6 +288,8 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
     }
   }
 
+  // ── Helpers ───────────────────────────────────────────────────────────────
+
   String _friendlyError(Object e) {
     if (e is PlatformException && e.code == 'channel-error') {
       return 'Could not reach the call log. Fully restart the app and try again.';
@@ -233,32 +300,37 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
     return e.toString();
   }
 
-  bool get _needsCallLogPermission {
-    return ref.watch(permissionStatusProvider).maybeWhen(
-          data: (s) => !s.hasCallLog,
-          orElse: () => false,
-        );
-  }
+  bool get _needsCallLogPermission =>
+      ref.watch(permissionStatusProvider).maybeWhen(
+        data: (s) => !s.hasCallLog,
+        orElse: () => false,
+      );
 
   int get _todayCount {
     final entries = _entries;
     if (entries == null) return 0;
     final now = DateTime.now();
-    final start = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
+    final start =
+        DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
     return entries.where((e) => e.raw.timestampMs >= start).length;
   }
 
-  List<_EnrichedEntry> _filtered(List<_EnrichedEntry> entries) {
-    return switch (_filter) {
-      _CallFilter.leads => entries.where((e) => e.isKnown).toList(),
-      _CallFilter.unregistered => entries.where((e) => !e.isKnown).toList(),
-    };
-  }
+  List<_EnrichedEntry> _filtered(List<_EnrichedEntry> entries) =>
+      switch (_filter) {
+        _CallFilter.leads => entries.where((e) => e.isKnown).toList(),
+        _CallFilter.unregistered =>
+          entries.where((e) => !e.isKnown).toList(),
+      };
+
+  // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    // Watch Drift stream — when call_events changes (drain), re-enrich.
+    ref.listen(watchRecentCallEventsProvider, (_, next) {
+      if (next.hasValue) _enrichFromCache();
+    });
+
     final today = _todayCount;
 
     return Scaffold(
@@ -267,20 +339,6 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
           title: 'Recent Calls',
           countLabel: _entries != null ? '$today today' : null,
         ),
-        actions: [
-          IconButton(
-            style: IconButton.styleFrom(
-              backgroundColor: cs.surfaceContainerLowest,
-              side: BorderSide(
-                color: cs.outlineVariant.withValues(alpha: 0.6),
-              ),
-            ),
-            icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Refresh',
-            onPressed: _load,
-          ),
-          const SizedBox(width: AppSpacing.sm),
-        ],
       ),
       body: AppContentContainer(child: _buildBody(context)),
     );
@@ -298,7 +356,7 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
       );
     }
     if (_error != null) {
-      return AppErrorState(error: _error!, onRetry: _load);
+      return AppErrorState(error: _error!, onRetry: _fetchNative);
     }
     if (_needsCallLogPermission) {
       return AppEmptyState(
@@ -310,7 +368,7 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
           final granted = await ref
               .read(permissionStatusProvider.notifier)
               .requestCallLog();
-          if (granted && mounted) _load();
+          if (granted && mounted) _fetchNative();
         },
       );
     }
@@ -320,7 +378,7 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
         title: 'No recent calls',
         message: 'Calls from your device log will appear here.',
         primaryActionLabel: 'Refresh',
-        onPrimaryAction: _load,
+        onPrimaryAction: _fetchNative,
       );
     }
 
@@ -335,7 +393,8 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
           padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            padding:
+                const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
             child: Row(
               children: [
                 _filterChip(
@@ -376,7 +435,7 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
                   }),
                 )
               : RefreshIndicator(
-                  onRefresh: _load,
+                  onRefresh: _fetchNative,
                   child: ListView.separated(
                     padding: const EdgeInsets.fromLTRB(
                       AppSpacing.lg,
@@ -425,8 +484,7 @@ class _RecentCallsScreenState extends ConsumerState<RecentCallsScreen> {
       return;
     }
     final name = entry.commonName;
-    final nameQuery =
-        name != null ? '&name=${Uri.encodeComponent(name)}' : '';
+    final nameQuery = name != null ? '&name=${Uri.encodeComponent(name)}' : '';
     context.push(
       '/recent-calls/unregistered?phone=${Uri.encodeComponent(entry.raw.e164)}$nameQuery',
     );

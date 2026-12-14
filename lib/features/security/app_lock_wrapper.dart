@@ -10,7 +10,10 @@ import 'lock_screen.dart';
 //
 // Wraps the entire app widget tree and shows a [LockScreen] overlay whenever:
 //   • The app returns from background and auto-lock timeout has expired.
-//   • The app was just launched and a PIN is set.
+//   • The app was just launched and a PIN is set ([initialLocked] from bootstrap).
+//
+// Cold start: bootstrap resolves PIN presence before [KikoApp] mounts, so the
+// first Flutter frame is either lock or home — never home-then-lock.
 //
 // Auto-lock logic:
 //   • Arm the timer only when the app is [AppLifecycleState.hidden] (not
@@ -40,9 +43,17 @@ const _postUnlockGrace = Duration(seconds: 2);
 const _immediateLockFloorMs = 800;
 
 class AppLockWrapper extends ConsumerStatefulWidget {
-  const AppLockWrapper({super.key, required this.child});
+  const AppLockWrapper({
+    super.key,
+    required this.child,
+    this.initialLocked = false,
+  });
 
   final Widget child;
+
+  /// When true, the first frame shows [LockScreen] (resolved during bootstrap).
+  /// Avoids flashing the unlocked app before the async PIN check completes.
+  final bool initialLocked;
 
   @override
   ConsumerState<AppLockWrapper> createState() => _AppLockWrapperState();
@@ -50,20 +61,24 @@ class AppLockWrapper extends ConsumerStatefulWidget {
 
 class _AppLockWrapperState extends ConsumerState<AppLockWrapper>
     with WidgetsBindingObserver {
-  bool _locked = false;
+  late bool _locked;
   DateTime? _backgroundedAt;
   DateTime? _unlockedAt;
 
   @override
   void initState() {
     super.initState();
+    _locked = widget.initialLocked;
     WidgetsBinding.instance.addObserver(this);
     // Listen for programmatic "Lock now" requests (e.g. from settings screen).
     appLockNotifier.addListener(_onExternalLockRequest);
-    // Check if we should lock on startup.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _checkInitialLock();
-    });
+    // Cold-start lock is decided in bootstrap. Only re-check if we started
+    // unlocked (e.g. no PIN at boot) so we never flash home → lock.
+    if (!_locked) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _checkInitialLock();
+      });
+    }
   }
 
   @override

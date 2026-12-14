@@ -4,11 +4,13 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
 import 'app/providers.dart';
 import 'app/router.dart';
 import 'core/pigeon/native_events.g.dart';
+import 'core/settings/app_settings.dart';
 import 'core/theme/app_theme.dart';
 import 'features/cloud/cloud_backup_service.dart';
 import 'features/cloud/e2e_key_service.dart';
@@ -73,6 +75,11 @@ class _BootstrapAppState extends State<_BootstrapApp> {
   BootstrapResult? _boot;
   Object? _error;
 
+  /// Persisted theme (`system` / `light` / `dark`). Loaded ASAP so splash
+  /// matches the real app before Firebase/DB finish.
+  String _themePref = 'system';
+  String _localeCode = 'en';
+
   @override
   void initState() {
     super.initState();
@@ -83,14 +90,26 @@ class _BootstrapAppState extends State<_BootstrapApp> {
     // ignore: avoid_print
     print('[Kiko] main: bootstrap start');
     try {
-      // Firebase + encrypted DB in parallel — biggest cold-start win.
+      // Prefs first — themed splash on the next frame, then heavy work.
+      final prefs = await SharedPreferences.getInstance();
+      final settings = AppSettings(prefs: prefs);
+      if (mounted) {
+        setState(() {
+          _themePref = settings.themeMode;
+          _localeCode = settings.language;
+        });
+      }
+
+      // Firebase + encrypted DB (+ PIN gate) in parallel — biggest cold-start win.
       final results = await Future.wait<Object>([
         Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform),
-        bootstrap(),
+        bootstrap(settings: settings),
       ]);
       final boot = results[1] as BootstrapResult;
       // ignore: avoid_print
-      print('[Kiko] main: Firebase + bootstrap ready');
+      print(
+        '[Kiko] main: Firebase + bootstrap ready (lock=${boot.requiresLock})',
+      );
 
       // Never block first real frame on WorkManager (OEM hangs are common).
       unawaited(
@@ -125,6 +144,24 @@ class _BootstrapAppState extends State<_BootstrapApp> {
     }
   }
 
+  ThemeData _splashTheme() {
+    final amharic = _localeCode == 'am';
+    final dark = _resolveDark(_themePref);
+    if (dark) {
+      return amharic ? AppTheme.darkAmharic : AppTheme.dark;
+    }
+    return amharic ? AppTheme.lightAmharic : AppTheme.light;
+  }
+
+  bool _resolveDark(String pref) {
+    return switch (pref) {
+      'light' => false,
+      'dark' => true,
+      _ => WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+          Brightness.dark,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final boot = _boot;
@@ -134,16 +171,17 @@ class _BootstrapAppState extends State<_BootstrapApp> {
           appDatabaseProvider.overrideWithValue(boot.db),
           appSettingsProvider.overrideWithValue(boot.settings),
         ],
-        child: const KikoApp(),
+        child: KikoApp(initialLocked: boot.requiresLock),
       );
     }
 
-    final cs = AppTheme.light.colorScheme;
-    final tt = AppTheme.light.textTheme;
+    final theme = _splashTheme();
+    final cs = theme.colorScheme;
+    final tt = theme.textTheme;
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
+      theme: theme,
       home: Scaffold(
         backgroundColor: cs.surface,
         body: Center(
@@ -397,7 +435,10 @@ class _KikoNativeEventHandler implements NativeEventsFlutterApi {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class KikoApp extends ConsumerStatefulWidget {
-  const KikoApp({super.key});
+  const KikoApp({super.key, this.initialLocked = false});
+
+  /// Cold-start lock gate from [bootstrap] — first frame is lock or app.
+  final bool initialLocked;
 
   @override
   ConsumerState<KikoApp> createState() => _KikoAppState();
@@ -530,7 +571,11 @@ class _KikoAppState extends ConsumerState<KikoApp> {
       supportedLocales: AppLocalizations.supportedLocales,
       builder: (context, child) {
         // Wrap the entire navigator tree with AppLockWrapper.
-        return AppLockWrapper(child: child ?? const SizedBox.shrink());
+        // initialLocked comes from bootstrap so we never paint home then lock.
+        return AppLockWrapper(
+          initialLocked: widget.initialLocked,
+          child: child ?? const SizedBox.shrink(),
+        );
       },
     );
   }

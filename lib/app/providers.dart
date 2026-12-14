@@ -175,6 +175,15 @@ final leadCallsProvider =
   return ref.watch(callEventsRepositoryProvider).watchCallsForLead(leadId);
 });
 
+/// Emits the most-recent call events any time the call_events table changes.
+/// RecentCallsScreen subscribes to this so it re-enriches automatically after
+/// a drain (e.g. on app resume) without a manual refresh.
+final watchRecentCallEventsProvider = StreamProvider<List<CallEvent>>((ref) {
+  return ref
+      .watch(callEventsRepositoryProvider)
+      .watchRecentCallEvents(limit: 200);
+});
+
 /// Device call-log rows for a lead's phones (newest first, up to 100).
 ///
 /// Used by lead detail so registered leads show full phone history, not only
@@ -512,14 +521,23 @@ final onboardingCompleteProvider = Provider<bool>((ref) {
 // features/settings/permission_status_controller.dart (re-exported above).
 
 class BootstrapResult {
-  const BootstrapResult({required this.db, required this.settings});
+  const BootstrapResult({
+    required this.db,
+    required this.settings,
+    required this.requiresLock,
+  });
   final AppDatabase db;
   final AppSettings settings;
+
+  /// True when a PIN is set — cold start must open on the lock screen.
+  final bool requiresLock;
 }
 
-Future<BootstrapResult> bootstrap() async {
-  final prefs = await SharedPreferences.getInstance();
-  final settings = AppSettings(prefs: prefs);
+/// Opens DB + resolves lock state. Pass [settings] when prefs were already
+/// loaded (e.g. to paint a themed splash before heavy init).
+Future<BootstrapResult> bootstrap({AppSettings? settings}) async {
+  final resolved = settings ??
+      AppSettings(prefs: await SharedPreferences.getInstance());
   final keyManager = DbKeyManager();
   final hexKey = await keyManager.getOrCreateKey();
 
@@ -528,6 +546,10 @@ Future<BootstrapResult> bootstrap() async {
     await db.verifyFts5Available();
     return db;
   }
+
+  // PIN check is independent of DB — run in parallel for a faster gate.
+  final lockFuture = resolved.hasPinSet();
+  final deviceFuture = resolved.getOrCreateDeviceId();
 
   AppDatabase db;
   try {
@@ -541,6 +563,12 @@ Future<BootstrapResult> bootstrap() async {
     db = await openVerified();
   }
 
-  await settings.getOrCreateDeviceId();
-  return BootstrapResult(db: db, settings: settings);
+  final results = await Future.wait<Object>([lockFuture, deviceFuture]);
+  final requiresLock = results[0] as bool;
+
+  return BootstrapResult(
+    db: db,
+    settings: resolved,
+    requiresLock: requiresLock,
+  );
 }

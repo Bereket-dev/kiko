@@ -78,6 +78,17 @@ class CallEventsRepository {
         .watch();
   }
 
+  /// Emits the [limit] most-recent call events any time the table changes.
+  ///
+  /// Used by RecentCallsScreen to react automatically when a drain persists
+  /// new events — eliminates the manual refresh button.
+  Stream<List<CallEvent>> watchRecentCallEvents({int limit = 200}) {
+    return (_db.select(_db.callEvents)
+          ..orderBy([(t) => OrderingTerm.desc(t.startedAt)])
+          ..limit(limit))
+        .watch();
+  }
+
   Future<List<CallEvent>> getCallsForLead(String leadId) {
     return (_db.select(_db.callEvents)
           ..where((t) => t.leadId.equals(leadId))
