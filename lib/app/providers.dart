@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -557,8 +558,11 @@ Future<BootstrapResult> bootstrap({AppSettings? settings}) async {
   } on DatabaseDecryptException catch (e) {
     // Keystore key rotated / DB orphaned after wipe → recreate empty DB so
     // launch is not stuck on the splash forever.
-    // ignore: avoid_print
-    print('[Kiko] bootstrap: DB decrypt failed ($e) — recreating empty DB');
+    if (kDebugMode) {
+      debugPrint(
+        '[Kiko] bootstrap: DB decrypt failed ($e) — recreating empty DB',
+      );
+    }
     await deleteKikoDatabaseFiles();
     db = await openVerified();
   }

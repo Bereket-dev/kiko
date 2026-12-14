@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -47,8 +48,9 @@ void callbackDispatcher() {
       await service.runBackup();
       await boot.db.close();
     } catch (e, stack) {
-      // ignore: avoid_print
-      print('[WorkManager] backup task failed: $e\n$stack');
+      if (kDebugMode) {
+        debugPrint('[WorkManager] backup task failed: $e\n$stack');
+      }
     }
     return true;
   });
@@ -87,8 +89,7 @@ class _BootstrapAppState extends State<_BootstrapApp> {
   }
 
   Future<void> _init() async {
-    // ignore: avoid_print
-    print('[Kiko] main: bootstrap start');
+    if (kDebugMode) debugPrint('[Kiko] main: bootstrap start');
     try {
       // Prefs first — themed splash on the next frame, then heavy work.
       final prefs = await SharedPreferences.getInstance();
@@ -106,10 +107,11 @@ class _BootstrapAppState extends State<_BootstrapApp> {
         bootstrap(settings: settings),
       ]);
       final boot = results[1] as BootstrapResult;
-      // ignore: avoid_print
-      print(
-        '[Kiko] main: Firebase + bootstrap ready (lock=${boot.requiresLock})',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[Kiko] main: Firebase + bootstrap ready (lock=${boot.requiresLock})',
+        );
+      }
 
       // Never block first real frame on WorkManager (OEM hangs are common).
       unawaited(
@@ -117,19 +119,20 @@ class _BootstrapAppState extends State<_BootstrapApp> {
             .initialize(callbackDispatcher)
             .timeout(const Duration(seconds: 8))
             .then((_) {
-          // ignore: avoid_print
-          print('[Kiko] main: Workmanager ready');
+          if (kDebugMode) debugPrint('[Kiko] main: Workmanager ready');
         }).catchError((Object e) {
-          // ignore: avoid_print
-          print('[Kiko] main: Workmanager init skipped: $e');
+          if (kDebugMode) {
+            debugPrint('[Kiko] main: Workmanager init skipped: $e');
+          }
         }),
       );
 
       if (boot.settings.backupEnabled) {
         unawaited(
           CloudBackupService.schedulePeriodicBackup().catchError((Object e) {
-            // ignore: avoid_print
-            print('[Kiko] main: schedulePeriodicBackup failed: $e');
+            if (kDebugMode) {
+              debugPrint('[Kiko] main: schedulePeriodicBackup failed: $e');
+            }
           }),
         );
       }
@@ -137,8 +140,7 @@ class _BootstrapAppState extends State<_BootstrapApp> {
       if (!mounted) return;
       setState(() => _boot = boot);
     } catch (e, st) {
-      // ignore: avoid_print
-      print('[Kiko] main: bootstrap failed: $e\n$st');
+      if (kDebugMode) debugPrint('[Kiko] main: bootstrap failed: $e\n$st');
       if (!mounted) return;
       setState(() => _error = e);
     }

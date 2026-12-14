@@ -1,8 +1,9 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import 'dart:io' show Platform;
 
 import '../../app/providers.dart';
 import '../../core/theme/app_tokens.dart';
@@ -884,8 +885,11 @@ class _RecoveryStepState extends ConsumerState<_RecoveryStep> {
         _initializing = false;
       });
     } catch (e, stack) {
-      // ignore: avoid_print
-      print('[Onboarding] Failed to prepare encryption setup: $e\n$stack');
+      if (kDebugMode) {
+        debugPrint(
+          '[Onboarding] Failed to prepare encryption setup: $e\n$stack',
+        );
+      }
       if (!mounted) return;
       setState(() {
         _error = 'Failed to prepare encryption setup.\n$e';

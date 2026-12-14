@@ -7,6 +7,7 @@ import 'package:archive/archive.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:drift/drift.dart' show InsertMode, OrderingTerm, Value;
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:workmanager/workmanager.dart';
@@ -285,8 +286,9 @@ class CloudBackupService {
 
       return BackupResult.success(sizeBytes: blob.length, filePath: filePath);
     } catch (e, stack) {
-      // ignore: avoid_print
-      print('[CloudBackupService] runBackup failed: $e\n$stack');
+      if (kDebugMode) {
+        debugPrint('[CloudBackupService] runBackup failed: $e\n$stack');
+      }
       return BackupResult.failed(friendlyCloudError(e));
     }
   }
