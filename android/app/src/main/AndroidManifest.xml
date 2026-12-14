@@ -45,7 +45,7 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
 
     <application
-        android:label="kiko"
+        android:label="Kiko"
         android:name="com.bereket.kiko.bridge.KikoApplication"
         android:icon="@mipmap/ic_launcher">
 
