@@ -17,6 +17,7 @@ import 'features/cloud/cloud_backup_service.dart';
 import 'features/cloud/e2e_key_service.dart';
 import 'features/security/app_lock_wrapper.dart';
 import 'features/security/pin_setup_screen.dart';
+import 'features/splash/splash_screen.dart';
 import 'firebase_options.dart';
 import 'l10n/app_localizations.dart';
 
@@ -77,11 +78,6 @@ class _BootstrapAppState extends State<_BootstrapApp> {
   BootstrapResult? _boot;
   Object? _error;
 
-  /// Persisted theme (`system` / `light` / `dark`). Loaded ASAP so splash
-  /// matches the real app before Firebase/DB finish.
-  String _themePref = 'system';
-  String _localeCode = 'en';
-
   @override
   void initState() {
     super.initState();
@@ -91,19 +87,22 @@ class _BootstrapAppState extends State<_BootstrapApp> {
   Future<void> _init() async {
     if (kDebugMode) debugPrint('[Kiko] main: bootstrap start');
     try {
-      // Prefs first — themed splash on the next frame, then heavy work.
+      // Start Firebase + DB immediately — don't wait for prefs before kicking
+      // off heavy work. Prefs are fast (memory-backed after first load) but
+      // even a few ms matters when the user is watching the splash.
+      final firebaseFuture = Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+
+      // Prefs load in parallel with Firebase so both finish as early as
+      // possible. The themed splash updates on the frame after prefs resolve.
       final prefs = await SharedPreferences.getInstance();
       final settings = AppSettings(prefs: prefs);
-      if (mounted) {
-        setState(() {
-          _themePref = settings.themeMode;
-          _localeCode = settings.language;
-        });
-      }
 
-      // Firebase + encrypted DB (+ PIN gate) in parallel — biggest cold-start win.
+      // Now await Firebase + encrypted DB together (Firebase may already be
+      // done by the time we get here — Future.wait returns cached result).
       final results = await Future.wait<Object>([
-        Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform),
+        firebaseFuture,
         bootstrap(settings: settings),
       ]);
       final boot = results[1] as BootstrapResult;
@@ -146,24 +145,6 @@ class _BootstrapAppState extends State<_BootstrapApp> {
     }
   }
 
-  ThemeData _splashTheme() {
-    final amharic = _localeCode == 'am';
-    final dark = _resolveDark(_themePref);
-    if (dark) {
-      return amharic ? AppTheme.darkAmharic : AppTheme.dark;
-    }
-    return amharic ? AppTheme.lightAmharic : AppTheme.light;
-  }
-
-  bool _resolveDark(String pref) {
-    return switch (pref) {
-      'light' => false,
-      'dark' => true,
-      _ => WidgetsBinding.instance.platformDispatcher.platformBrightness ==
-          Brightness.dark,
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
     final boot = _boot;
@@ -177,146 +158,52 @@ class _BootstrapAppState extends State<_BootstrapApp> {
       );
     }
 
-    final theme = _splashTheme();
-    final cs = theme.colorScheme;
-    final tt = theme.textTheme;
-
+    // Show animated splash while Firebase + DB are initialising.
+    // Cobalt background matches the native launch window so there is no
+    // visible cut between the system splash and Flutter's first frame.
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: theme,
-      home: Scaffold(
-        backgroundColor: cs.surface,
-        body: Center(
-          child: _error == null
-              ? _SplashLogo(textTheme: tt, colorScheme: cs)
-              : _SplashError(
-                  error: _error!,
-                  onRetry: () {
-                    setState(() => _error = null);
-                    unawaited(_init());
-                  },
-                ),
-        ),
+      home: AnimatedSwitcher(
+        // Crossfade out of the splash once the app widget is ready.
+        duration: const Duration(milliseconds: 300),
+        child: _error == null
+            ? const SplashScreen(key: ValueKey('splash'))
+            : _BootError(
+                key: const ValueKey('error'),
+                onRetry: () {
+                  setState(() => _error = null);
+                  unawaited(_init());
+                },
+              ),
       ),
     );
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// _SplashLogo — brand wordmark shown during bootstrap
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _SplashLogo extends StatefulWidget {
-  const _SplashLogo({required this.textTheme, required this.colorScheme});
-  final TextTheme textTheme;
-  final ColorScheme colorScheme;
-
-  @override
-  State<_SplashLogo> createState() => _SplashLogoState();
-}
-
-class _SplashLogoState extends State<_SplashLogo>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<double> _fade;
-  late final Animation<Offset> _slide;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 600),
-    );
-    _fade = CurvedAnimation(parent: _ctrl, curve: Curves.easeOut);
-    _slide = Tween(begin: const Offset(0, 0.08), end: Offset.zero)
-        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
-    _ctrl.forward();
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = widget.colorScheme;
-    final tt = widget.textTheme;
-    return FadeTransition(
-      opacity: _fade,
-      child: SlideTransition(
-        position: _slide,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Icon mark — cobalt rounded square
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: cs.primary,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Center(
-                child: Text(
-                  'K',
-                  style: tt.headlineLarge?.copyWith(
-                    color: cs.onPrimary,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -1,
-                    fontSize: 36,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            // Wordmark
-            Text(
-              'Kiko',
-              style: tt.headlineMedium?.copyWith(
-                color: cs.onSurface,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.5,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Your sales field, simplified',
-              style: tt.bodySmall?.copyWith(
-                color: cs.onSurfaceVariant,
-                letterSpacing: 0.1,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SplashError extends StatelessWidget {
-  const _SplashError({required this.error, required this.onRetry});
-  final Object error;
+class _BootError extends StatelessWidget {
+  const _BootError({super.key, required this.onRetry});
   final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.error_outline_rounded, size: 40, color: cs.error),
-          const SizedBox(height: 12),
-          Text('Could not start Kiko',
-              style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          TextButton(onPressed: onRetry, child: const Text('Retry')),
-        ],
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.error_outline_rounded, size: 40, color: cs.error),
+            const SizedBox(height: 12),
+            Text(
+              'Could not start Kiko',
+              style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            TextButton(onPressed: onRetry, child: const Text('Retry')),
+          ],
+        ),
       ),
     );
   }

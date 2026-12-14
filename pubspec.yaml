@@ -80,6 +80,15 @@ dev_dependencies:
   riverpod_generator: ^2.6.1
   custom_lint: ^0.7.5
   riverpod_lint: ^2.6.1
+  flutter_launcher_icons: ^0.14.3
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: assets/icons/primary.png
+  adaptive_icon_background: "#2563EB"
+  adaptive_icon_foreground: assets/icons/standalone_fg.png
+  adaptive_icon_foreground_inset: 16
 
 flutter:
   generate: true
@@ -87,6 +96,7 @@ flutter:
   assets:
     - assets/
     - assets/fonts/
+    - assets/icons/
 
   fonts:
     - family: NotoSansEthiopic
