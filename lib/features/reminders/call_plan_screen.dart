@@ -13,6 +13,7 @@ import '../../core/widgets/app_content_container.dart';
 import '../../core/widgets/app_empty_state.dart';
 import '../../core/widgets/app_error_state.dart';
 import '../../core/widgets/app_status_pill.dart';
+import '../../core/widgets/relative_time_label.dart';
 import 'schedule_models.dart';
 import 'schedule_permissions.dart';
 import 'schedule_time_presets.dart';
@@ -191,16 +192,20 @@ class _CallPlanBody extends ConsumerWidget {
                           ? '${progress.called} called · '
                               '${progress.skipped} skipped · '
                               '${progress.deferred} deferred'
+                              '${progress.noAnswer > 0 ? ' · ${progress.noAnswer} no answer' : ''}'
                           : 'Pin leads when creating a plan, or add a type filter.',
                       primaryActionLabel: _isHistorical
                           ? null
-                          : (progress.remaining == 0 && progress.total > 0
+                          : (progress.remaining == 0 &&
+                                  progress.noAnswer == 0 &&
+                                  progress.total > 0
                               ? 'Mark complete'
                               : 'Defer remaining'),
                       onPrimaryAction: _isHistorical
                           ? null
                           : () async {
                               if (progress.remaining == 0 &&
+                                  progress.noAnswer == 0 &&
                                   progress.total > 0) {
                                 await ref
                                     .read(callPlanServiceProvider)
@@ -276,7 +281,10 @@ class _CallPlanBody extends ConsumerWidget {
 
   Future<void> _deferRemaining(BuildContext context, WidgetRef ref) async {
     final progress = ref.read(callPlanProgressProvider(schedule.id)).valueOrNull;
-    if (progress != null && progress.remaining == 0 && progress.total > 0) {
+    if (progress != null &&
+        progress.remaining == 0 &&
+        progress.noAnswer == 0 &&
+        progress.total > 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Nothing left to defer — mark complete instead.')),
       );
@@ -396,6 +404,19 @@ class _LeadCallTile extends ConsumerWidget {
     final status = LeadStatus.fromDb(lead.status);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final rows =
+        ref.watch(callPlanLeadRowsProvider(scheduleId)).valueOrNull ?? const [];
+    final outcome = rows
+            .where((r) => r.leadId == lead.id)
+            .map((r) => r.outcome)
+            .firstOrNull ??
+        LeadCallOutcome.pending;
+    final isNoAnswer = outcome == LeadCallOutcome.noAnswer;
+    final reminderAsync = ref.watch(leadReminderProvider(lead.id));
+    final reminder = reminderAsync.valueOrNull;
+    final retryLabel = isNoAnswer
+        ? (formatRelativeDue(reminder?.dueAt) ?? 'Retry pending')
+        : null;
 
     return AppPinCard(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -414,7 +435,14 @@ class _LeadCallTile extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              AppStatusPill(status: status),
+              if (isNoAnswer)
+                _OutcomeTag(
+                  label: 'No answer',
+                  foreground: cs.onTertiaryContainer,
+                  background: cs.tertiaryContainer,
+                )
+              else
+                AppStatusPill(status: status),
             ],
           ),
           if (lead.businessType != null) ...[
@@ -427,6 +455,45 @@ class _LeadCallTile extends ConsumerWidget {
                   ?.copyWith(color: cs.onSurfaceVariant),
             ),
           ],
+          if (isNoAnswer && retryLabel != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            InkWell(
+              onTap: readOnly
+                  ? null
+                  : () => _changeRetry(context, ref, reminder),
+              borderRadius: AppRadii.borderMd,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.schedule_rounded,
+                      size: 16,
+                      color: cs.tertiary,
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(
+                      child: Text(
+                        'Retry $retryLabel',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: cs.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (!readOnly)
+                      Text(
+                        'Change',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: cs.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           if (!readOnly) ...[
             const SizedBox(height: AppSpacing.md),
             Wrap(
@@ -435,21 +502,22 @@ class _LeadCallTile extends ConsumerWidget {
               children: [
                 _ActionButton(
                   icon: Icons.call_rounded,
-                  label: 'Call',
+                  label: isNoAnswer ? 'Call again' : 'Call',
                   color: cs.primary,
                   onTap: () => _call(context, ref),
                 ),
-                _ActionButton(
-                  icon: Icons.phone_missed_rounded,
-                  label: 'No answer',
-                  color: cs.tertiary,
-                  onTap: () => _noAnswer(context, ref),
-                ),
+                if (!isNoAnswer)
+                  _ActionButton(
+                    icon: Icons.phone_missed_rounded,
+                    label: 'No answer',
+                    color: cs.tertiary,
+                    onTap: () => _noAnswer(context, ref),
+                  ),
                 _ActionButton(
                   icon: Icons.snooze_rounded,
                   label: 'Skip',
                   color: cs.secondary,
-                  onTap: () => _markOutcome(ref, LeadCallOutcome.skipped),
+                  onTap: () => _skip(context, ref),
                 ),
                 _ActionButton(
                   icon: Icons.check_rounded,
@@ -479,6 +547,29 @@ class _LeadCallTile extends ConsumerWidget {
         );
   }
 
+  Future<void> _skip(BuildContext context, WidgetRef ref) async {
+    await ref.read(reminderServiceProvider).cancelForLead(lead.id);
+    await _markOutcome(ref, LeadCallOutcome.skipped);
+  }
+
+  Future<void> _changeRetry(
+    BuildContext context,
+    WidgetRef ref,
+    Reminder? existing,
+  ) async {
+    await showSetReminderSheet(
+      context: context,
+      ref: ref,
+      leadId: lead.id,
+      leadName: lead.name,
+      existing: existing,
+      initialNotes: LeadCallOutcome.noAnswerRetryNote,
+      initialDueAt: existing == null
+          ? DateTime.now().add(kNoAnswerRetryDelay)
+          : null,
+    );
+  }
+
   Future<void> _noAnswer(BuildContext context, WidgetRef ref) async {
     await _markOutcome(ref, LeadCallOutcome.noAnswer);
     if (!context.mounted) return;
@@ -489,11 +580,11 @@ class _LeadCallTile extends ConsumerWidget {
         context: context,
         ref: ref,
       );
-      await ref.read(reminderServiceProvider).createAndSchedule(
+      final created = await ref.read(reminderServiceProvider).createAndSchedule(
             leadId: lead.id,
             leadName: lead.name,
             dueAtMs: dueAt.millisecondsSinceEpoch,
-            notes: 'No answer — retry',
+            notes: LeadCallOutcome.noAnswerRetryNote,
           );
       if (context.mounted) {
         final mins = kNoAnswerRetryDelay.inMinutes;
@@ -507,7 +598,11 @@ class _LeadCallTile extends ConsumerWidget {
             content: Text(
               base.startsWith('Reminder')
                   ? base.replaceFirst('Reminder', 'Retry in $mins min')
-                  : 'Retry in $mins min scheduled.',
+                  : 'Retry in $mins min — change time anytime.',
+            ),
+            action: SnackBarAction(
+              label: 'Change',
+              onPressed: () => _changeRetry(context, ref, created),
             ),
           ),
         );
@@ -708,6 +803,39 @@ class _ActionButton extends StatelessWidget {
   }
 }
 
+class _OutcomeTag extends StatelessWidget {
+  const _OutcomeTag({
+    required this.label,
+    required this.foreground,
+    required this.background,
+  });
+
+  final String label;
+  final Color foreground;
+  final Color background;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: AppRadii.borderPill,
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: foreground,
+              fontWeight: FontWeight.w700,
+            ),
+      ),
+    );
+  }
+}
+
 class _FilterBanner extends StatelessWidget {
   const _FilterBanner({required this.type});
 
@@ -766,9 +894,11 @@ class _ProgressHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final pct = progress.percent;
+    final stillOpen = progress.remaining + progress.noAnswer;
     final meta = progress.total == 0
         ? 'No pinned leads yet'
-        : '${progress.called} called · ${progress.remaining} left'
+        : '${progress.called} called · $stillOpen left'
+            '${progress.noAnswer > 0 ? ' · ${progress.noAnswer} no answer' : ''}'
             '${progress.skipped > 0 ? ' · ${progress.skipped} skipped' : ''}'
             '${progress.deferred > 0 ? ' · ${progress.deferred} deferred' : ''}';
 

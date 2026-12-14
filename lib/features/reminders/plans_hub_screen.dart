@@ -14,6 +14,7 @@ import '../../core/widgets/app_loading_state.dart';
 import '../../core/widgets/relative_time_label.dart';
 import '../../l10n/app_localizations.dart';
 import 'schedule_models.dart';
+import 'set_reminder_widget.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PlansHubScreen — live upcoming plans + month/year history
@@ -89,14 +90,80 @@ class _PlansHubScreenState extends ConsumerState<PlansHubScreen>
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Upcoming
+// Upcoming — Near / This week / Coming week
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _UpcomingTab extends ConsumerWidget {
+enum _UpcomingBucket { near, thisWeek, comingWeek, later }
+
+class _UpcomingItem {
+  _UpcomingItem.plan(CallPlanSchedule schedule)
+      : schedule = schedule,
+        reminder = null,
+        sortAt = schedule.triggerAt;
+
+  _UpcomingItem.reminder(Reminder reminder)
+      : reminder = reminder,
+        schedule = null,
+        sortAt = reminder.dueAt;
+
+  final CallPlanSchedule? schedule;
+  final Reminder? reminder;
+  final int sortAt;
+
+  bool get isPlan => schedule != null;
+}
+
+_UpcomingBucket _bucketFor(int ms, DateTime now) {
+  final todayEnd =
+      DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+  final weekStart = DateTime(now.year, now.month, now.day)
+      .subtract(Duration(days: now.weekday - 1));
+  final thisWeekEnd =
+      weekStart.add(const Duration(days: 7, milliseconds: -1));
+  final comingWeekEnd =
+      weekStart.add(const Duration(days: 14, milliseconds: -1));
+
+  final at = DateTime.fromMillisecondsSinceEpoch(ms);
+  if (!at.isAfter(todayEnd)) return _UpcomingBucket.near;
+  if (!at.isAfter(thisWeekEnd)) return _UpcomingBucket.thisWeek;
+  if (!at.isAfter(comingWeekEnd)) return _UpcomingBucket.comingWeek;
+  return _UpcomingBucket.later;
+}
+
+class _UpcomingTab extends ConsumerStatefulWidget {
   const _UpcomingTab();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_UpcomingTab> createState() => _UpcomingTabState();
+}
+
+class _UpcomingTabState extends ConsumerState<_UpcomingTab> {
+  /// User overrides for collapsible buckets (Near is always expanded).
+  final Set<_UpcomingBucket> _forcedOpen = {};
+  final Set<_UpcomingBucket> _forcedClosed = {};
+
+  bool _isExpanded(
+    _UpcomingBucket bucket,
+    Map<_UpcomingBucket, List<_UpcomingItem>> grouped,
+  ) {
+    if (bucket == _UpcomingBucket.near) return true;
+    if (_forcedClosed.contains(bucket)) return false;
+    if (_forcedOpen.contains(bucket)) return true;
+    // When nothing is due today, open the soonest non-empty bucket.
+    if (grouped[_UpcomingBucket.near]!.isEmpty) {
+      for (final b in [
+        _UpcomingBucket.thisWeek,
+        _UpcomingBucket.comingWeek,
+        _UpcomingBucket.later,
+      ]) {
+        if (grouped[b]!.isNotEmpty) return bucket == b;
+      }
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final settings = ref.watch(appSettingsProvider);
     final schedulesAsync = ref.watch(pendingCallPlanSchedulesProvider);
     final remindersAsync = ref.watch(pendingRemindersProvider);
@@ -139,6 +206,19 @@ class _UpcomingTab extends ConsumerWidget {
             );
           }
 
+          final now = DateTime.now();
+          final items = <_UpcomingItem>[
+            ...schedules.map(_UpcomingItem.plan),
+            ...reminders.map(_UpcomingItem.reminder),
+          ]..sort((a, b) => a.sortAt.compareTo(b.sortAt));
+
+          final grouped = <_UpcomingBucket, List<_UpcomingItem>>{
+            for (final b in _UpcomingBucket.values) b: <_UpcomingItem>[],
+          };
+          for (final item in items) {
+            grouped[_bucketFor(item.sortAt, now)]!.add(item);
+          }
+
           return ListView(
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.lg,
@@ -154,49 +234,163 @@ class _UpcomingTab extends ConsumerWidget {
                 isAmharic: settings.language == 'am',
               ),
               const SizedBox(height: AppSpacing.xxl),
-              if (schedules.isNotEmpty) ...[
-                _SectionHeader(
-                  label: 'Upcoming Call Plans',
-                  trailing: '${schedules.length} active',
-                  trailingPrimary: true,
-                ),
-                const SizedBox(height: AppSpacing.md),
-                ...schedules.map(
-                  (s) => Padding(
-                    padding: const EdgeInsets.only(
-                      bottom: AppSpacing.pinCardGap,
-                    ),
-                    child: _ScheduleCard(
-                      schedule: s,
-                      calendarMode: settings.calendarDisplayMode,
-                      isAmharic: settings.language == 'am',
-                    ),
+              for (final bucket in _UpcomingBucket.values)
+                if (grouped[bucket]!.isNotEmpty ||
+                    bucket == _UpcomingBucket.near)
+                  _UpcomingBucketSection(
+                    bucket: bucket,
+                    items: grouped[bucket]!,
+                    expanded: _isExpanded(bucket, grouped),
+                    onToggle: bucket == _UpcomingBucket.near
+                        ? null
+                        : () => setState(() {
+                              final currently = _isExpanded(bucket, grouped);
+                              if (currently) {
+                                _forcedOpen.remove(bucket);
+                                _forcedClosed.add(bucket);
+                              } else {
+                                _forcedClosed.remove(bucket);
+                                _forcedOpen.add(bucket);
+                              }
+                            }),
+                    calendarMode: settings.calendarDisplayMode,
+                    isAmharic: settings.language == 'am',
                   ),
-                ),
-                const SizedBox(height: AppSpacing.lg),
-              ],
-              if (reminders.isNotEmpty) ...[
-                _SectionHeader(
-                  label: 'Lead Reminders',
-                  trailing: '${reminders.length} upcoming',
-                ),
-                const SizedBox(height: AppSpacing.md),
-                ...reminders.map(
-                  (r) => Padding(
-                    padding: const EdgeInsets.only(
-                      bottom: AppSpacing.pinCardGap,
-                    ),
-                    child: _ReminderCard(
-                      reminder: r,
-                      calendarMode: settings.calendarDisplayMode,
-                      isAmharic: settings.language == 'am',
-                    ),
-                  ),
-                ),
-              ],
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _UpcomingBucketSection extends StatelessWidget {
+  const _UpcomingBucketSection({
+    required this.bucket,
+    required this.items,
+    required this.expanded,
+    required this.onToggle,
+    required this.calendarMode,
+    required this.isAmharic,
+  });
+
+  final _UpcomingBucket bucket;
+  final List<_UpcomingItem> items;
+  final bool expanded;
+  final VoidCallback? onToggle;
+  final String calendarMode;
+  final bool isAmharic;
+
+  String get _label => switch (bucket) {
+        _UpcomingBucket.near => 'Near',
+        _UpcomingBucket.thisWeek => 'This week',
+        _UpcomingBucket.comingWeek => 'Coming week',
+        _UpcomingBucket.later => 'Later',
+      };
+
+  String get _hint => switch (bucket) {
+        _UpcomingBucket.near => 'Today & overdue',
+        _UpcomingBucket.thisWeek => 'Rest of this week',
+        _UpcomingBucket.comingWeek => 'Next week',
+        _UpcomingBucket.later => 'Further out',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final canCollapse = onToggle != null;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: onToggle,
+            borderRadius: AppRadii.borderMd,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _label.toUpperCase(),
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: bucket == _UpcomingBucket.near
+                                ? cs.primary
+                                : cs.onSurfaceVariant,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                        Text(
+                          items.isEmpty
+                              ? 'Nothing ${_hint.toLowerCase()}'
+                              : '$_hint · ${items.length}',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (canCollapse)
+                    Icon(
+                      expanded
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      color: cs.onSurfaceVariant,
+                    )
+                  else
+                    Text(
+                      '${items.length}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: cs.primary,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (expanded) ...[
+            const SizedBox(height: AppSpacing.md),
+            if (items.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: Text(
+                  'No plans due today. Check this week or coming week.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              )
+            else
+              ...items.map(
+                (item) => Padding(
+                  padding: const EdgeInsets.only(
+                    bottom: AppSpacing.pinCardGap,
+                  ),
+                  child: item.isPlan
+                      ? _ScheduleCard(
+                          schedule: item.schedule!,
+                          calendarMode: calendarMode,
+                          isAmharic: isAmharic,
+                        )
+                      : _ReminderCard(
+                          reminder: item.reminder!,
+                          calendarMode: calendarMode,
+                          isAmharic: isAmharic,
+                        ),
+                ),
+              ),
+          ],
+        ],
       ),
     );
   }
@@ -914,7 +1108,8 @@ class _ScheduleCard extends ConsumerWidget {
                       ),
                       Text(
                         '${progress.called} / ${progress.total} · '
-                        '${progress.remaining} left',
+                        '${progress.remaining + progress.noAnswer} left'
+                        '${progress.noAnswer > 0 ? ' · ${progress.noAnswer} no answer' : ''}',
                         style: theme.textTheme.labelMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                           fontFeatures: const [FontFeature.tabularFigures()],
@@ -996,10 +1191,17 @@ class _ReminderCard extends ConsumerWidget {
       mode: calendarMode,
       amharic: isAmharic,
     );
+    final relative = formatRelativeDue(reminder.dueAt);
+    final isNoAnswer =
+        LeadCallOutcome.isNoAnswerRetryNote(reminder.notes);
     final notes = reminder.notes?.trim();
+    final showNotes = notes != null &&
+        notes.isNotEmpty &&
+        !LeadCallOutcome.isNoAnswerRetryNote(notes);
     final meta = [
+      if (relative != null) relative,
       dateStr,
-      if (notes != null && notes.isNotEmpty) notes,
+      if (showNotes) notes,
     ].join(' · ');
 
     final dueSoon = reminder.dueAt <=
@@ -1014,14 +1216,22 @@ class _ReminderCard extends ConsumerWidget {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: dueSoon ? cs.tertiaryContainer : cs.secondaryContainer,
+              color: isNoAnswer
+                  ? cs.tertiaryContainer
+                  : dueSoon
+                      ? cs.tertiaryContainer
+                      : cs.secondaryContainer,
               borderRadius: AppRadii.borderMd,
             ),
             child: Icon(
-              dueSoon
-                  ? Icons.notifications_active_rounded
-                  : Icons.alarm_rounded,
-              color: dueSoon ? cs.onTertiaryContainer : cs.onSecondaryContainer,
+              isNoAnswer
+                  ? Icons.phone_missed_rounded
+                  : dueSoon
+                      ? Icons.notifications_active_rounded
+                      : Icons.alarm_rounded,
+              color: isNoAnswer || dueSoon
+                  ? cs.onTertiaryContainer
+                  : cs.onSecondaryContainer,
               size: 20,
             ),
           ),
@@ -1030,24 +1240,50 @@ class _ReminderCard extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                leadAsync.when(
-                  data: (lead) => Text(
-                    lead?.name ?? 'Unknown Lead',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                Row(
+                  children: [
+                    Expanded(
+                      child: leadAsync.when(
+                        data: (lead) => Text(
+                          lead?.name ?? 'Unknown Lead',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        loading: () => Container(
+                          height: 13,
+                          width: 120,
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerHighest,
+                            borderRadius: AppRadii.borderSm,
+                          ),
+                        ),
+                        error: (_, _) => const Text('Lead'),
+                      ),
                     ),
-                  ),
-                  loading: () => Container(
-                    height: 13,
-                    width: 120,
-                    decoration: BoxDecoration(
-                      color: cs.surfaceContainerHighest,
-                      borderRadius: AppRadii.borderSm,
-                    ),
-                  ),
-                  error: (_, _) => const Text('Lead'),
+                    if (isNoAnswer) ...[
+                      const SizedBox(width: AppSpacing.sm),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.tertiaryContainer,
+                          borderRadius: AppRadii.borderPill,
+                        ),
+                        child: Text(
+                          'No answer',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: cs.onTertiaryContainer,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -1061,7 +1297,25 @@ class _ReminderCard extends ConsumerWidget {
               ],
             ),
           ),
-          Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+          IconButton(
+            tooltip: 'Change time',
+            visualDensity: VisualDensity.compact,
+            onPressed: () async {
+              final lead = leadAsync.valueOrNull;
+              await showSetReminderSheet(
+                context: context,
+                ref: ref,
+                leadId: reminder.leadId,
+                leadName: lead?.name ?? 'Lead',
+                existing: reminder,
+              );
+            },
+            icon: Icon(
+              Icons.edit_calendar_rounded,
+              color: cs.primary,
+              size: 20,
+            ),
+          ),
         ],
       ),
     );

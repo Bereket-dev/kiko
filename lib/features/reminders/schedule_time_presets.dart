@@ -46,6 +46,13 @@ DateTime _atOrNextDay(DateTime now, DateTime day, int hour, int minute) {
 List<ScheduleTimePreset> workdaySchedulePresets() {
   return [
     ScheduleTimePreset(
+      label: 'In 30 min',
+      resolve: (now) {
+        final t = now.add(kNoAnswerRetryDelay);
+        return DateTime(t.year, t.month, t.day, t.hour, t.minute);
+      },
+    ),
+    ScheduleTimePreset(
       label: 'In 1 hour',
       resolve: (now) {
         final t = now.add(const Duration(hours: 1));
