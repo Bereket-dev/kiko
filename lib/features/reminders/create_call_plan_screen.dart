@@ -16,24 +16,6 @@ import 'schedule_time_presets.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // CreateCallPlanScreen
 // ─────────────────────────────────────────────────────────────────────────────
-//
-// Lets the user schedule a Call Plan session.
-//
-// Fields:
-//   • Date + time picker  — when the alarm should fire
-//   • Lead picker         — optionally choose specific leads (multi-select)
-//   • Business-type filter — optionally filter to a business type
-//   • Notes               — optional note shown in the notification
-//
-// Priority logic (per spec) is applied when the session fires in
-// CallPlanScreen:
-//   1. Chosen leads (if any were pinned here)
-//   2. Business-type filter (if set)
-//   3. Due-today leads (leads with a PENDING reminder due today)
-//
-// Usage:
-//   context.push('/call-plan/new');
-// ─────────────────────────────────────────────────────────────────────────────
 
 class CreateCallPlanScreen extends ConsumerStatefulWidget {
   const CreateCallPlanScreen({super.key});
@@ -44,22 +26,13 @@ class CreateCallPlanScreen extends ConsumerStatefulWidget {
 }
 
 class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
-  // ── State ─────────────────────────────────────────────────────────────────
-
   late DateTime _selectedDate;
   late TimeOfDay _selectedTime;
-
-  /// Selected lead UUIDs to pin to this call plan.
   final Set<String> _selectedLeadIds = {};
-
-  /// Currently set business-type filter (null = no filter).
   String? _filterBusinessType;
-
   final TextEditingController _titleCtrl = TextEditingController();
   final TextEditingController _notesCtrl = TextEditingController();
   bool _saving = false;
-
-  // ── Init / dispose ────────────────────────────────────────────────────────
 
   @override
   void initState() {
@@ -76,8 +49,6 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
     super.dispose();
   }
 
-  // ── Computed ──────────────────────────────────────────────────────────────
-
   DateTime get _combinedDateTime => DateTime(
         _selectedDate.year,
         _selectedDate.month,
@@ -87,10 +58,7 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
       );
 
   bool get _isInFuture => _combinedDateTime.isAfter(DateTime.now());
-
   bool get _canSave => _isInFuture && !_saving;
-
-  // ── Date / time pickers ───────────────────────────────────────────────────
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
@@ -110,12 +78,9 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
     if (picked != null) setState(() => _selectedTime = picked);
   }
 
-  // ── Lead picker ───────────────────────────────────────────────────────────
-
   Future<void> _openLeadPicker() async {
     final leadsAsync = ref.read(watchLeadsProvider);
     final leads = leadsAsync.valueOrNull ?? [];
-
     if (leads.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -124,11 +89,28 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
       return;
     }
 
-    final result = await showDialog<Set<String>>(
+    final statusMap =
+        ref.read(leadPickerStatusProvider).valueOrNull ?? {};
+    final types = await ref.read(businessTypesProvider.future);
+
+    if (!mounted) return;
+
+    final result = await showModalBottomSheet<({
+      Set<String> leadIds,
+      String? businessType,
+    })>(
       context: context,
-      builder: (_) => _LeadPickerDialog(
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _LeadPickerSheet(
         leads: leads,
-        initialSelected: _selectedLeadIds,
+        businessTypes: types,
+        initialSelectedIds: _selectedLeadIds,
+        initialBusinessType: _filterBusinessType,
+        statusMap: statusMap,
       ),
     );
 
@@ -136,68 +118,28 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
       setState(() {
         _selectedLeadIds
           ..clear()
-          ..addAll(result);
-        // Choosing specific leads removes the business-type filter since they
-        // have different priority. User can still add a filter afterward.
+          ..addAll(result.leadIds);
+        _filterBusinessType = result.businessType;
       });
     }
   }
-
-  // ── Business-type picker ──────────────────────────────────────────────────
-
-  Future<void> _openBusinessTypePicker() async {
-    final typesAsync = await ref.read(businessTypesProvider.future);
-
-    if (typesAsync.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No business types found.')),
-      );
-      return;
-    }
-
-    if (!mounted) return;
-    final result = await showDialog<String?>(
-      context: context,
-      builder: (_) => _BusinessTypePickerDialog(
-        types: typesAsync,
-        initial: _filterBusinessType,
-      ),
-    );
-
-    if (result != null) {
-      // result == '' means "clear filter"
-      setState(() {
-        _filterBusinessType = result.isEmpty ? null : result;
-      });
-    }
-  }
-
-  // ── Save ──────────────────────────────────────────────────────────────────
 
   Future<void> _save() async {
     if (!_canSave) return;
     setState(() => _saving = true);
-
     try {
       final perms = await ensureSchedulePermissions(
         context: context,
         ref: ref,
       );
-
       final service = ref.read(callPlanServiceProvider);
-      final triggerAtMs = _combinedDateTime.millisecondsSinceEpoch;
-      final notes =
-          _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim();
-
       await service.createAndSchedule(
-        triggerAtMs: triggerAtMs,
+        triggerAtMs: _combinedDateTime.millisecondsSinceEpoch,
         title: _titleCtrl.text.trim().isEmpty ? null : _titleCtrl.text.trim(),
         leadIds: _selectedLeadIds.toList(),
         filterBusinessType: _filterBusinessType,
-        notes: notes,
+        notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
       );
-
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -230,16 +172,27 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
     });
   }
 
-  // ── Build ─────────────────────────────────────────────────────────────────
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-
     final dateLabel =
         MaterialLocalizations.of(context).formatMediumDate(_selectedDate);
     final timeLabel = _selectedTime.format(context);
+
+    // Summary label for the leads/filter row.
+    String leadsLabel;
+    if (_selectedLeadIds.isNotEmpty && _filterBusinessType != null) {
+      leadsLabel =
+          '${_selectedLeadIds.length} leads · $_filterBusinessType';
+    } else if (_selectedLeadIds.isNotEmpty) {
+      leadsLabel =
+          '${_selectedLeadIds.length} lead${_selectedLeadIds.length == 1 ? '' : 's'} selected';
+    } else if (_filterBusinessType != null) {
+      leadsLabel = 'Filter: $_filterBusinessType';
+    } else {
+      leadsLabel = 'All leads will be included';
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -330,112 +283,59 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
             ),
             const SizedBox(height: AppSpacing.md),
 
-            // ── LEADS ───────────────────────────────────────────────────────
+            // ── LEADS & FILTER ───────────────────────────────────────────────
             AppSectionCard(
-              header: 'LEADS (OPTIONAL)',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  InkWell(
-                    onTap: _openLeadPicker,
-                    borderRadius: AppRadii.borderMd,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                      child: Row(
-                        children: [
-                          Icon(Icons.people_outline_rounded,
-                              size: 22, color: cs.primary),
-                          const SizedBox(width: AppSpacing.md),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Choose Leads',
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  _selectedLeadIds.isEmpty
-                                      ? '0 leads selected — all matching leads will be included'
-                                      : '${_selectedLeadIds.length} lead${_selectedLeadIds.length == 1 ? '' : 's'} selected',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
+              header: 'LEADS & FILTER (OPTIONAL)',
+              child: InkWell(
+                onTap: _openLeadPicker,
+                borderRadius: AppRadii.borderMd,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                  child: Row(
+                    children: [
+                      Icon(Icons.people_outline_rounded,
+                          size: 22, color: cs.primary),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Choose Leads / Filter',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                          Icon(Icons.chevron_right_rounded,
-                              color: cs.onSurfaceVariant),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (_selectedLeadIds.isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    _SelectedLeadChips(
-                      selectedIds: _selectedLeadIds,
-                      onRemove: (id) =>
-                          setState(() => _selectedLeadIds.remove(id)),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-
-            // ── FILTERS ─────────────────────────────────────────────────────
-            AppSectionCard(
-              header: 'FILTERS (OPTIONAL)',
-              child: Column(
-                children: [
-                  InkWell(
-                    onTap: _openBusinessTypePicker,
-                    borderRadius: AppRadii.borderMd,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                      child: Row(
-                        children: [
-                          Icon(Icons.business_center_outlined,
-                              size: 22, color: cs.primary),
-                          const SizedBox(width: AppSpacing.md),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Business Type',
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  _filterBusinessType ?? 'All types',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
+                            Text(
+                              leadsLabel,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: (_selectedLeadIds.isNotEmpty ||
+                                        _filterBusinessType != null)
+                                    ? cs.primary
+                                    : cs.onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                          if (_filterBusinessType != null)
-                            IconButton(
-                              icon: Icon(Icons.clear_rounded,
-                                  size: 18, color: cs.onSurfaceVariant),
-                              tooltip: 'Clear filter',
-                              onPressed: () =>
-                                  setState(() => _filterBusinessType = null),
-                            )
-                          else
-                            Icon(Icons.expand_more_rounded,
-                                color: cs.onSurfaceVariant),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
+                      if (_selectedLeadIds.isNotEmpty ||
+                          _filterBusinessType != null)
+                        IconButton(
+                          icon: Icon(Icons.clear_rounded,
+                              size: 18, color: cs.onSurfaceVariant),
+                          tooltip: 'Clear selection',
+                          onPressed: () => setState(() {
+                            _selectedLeadIds.clear();
+                            _filterBusinessType = null;
+                          }),
+                        )
+                      else
+                        Icon(Icons.chevron_right_rounded,
+                            color: cs.onSurfaceVariant),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
             const SizedBox(height: AppSpacing.md),
@@ -481,252 +381,558 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// _SelectedLeadChips — compact chip row for chosen leads
+// _LeadPickerSheet — full-screen bottom sheet with search, type chips,
+//                    bulk-select, and active-plan / reminder badges
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _SelectedLeadChips extends ConsumerWidget {
-  const _SelectedLeadChips({
-    required this.selectedIds,
-    required this.onRemove,
-  });
-
-  final Set<String> selectedIds;
-  final void Function(String id) onRemove;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final leadsAsync = ref.watch(watchLeadsProvider);
-    final allLeads = leadsAsync.valueOrNull ?? [];
-    final selected =
-        allLeads.where((l) => selectedIds.contains(l.id)).toList();
-
-    if (selected.isEmpty) return const SizedBox.shrink();
-
-    return Wrap(
-      spacing: AppSpacing.xs,
-      runSpacing: AppSpacing.xs,
-      children: selected.map((lead) {
-        return InputChip(
-          label: Text(lead.name),
-          onDeleted: () => onRemove(lead.id),
-          visualDensity: VisualDensity.compact,
-        );
-      }).toList(),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _LeadPickerDialog — multi-select checklist of all active leads
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _LeadPickerDialog extends StatefulWidget {
-  const _LeadPickerDialog({
+class _LeadPickerSheet extends StatefulWidget {
+  const _LeadPickerSheet({
     required this.leads,
-    required this.initialSelected,
+    required this.businessTypes,
+    required this.initialSelectedIds,
+    required this.initialBusinessType,
+    required this.statusMap,
   });
 
   final List<Lead> leads;
-  final Set<String> initialSelected;
+  final List<String> businessTypes;
+  final Set<String> initialSelectedIds;
+  final String? initialBusinessType;
+  final Map<String, LeadPickerStatus> statusMap;
 
   @override
-  State<_LeadPickerDialog> createState() => _LeadPickerDialogState();
+  State<_LeadPickerSheet> createState() => _LeadPickerSheetState();
 }
 
-class _LeadPickerDialogState extends State<_LeadPickerDialog> {
+class _LeadPickerSheetState extends State<_LeadPickerSheet> {
   late final Set<String> _selected;
+  String? _activeType; // null = no filter
+  String _query = '';
+  final _searchCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _selected = Set.from(widget.initialSelected);
+    _selected = Set.from(widget.initialSelectedIds);
+    _activeType = widget.initialBusinessType;
   }
 
   @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Choose Leads'),
-      shape: const RoundedRectangleBorder(borderRadius: AppRadii.borderXl),
-      contentPadding: const EdgeInsets.only(top: AppSpacing.sm),
-      content: SizedBox(
-        width: double.maxFinite,
-        height: 400,
-        child: ListView.separated(
-          itemCount: widget.leads.length,
-          separatorBuilder: (_, _) => const Divider(height: 1),
-          itemBuilder: (context, i) {
-            final lead = widget.leads[i];
-            final checked = _selected.contains(lead.id);
-            final status = LeadStatus.fromDb(lead.status);
-            final theme = Theme.of(context);
-            final cs = theme.colorScheme;
-            return InkWell(
-              onTap: () => setState(() {
-                if (checked) {
-                  _selected.remove(lead.id);
-                } else {
-                  _selected.add(lead.id);
-                }
-              }),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
-                ),
-                child: Row(
-                  children: [
-                    Checkbox(
-                      value: checked,
-                      onChanged: (_) => setState(() {
-                        if (checked) {
-                          _selected.remove(lead.id);
-                        } else {
-                          _selected.add(lead.id);
-                        }
-                      }),
-                    ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            lead.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          if (lead.businessType != null)
-                            Text(
-                              lead.businessType!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: cs.onSurfaceVariant,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    AppStatusPill(status: status),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, null),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _selected),
-          child: Text(_selected.isEmpty ? 'No leads' : 'Confirm (${_selected.length})'),
-        ),
-      ],
-    );
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
-}
 
-// ─────────────────────────────────────────────────────────────────────────────
-// _BusinessTypePickerDialog — single-select list of existing business types
-// ─────────────────────────────────────────────────────────────────────────────
+  // ── Derived ────────────────────────────────────────────────────────────────
 
-class _BusinessTypePickerDialog extends StatelessWidget {
-  const _BusinessTypePickerDialog({
-    required this.types,
-    required this.initial,
-  });
-
-  final List<String> types;
-  final String? initial;
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Filter by business type'),
-      shape: const RoundedRectangleBorder(borderRadius: AppRadii.borderXl),
-      contentPadding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _TypeOption(
-                label: 'All types',
-                selected: (initial ?? '').isEmpty,
-                onTap: () => Navigator.pop(context, ''),
-              ),
-              const Divider(height: 1),
-              ...types.map(
-                (t) => _TypeOption(
-                  label: t,
-                  selected: initial == t,
-                  onTap: () => Navigator.pop(context, t),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, null),
-          child: const Text('Cancel'),
-        ),
-      ],
-    );
+  List<Lead> get _filtered {
+    var list = widget.leads;
+    if (_activeType != null) {
+      list = list
+          .where((l) =>
+              l.businessType?.toLowerCase() == _activeType!.toLowerCase())
+          .toList();
+    }
+    if (_query.isNotEmpty) {
+      final q = _query.toLowerCase();
+      list = list
+          .where((l) =>
+              l.name.toLowerCase().contains(q) ||
+              (l.businessType?.toLowerCase().contains(q) ?? false))
+          .toList();
+    }
+    return list;
   }
-}
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Small helper widgets
-// ─────────────────────────────────────────────────────────────────────────────
+  List<Lead> get _visibleLeads => _filtered;
 
-class _TypeOption extends StatelessWidget {
-  const _TypeOption({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
+  bool get _allVisibleSelected =>
+      _visibleLeads.isNotEmpty &&
+      _visibleLeads.every((l) => _selected.contains(l.id));
 
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
+  void _toggleSelectAll() {
+    setState(() {
+      if (_allVisibleSelected) {
+        for (final l in _visibleLeads) {
+          _selected.remove(l.id);
+        }
+      } else {
+        for (final l in _visibleLeads) {
+          _selected.add(l.id);
+        }
+      }
+    });
+  }
+
+  void _selectByType(String type) {
+    final typeLeads =
+        widget.leads.where((l) => l.businessType == type).toList();
+    final allSelected = typeLeads.every((l) => _selected.contains(l.id));
+    setState(() {
+      if (allSelected) {
+        for (final l in typeLeads) {
+          _selected.remove(l.id);
+        }
+      } else {
+        for (final l in typeLeads) {
+          _selected.add(l.id);
+        }
+      }
+    });
+  }
+
+  int _typeSelectedCount(String type) => widget.leads
+      .where((l) => l.businessType == type && _selected.contains(l.id))
+      .length;
+
+  void _confirm() {
+    Navigator.pop(context, (
+      leadIds: Set<String>.from(_selected),
+      businessType: _activeType,
+    ));
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.md,
-        ),
-        child: Row(
+    final visible = _visibleLeads;
+
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.92,
+      minChildSize: 0.5,
+      maxChildSize: 1.0,
+      builder: (_, scrollCtrl) {
+        return Column(
           children: [
+            // ── Handle + header ──────────────────────────────────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg, AppSpacing.sm, AppSpacing.md, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Choose Leads',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _confirm,
+                    child: Text(
+                      _selected.isEmpty
+                          ? 'No leads'
+                          : 'Done (${_selected.length})',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+
+            // ── Search ───────────────────────────────────────────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, 0),
+              child: TextField(
+                controller: _searchCtrl,
+                autofocus: false,
+                decoration: InputDecoration(
+                  hintText: 'Search by name or business type…',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: _query.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear_rounded),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                          },
+                        )
+                      : null,
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: AppRadii.borderMd,
+                  ),
+                  filled: true,
+                  fillColor: cs.surfaceContainerLowest,
+                ),
+                onChanged: (v) => setState(() => _query = v.trim()),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+
+            // ── Business-type chips ──────────────────────────────────────────
+            if (widget.businessTypes.isNotEmpty) ...[
+              SizedBox(
+                height: 36,
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.lg),
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    // "All" chip
+                    Padding(
+                      padding:
+                          const EdgeInsets.only(right: AppSpacing.xs),
+                      child: FilterChip(
+                        label: const Text('All'),
+                        selected: _activeType == null,
+                        onSelected: (_) =>
+                            setState(() => _activeType = null),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                    ...widget.businessTypes.map((type) {
+                      final count = _typeSelectedCount(type);
+                      final isActive = _activeType == type;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: AppSpacing.xs),
+                        child: _TypeBulkChip(
+                          label: type,
+                          selectedCount: count,
+                          totalCount: widget.leads
+                              .where((l) => l.businessType == type)
+                              .length,
+                          isActiveFilter: isActive,
+                          onFilter: () => setState(() {
+                            _activeType = isActive ? null : type;
+                          }),
+                          onBulkSelect: () => _selectByType(type),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+            ],
+
+            // ── Select-all bar ───────────────────────────────────────────────
+            if (visible.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.lg, vertical: 0),
+                child: Row(
+                  children: [
+                    Text(
+                      '${visible.length} lead${visible.length == 1 ? '' : 's'}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton.icon(
+                      onPressed: _toggleSelectAll,
+                      icon: Icon(
+                        _allVisibleSelected
+                            ? Icons.deselect_rounded
+                            : Icons.select_all_rounded,
+                        size: 16,
+                      ),
+                      label: Text(
+                        _allVisibleSelected ? 'Deselect all' : 'Select all',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+            const Divider(height: 1),
+
+            // ── Lead list ────────────────────────────────────────────────────
             Expanded(
-              child: Text(
-                label,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              child: visible.isEmpty
+                  ? Center(
+                      child: Text(
+                        'No leads match.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      controller: scrollCtrl,
+                      itemCount: visible.length,
+                      separatorBuilder: (_, _) =>
+                          const Divider(height: 1, indent: 56),
+                      itemBuilder: (_, i) {
+                        final lead = visible[i];
+                        final checked = _selected.contains(lead.id);
+                        final status =
+                            widget.statusMap[lead.id];
+                        return _LeadPickerRow(
+                          lead: lead,
+                          checked: checked,
+                          status: status,
+                          onToggle: () => setState(() {
+                            if (checked) {
+                              _selected.remove(lead.id);
+                            } else {
+                              _selected.add(lead.id);
+                            }
+                          }),
+                        );
+                      },
+                    ),
+            ),
+
+            // ── Bottom action bar ────────────────────────────────────────────
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.sm),
+                child: Row(
+                  children: [
+                    if (_selected.isNotEmpty) ...[
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.clear_all_rounded, size: 16),
+                        label: const Text('Clear'),
+                        onPressed: () =>
+                            setState(() => _selected.clear()),
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                    ],
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: _confirm,
+                        child: Text(
+                          _selected.isEmpty
+                              ? 'Include all leads'
+                              : 'Confirm ${_selected.length} lead${_selected.length == 1 ? '' : 's'}',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-            if (selected)
-              Icon(Icons.check_circle_rounded, size: 20, color: cs.primary),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _TypeBulkChip — business-type chip with filter + bulk-select on long-press
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _TypeBulkChip extends StatelessWidget {
+  const _TypeBulkChip({
+    required this.label,
+    required this.selectedCount,
+    required this.totalCount,
+    required this.isActiveFilter,
+    required this.onFilter,
+    required this.onBulkSelect,
+  });
+
+  final String label;
+  final int selectedCount;
+  final int totalCount;
+  final bool isActiveFilter;
+  final VoidCallback onFilter;
+  final VoidCallback onBulkSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final hasSelection = selectedCount > 0;
+
+    return GestureDetector(
+      onLongPress: onBulkSelect,
+      child: FilterChip(
+        label: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label),
+            if (hasSelection) ...[
+              const SizedBox(width: 4),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: cs.primary,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '$selectedCount',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: cs.onPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        selected: isActiveFilter,
+        onSelected: (_) => onFilter(),
+        visualDensity: VisualDensity.compact,
+        tooltip:
+            'Tap to filter · Long-press to select all $totalCount $label leads',
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _LeadPickerRow — single lead row with checkbox + status badges
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _LeadPickerRow extends StatelessWidget {
+  const _LeadPickerRow({
+    required this.lead,
+    required this.checked,
+    required this.status,
+    required this.onToggle,
+  });
+
+  final Lead lead;
+  final bool checked;
+  final LeadPickerStatus? status;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final leadStatus = LeadStatus.fromDb(lead.status);
+
+    return InkWell(
+      onTap: onToggle,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
+        child: Row(
+          children: [
+            Checkbox(
+              value: checked,
+              onChanged: (_) => onToggle(),
+              visualDensity: VisualDensity.compact,
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          lead.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      // ── Active-plan indicator ──────────────────────────────
+                      if (status?.hasActivePlan == true) ...[
+                        const SizedBox(width: AppSpacing.xs),
+                        Tooltip(
+                          message: 'Already in an active call plan',
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: cs.tertiaryContainer,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.phone_in_talk_rounded,
+                                    size: 10,
+                                    color: cs.onTertiaryContainer),
+                                const SizedBox(width: 2),
+                                Text(
+                                  'Plan',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: cs.onTertiaryContainer,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                      // ── Reminder indicator ─────────────────────────────────
+                      if (status?.hasPendingReminder == true) ...[
+                        const SizedBox(width: AppSpacing.xs),
+                        Tooltip(
+                          message: 'Has a pending reminder',
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: cs.secondaryContainer,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.alarm_rounded,
+                                    size: 10,
+                                    color: cs.onSecondaryContainer),
+                                const SizedBox(width: 2),
+                                Text(
+                                  'Reminder',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: cs.onSecondaryContainer,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (lead.businessType != null)
+                    Text(
+                      lead.businessType!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            AppStatusPill(status: leadStatus),
           ],
         ),
       ),
     );
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// _PickerTile — date / time picker tile
+// ─────────────────────────────────────────────────────────────────────────────
 
 class _PickerTile extends StatelessWidget {
   const _PickerTile({

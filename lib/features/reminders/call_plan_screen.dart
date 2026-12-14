@@ -14,7 +14,9 @@ import '../../core/widgets/app_empty_state.dart';
 import '../../core/widgets/app_error_state.dart';
 import '../../core/widgets/app_status_pill.dart';
 import 'schedule_models.dart';
+import 'schedule_permissions.dart';
 import 'schedule_time_presets.dart';
+import 'set_reminder_widget.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CallPlanScreen — live session: track calls, defer remaining, close w/ reason
@@ -441,19 +443,19 @@ class _LeadCallTile extends ConsumerWidget {
                   icon: Icons.phone_missed_rounded,
                   label: 'No answer',
                   color: cs.tertiary,
-                  onTap: () => _outcome(ref, LeadCallOutcome.noAnswer),
+                  onTap: () => _noAnswer(context, ref),
                 ),
                 _ActionButton(
                   icon: Icons.snooze_rounded,
                   label: 'Skip',
                   color: cs.secondary,
-                  onTap: () => _outcome(ref, LeadCallOutcome.skipped),
+                  onTap: () => _markOutcome(ref, LeadCallOutcome.skipped),
                 ),
                 _ActionButton(
                   icon: Icons.check_rounded,
                   label: 'Done',
                   color: Colors.green.shade700,
-                  onTap: () => _outcome(ref, LeadCallOutcome.called),
+                  onTap: () => _done(context, ref),
                 ),
                 _ActionButton(
                   icon: Icons.open_in_new_rounded,
@@ -469,12 +471,100 @@ class _LeadCallTile extends ConsumerWidget {
     );
   }
 
-  Future<void> _outcome(WidgetRef ref, String outcome) {
+  Future<void> _markOutcome(WidgetRef ref, String outcome) {
     return ref.read(callPlanServiceProvider).markLeadOutcome(
           scheduleId: scheduleId,
           leadId: lead.id,
           outcome: outcome,
         );
+  }
+
+  Future<void> _noAnswer(BuildContext context, WidgetRef ref) async {
+    await _markOutcome(ref, LeadCallOutcome.noAnswer);
+    if (!context.mounted) return;
+
+    final dueAt = DateTime.now().add(kNoAnswerRetryDelay);
+    try {
+      final perms = await ensureSchedulePermissions(
+        context: context,
+        ref: ref,
+      );
+      await ref.read(reminderServiceProvider).createAndSchedule(
+            leadId: lead.id,
+            leadName: lead.name,
+            dueAtMs: dueAt.millisecondsSinceEpoch,
+            notes: 'No answer — retry',
+          );
+      if (context.mounted) {
+        final mins = kNoAnswerRetryDelay.inMinutes;
+        final base = scheduleSuccessMessage(
+          isCallPlan: false,
+          hasExactAlarms: perms.hasExactAlarms,
+          hasNotifications: perms.hasNotifications,
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              base.startsWith('Reminder')
+                  ? base.replaceFirst('Reminder', 'Retry in $mins min')
+                  : 'Retry in $mins min scheduled.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(scheduleFailureMessage(e))),
+        );
+      }
+    }
+  }
+
+  Future<void> _done(BuildContext context, WidgetRef ref) async {
+    final picked = await _pickLeadStatus(context, LeadStatus.fromDb(lead.status));
+    if (picked == null || !context.mounted) return;
+
+    await ref.read(leadsRepositoryProvider).updateLead(
+          lead.id,
+          status: Value(picked.dbValue),
+        );
+
+    if (picked == LeadStatus.won || picked == LeadStatus.lost) {
+      await ref.read(reminderServiceProvider).cancelForLead(lead.id);
+      await _markOutcome(ref, LeadCallOutcome.called);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              picked == LeadStatus.won
+                  ? 'Marked won — reminder cleared.'
+                  : 'Marked lost — reminder cleared.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    if (!context.mounted) return;
+    final saved = await showSetReminderSheet(
+      context: context,
+      ref: ref,
+      leadId: lead.id,
+      leadName: lead.name,
+      required: true,
+      initialNotes: 'Follow up · ${picked.label}',
+    );
+    if (!context.mounted) return;
+    await _markOutcome(ref, LeadCallOutcome.called);
+    if (!saved && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No reminder set — lead is under Needs follow-up.'),
+        ),
+      );
+    }
   }
 
   Future<void> _call(BuildContext context, WidgetRef ref) async {
@@ -499,9 +589,71 @@ class _LeadCallTile extends ConsumerWidget {
       await ref
           .read(leadsRepositoryProvider)
           .updateLead(lead.id, status: const Value('CONTACTED'));
-      await _outcome(ref, LeadCallOutcome.called);
+      await _markOutcome(ref, LeadCallOutcome.called);
+
+      if (!context.mounted) return;
+      final saved = await showSetReminderSheet(
+        context: context,
+        ref: ref,
+        leadId: lead.id,
+        leadName: lead.name,
+        required: true,
+        initialNotes: 'Follow up after call',
+      );
+      if (!saved && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No reminder set — lead is under Needs follow-up.'),
+          ),
+        );
+      }
     }
   }
+}
+
+Future<LeadStatus?> _pickLeadStatus(
+  BuildContext context,
+  LeadStatus current,
+) {
+  return showModalBottomSheet<LeadStatus>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) {
+      final theme = Theme.of(ctx);
+      return SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.sm,
+                AppSpacing.lg,
+                AppSpacing.md,
+              ),
+              child: Text(
+                'Update lead status',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            for (final status in LeadStatus.values)
+              ListTile(
+                title: Text(status.label),
+                trailing: status == current
+                    ? Icon(Icons.check_rounded,
+                        color: theme.colorScheme.primary)
+                    : null,
+                onTap: () => Navigator.of(ctx).pop(status),
+              ),
+            const SizedBox(height: AppSpacing.md),
+          ],
+        ),
+      );
+    },
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

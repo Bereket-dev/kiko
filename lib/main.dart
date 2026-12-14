@@ -381,6 +381,11 @@ class _KikoNativeEventHandler implements NativeEventsFlutterApi {
       final leads = await leadsRepo.findDuplicatesByPhones([e164]);
       if (leads.isEmpty) return;
       await leadsRepo.updateStatus(leads.first.id, statusCode);
+      if (statusCode == 'WON' || statusCode == 'LOST') {
+        await _ref
+            .read(reminderServiceProvider)
+            .cancelForLead(leads.first.id);
+      }
     } catch (e) {
       // Best-effort; errors surfaced on next app open via drain.
     }

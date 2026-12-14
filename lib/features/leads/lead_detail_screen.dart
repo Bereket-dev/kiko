@@ -470,6 +470,14 @@ class _LeadDetailContent extends ConsumerWidget {
                                       lead.id,
                                       status: Value(newStatus.dbValue),
                                     );
+                                if (newStatus == LeadStatus.won ||
+                                    newStatus == LeadStatus.lost) {
+                                  await ref
+                                      .read(reminderServiceProvider)
+                                      .cancelForLead(lead.id);
+                                  ref.invalidate(
+                                      leadReminderProvider(lead.id));
+                                }
                                 ref.invalidate(leadDetailProvider(lead.id));
                               }
                             },

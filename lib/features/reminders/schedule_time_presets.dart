@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/models/lead_status.dart';
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Workday schedule presets
 // ─────────────────────────────────────────────────────────────────────────────
@@ -7,6 +9,18 @@ import 'package:flutter/material.dart';
 // Common "standard day" times for call plans and reminders. Presets that would
 // land in the past are rolled forward to the next calendar day.
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// Default near-retry delay after a Call Plan **No answer** outcome.
+const Duration kNoAnswerRetryDelay = Duration(minutes: 30);
+
+/// Statuses that still need a follow-up reminder (deal not closed).
+bool isOpenDealStatus(String statusDbValue) {
+  final s = LeadStatus.fromDb(statusDbValue);
+  return s != LeadStatus.won && s != LeadStatus.lost;
+}
+
+bool isClosedDealStatus(String statusDbValue) =>
+    !isOpenDealStatus(statusDbValue);
 
 class ScheduleTimePreset {
   const ScheduleTimePreset({

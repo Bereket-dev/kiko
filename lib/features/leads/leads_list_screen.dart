@@ -20,6 +20,7 @@ import '../../core/widgets/app_status_pill.dart';
 import '../../core/widgets/lead_avatar.dart';
 import '../../core/widgets/relative_time_label.dart';
 import '../../l10n/app_localizations.dart';
+import '../reminders/schedule_time_presets.dart';
 import '../search/lead_filter.dart';
 import '../search/lead_filter_sheet.dart';
 import 'leads_list_controller.dart';
@@ -41,6 +42,7 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
   String _searchQuery = '';
   LeadStatus? _selectedStatusFilter;
   String? _selectedBusinessType;
+  bool _needsFollowUp = false;
   LeadFilter _advancedFilter = LeadFilter.empty;
 
   @override
@@ -74,6 +76,7 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
       _searchQuery = '';
       _selectedStatusFilter = null;
       _selectedBusinessType = null;
+      _needsFollowUp = false;
       _advancedFilter = LeadFilter.empty;
     });
   }
@@ -202,16 +205,39 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                 .toList()
               ..sort();
 
+            final pendingReminderIds = ref
+                    .watch(pendingRemindersProvider)
+                    .valueOrNull
+                    ?.map((r) => r.leadId)
+                    .toSet() ??
+                <String>{};
+
+            final needsFollowUpLeads = allLeads
+                .where(
+                  (l) =>
+                      !l.archived &&
+                      isOpenDealStatus(l.status) &&
+                      !pendingReminderIds.contains(l.id),
+                )
+                .toList();
+
             final hasAnyFilter = _searchQuery.isNotEmpty ||
                 _selectedStatusFilter != null ||
                 _selectedBusinessType != null ||
+                _needsFollowUp ||
                 _advancedFilter.hasActiveFilters;
 
             final combinedFilter = _advancedFilter.copyWith(
               keyword: _searchQuery,
-              statuses: _selectedStatusFilter != null
-                  ? {_selectedStatusFilter!}
-                  : _advancedFilter.statuses,
+              statuses: _needsFollowUp
+                  ? LeadStatus.values
+                      .where((s) =>
+                          s != LeadStatus.won && s != LeadStatus.lost)
+                      .toSet()
+                  : (_selectedStatusFilter != null
+                      ? {_selectedStatusFilter!}
+                      : _advancedFilter.statuses),
+              hasReminder: _needsFollowUp ? false : _advancedFilter.hasReminder,
             );
 
             Widget buildList(List<Lead> leads) {
@@ -220,19 +246,31 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                   .toList();
 
               if (visible.isEmpty) {
-                return allLeads.isEmpty
-                    ? _PinboardEmptyState(
-                        onAddLead: () => context.push('/leads/add'),
-                        onPasteLead: () => context.push('/leads/paste'),
-                      )
-                    : AppEmptyState(
-                        icon: Icons.search_off_rounded,
-                        title: 'No matching leads',
-                        message:
-                            'Try different search terms or clear filters.',
-                        primaryActionLabel: 'Clear filters',
-                        onPrimaryAction: _clearSearchAndFilters,
-                      );
+                if (allLeads.isEmpty) {
+                  return _PinboardEmptyState(
+                    onAddLead: () => context.push('/leads/add'),
+                    onPasteLead: () => context.push('/leads/paste'),
+                  );
+                }
+                if (_needsFollowUp) {
+                  return AppEmptyState(
+                    icon: Icons.check_circle_outline_rounded,
+                    title: 'All open leads have reminders',
+                    message:
+                        'Every open deal has a planned follow-up. Nice work.',
+                    primaryActionLabel: 'Show all leads',
+                    onPrimaryAction: () =>
+                        setState(() => _needsFollowUp = false),
+                  );
+                }
+                return AppEmptyState(
+                  icon: Icons.search_off_rounded,
+                  title: 'No matching leads',
+                  message:
+                      'Try different search terms or clear filters.',
+                  primaryActionLabel: 'Clear filters',
+                  onPrimaryAction: _clearSearchAndFilters,
+                );
               }
 
               final idsKey = visible.map((l) => l.id).join('\u0001');
@@ -356,10 +394,39 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                             visualDensity: VisualDensity.compact,
                             materialTapTargetSize:
                                 MaterialTapTargetSize.shrinkWrap,
-                            selected: _selectedStatusFilter == null,
+                            selected: _selectedStatusFilter == null &&
+                                !_needsFollowUp,
                             label: Text('All · ${allLeads.length}'),
-                            onSelected: (_) => setState(
-                                () => _selectedStatusFilter = null),
+                            onSelected: (_) => setState(() {
+                              _selectedStatusFilter = null;
+                              _needsFollowUp = false;
+                            }),
+                          ),
+                        ),
+                        Padding(
+                          padding:
+                              const EdgeInsets.only(right: AppSpacing.sm),
+                          child: FilterChip(
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            selected: _needsFollowUp,
+                            avatar: Icon(
+                              Icons.notifications_none_rounded,
+                              size: 16,
+                              color: _needsFollowUp
+                                  ? cs.onSecondaryContainer
+                                  : cs.onSurfaceVariant,
+                            ),
+                            label: Text(
+                              'Needs follow-up · ${needsFollowUpLeads.length}',
+                            ),
+                            onSelected: (selected) => setState(() {
+                              _needsFollowUp = selected;
+                              if (selected) {
+                                _selectedStatusFilter = null;
+                              }
+                            }),
                           ),
                         ),
                         ...LeadStatus.values.map((status) {
@@ -374,11 +441,14 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
                               visualDensity: VisualDensity.compact,
                               materialTapTargetSize:
                                   MaterialTapTargetSize.shrinkWrap,
-                              selected: _selectedStatusFilter == status,
+                              selected: !_needsFollowUp &&
+                                  _selectedStatusFilter == status,
                               label: Text('${status.label} · $count'),
-                              onSelected: (selected) => setState(() =>
-                                  _selectedStatusFilter =
-                                      selected ? status : null),
+                              onSelected: (selected) => setState(() {
+                                _needsFollowUp = false;
+                                _selectedStatusFilter =
+                                    selected ? status : null;
+                              }),
                             ),
                           );
                         }),
@@ -425,34 +495,51 @@ class _LeadsListScreenState extends ConsumerState<LeadsListScreen> {
 
                 // ── Lead list ──────────────────────────────────────────────
                 Expanded(
-                  child: !hasAnyFilter
-                      ? buildList(
-                          _advancedFilter.includeArchived
-                              ? allLeads
-                              : allLeads
-                                  .where((l) => !l.archived)
-                                  .toList(),
-                        )
-                      : ref.watch(filteredLeadsProvider(combinedFilter)).when(
-                            loading: () => const AppPinSkeleton(),
-                            error: (e, _) => AppErrorState(
-                              error: e,
-                              onRetry: () => ref.invalidate(
-                                filteredLeadsProvider(combinedFilter),
+                  child: _needsFollowUp &&
+                          _searchQuery.isEmpty &&
+                          _selectedBusinessType == null &&
+                          !_advancedFilter.hasActiveFilters
+                      ? buildList(needsFollowUpLeads)
+                      : !hasAnyFilter
+                          ? buildList(
+                              _advancedFilter.includeArchived
+                                  ? allLeads
+                                  : allLeads
+                                      .where((l) => !l.archived)
+                                      .toList(),
+                            )
+                          : ref
+                              .watch(filteredLeadsProvider(combinedFilter))
+                              .when(
+                                loading: () => const AppPinSkeleton(),
+                                error: (e, _) => AppErrorState(
+                                  error: e,
+                                  onRetry: () => ref.invalidate(
+                                    filteredLeadsProvider(combinedFilter),
+                                  ),
+                                ),
+                                data: (results) {
+                                  var filtered = results;
+                                  if (_selectedBusinessType != null) {
+                                    filtered = results
+                                        .where((l) =>
+                                            l.businessType ==
+                                            _selectedBusinessType)
+                                        .toList();
+                                  }
+                                  if (_needsFollowUp) {
+                                    filtered = filtered
+                                        .where(
+                                          (l) =>
+                                              isOpenDealStatus(l.status) &&
+                                              !pendingReminderIds
+                                                  .contains(l.id),
+                                        )
+                                        .toList();
+                                  }
+                                  return buildList(filtered);
+                                },
                               ),
-                            ),
-                            data: (results) {
-                              var filtered = results;
-                              if (_selectedBusinessType != null) {
-                                filtered = results
-                                    .where((l) =>
-                                        l.businessType ==
-                                        _selectedBusinessType)
-                                    .toList();
-                              }
-                              return buildList(filtered);
-                            },
-                          ),
                 ),
               ],
             );

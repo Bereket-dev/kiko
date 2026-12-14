@@ -262,6 +262,22 @@ final pendingCallPlanSchedulesProvider =
   return ref.watch(callPlanRepositoryProvider).watchOpenSchedules();
 });
 
+/// Lead IDs still PENDING in any open call plan (rebuilds when open plans change).
+final openPlanLeadIdsProvider = FutureProvider<Set<String>>((ref) async {
+  // Depend on the open-schedule stream so the set refreshes live.
+  await ref.watch(pendingCallPlanSchedulesProvider.future);
+  return ref.watch(callPlanRepositoryProvider).getLeadIdsInOpenPlans();
+});
+
+/// Business-type filters already set on open call plans.
+final openPlanBusinessTypeFiltersProvider =
+    FutureProvider<Set<String>>((ref) async {
+  await ref.watch(pendingCallPlanSchedulesProvider.future);
+  return ref
+      .watch(callPlanRepositoryProvider)
+      .getOpenPlanBusinessTypeFilters();
+});
+
 /// A single CallPlanSchedule by id (live).
 final callPlanScheduleProvider =
     StreamProvider.family<CallPlanSchedule?, String>((ref, id) {
@@ -383,6 +399,49 @@ final importExportRepositoryProvider =
 /// Active filter used by SearchScreen. Reset to empty when leaving search.
 final searchFilterProvider =
     StateProvider<LeadFilter>((ref) => LeadFilter.empty);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Lead-picker status — active plan + pending reminder flags for all leads
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// A lightweight status record attached to each lead in the picker.
+class LeadPickerStatus {
+  const LeadPickerStatus({
+    required this.hasActivePlan,
+    required this.hasPendingReminder,
+  });
+
+  /// Lead is pinned in at least one open (PENDING/ACTIVE) call plan.
+  final bool hasActivePlan;
+
+  /// Lead has at least one PENDING reminder.
+  final bool hasPendingReminder;
+
+  bool get hasAny => hasActivePlan || hasPendingReminder;
+}
+
+/// Returns a [Map<leadId, LeadPickerStatus>] derived from open call plans and
+/// pending reminders so the lead picker can warn about duplicates.
+///
+/// Rebuilds whenever open plans or pending reminders change.
+final leadPickerStatusProvider =
+    FutureProvider<Map<String, LeadPickerStatus>>((ref) async {
+  // Track both streams so we rebuild when either changes.
+  final planLeadIds = await ref.watch(openPlanLeadIdsProvider.future);
+  final reminders = await ref.watch(pendingRemindersProvider.future);
+
+  final reminderLeadIds = reminders.map((r) => r.leadId).toSet();
+
+  final allLeadIds = {...planLeadIds, ...reminderLeadIds};
+  final result = <String, LeadPickerStatus>{};
+  for (final id in allLeadIds) {
+    result[id] = LeadPickerStatus(
+      hasActivePlan: planLeadIds.contains(id),
+      hasPendingReminder: reminderLeadIds.contains(id),
+    );
+  }
+  return result;
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Phase 8 — Security & Localisation providers

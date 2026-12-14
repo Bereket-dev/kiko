@@ -242,6 +242,29 @@ class CallPlanRepository {
         .watch();
   }
 
+  /// Lead IDs still pending inside any open (PENDING/ACTIVE) call plan.
+  Future<Set<String>> getLeadIdsInOpenPlans() async {
+    final open = await getPendingSchedules();
+    if (open.isEmpty) return {};
+    final scheduleIds = open.map((s) => s.id).toList();
+    final rows = await (_db.select(_db.callPlanLeads)
+          ..where((t) =>
+              t.scheduleId.isIn(scheduleIds) &
+              t.outcome.equals(LeadCallOutcome.pending)))
+        .get();
+    return rows.map((r) => r.leadId).toSet();
+  }
+
+  /// Business types already targeted by an open plan's type filter (no pin list).
+  Future<Set<String>> getOpenPlanBusinessTypeFilters() async {
+    final open = await getPendingSchedules();
+    return open
+        .map((s) => s.filterBusinessType?.trim())
+        .whereType<String>()
+        .where((t) => t.isNotEmpty)
+        .toSet();
+  }
+
   Future<ScheduleProgress> getProgress(String scheduleId) async {
     final rows = await getLeadsForSchedule(scheduleId);
     return progressFromRows(rows);

@@ -86,6 +86,13 @@ class ReminderService {
     await _repo.markDismissed(reminderId);
   }
 
+  /// Cancel any PENDING reminder for [leadId] (e.g. when deal becomes Won/Lost).
+  Future<void> cancelForLead(String leadId) async {
+    final existing = await _repo.getPendingReminderForLead(leadId);
+    if (existing == null) return;
+    await cancel(existing.id);
+  }
+
   // ── Reschedule ────────────────────────────────────────────────────────────
 
   /// Move reminder to [newDueAtMs]: cancels old alarm, updates DB, schedules new alarm.
