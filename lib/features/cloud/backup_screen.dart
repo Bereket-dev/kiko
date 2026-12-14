@@ -118,18 +118,15 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   Future<void> _restoreFromFile() async {
-    final picked = await FilePicker.pickFiles(
+    final file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['enc'],
-      withData: true,
-      allowMultiple: false,
     );
-    if (picked == null || picked.files.isEmpty) return;
+    if (file == null) return;
 
-    final file = picked.files.first;
-    final blob = file.bytes;
+    final blob = await file.readAsBytes();
     final path = file.path;
-    if ((blob == null || blob.isEmpty) && (path == null || path.isEmpty)) {
+    if (blob.isEmpty && (path == null || path.isEmpty)) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not read the selected backup file')),
@@ -139,7 +136,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
     await _restoreWithSource(
       filePath: path,
-      blob: blob == null ? null : Uint8List.fromList(blob),
+      blob: blob,
       label: null,
     );
   }

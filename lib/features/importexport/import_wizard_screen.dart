@@ -127,13 +127,12 @@ class _ImportWizardScreenState
       _filePickError = null;
     });
     try {
-        final result = await FilePicker.pickFiles(
-          type: FileType.custom,
-          allowedExtensions: ['csv', 'xlsx', 'xls'],
-          allowMultiple: false,
-        );
-      if (result != null && result.files.isNotEmpty) {
-        setState(() => _filePath = result.files.first.path);
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: ['csv', 'xlsx', 'xls'],
+      );
+      if (file != null) {
+        setState(() => _filePath = file.path);
       }
     } catch (e) {
       setState(() => _filePickError = 'Failed to pick file: $e');

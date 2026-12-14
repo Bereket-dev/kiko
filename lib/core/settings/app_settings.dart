@@ -54,7 +54,6 @@ class AppSettings {
         _secure = secureStorage ??
             const FlutterSecureStorage(
               aOptions: AndroidOptions(
-                encryptedSharedPreferences: true,
                 keyCipherAlgorithm:
                     KeyCipherAlgorithm.RSA_ECB_OAEPwithSHA_256andMGF1Padding,
                 storageCipherAlgorithm:
