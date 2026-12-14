@@ -58,14 +58,20 @@ class ReminderService {
       notes:   notes,
     );
 
-    // Schedule native alarm.
-    await _alarm.scheduleReminder(
-      alarmId:  reminder.alarmId,
-      leadId:   leadId,
-      dueAtMs:  dueAtMs,
-      leadName: leadName,
-      notes:    notes,
-    );
+    // Schedule native alarm — roll back the DB row if native scheduling fails
+    // so the UI never shows "Failed" while a reminder still appears in the list.
+    try {
+      await _alarm.scheduleReminder(
+        alarmId:  reminder.alarmId,
+        leadId:   leadId,
+        dueAtMs:  dueAtMs,
+        leadName: leadName,
+        notes:    notes,
+      );
+    } catch (_) {
+      await _repo.deleteReminder(reminder.id);
+      rethrow;
+    }
 
     return reminder;
   }

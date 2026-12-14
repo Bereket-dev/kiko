@@ -59,12 +59,19 @@ class CallPlanService {
       await _repo.setScheduleLeads(schedule.id, leadIds);
     }
 
-    await _alarm.scheduleCallPlan(
-      alarmId: schedule.alarmId,
-      scheduleId: schedule.id,
-      triggerAtMs: triggerAtMs,
-      notes: notes,
-    );
+    try {
+      await _alarm.scheduleCallPlan(
+        alarmId: schedule.alarmId,
+        scheduleId: schedule.id,
+        triggerAtMs: triggerAtMs,
+        notes: notes,
+      );
+    } catch (_) {
+      // Don't leave an orphan DB row when the native alarm fails — otherwise
+      // the UI shows "Failed" while the plan still appears in the list.
+      await _repo.deleteSchedule(schedule.id);
+      rethrow;
+    }
 
     return schedule;
   }

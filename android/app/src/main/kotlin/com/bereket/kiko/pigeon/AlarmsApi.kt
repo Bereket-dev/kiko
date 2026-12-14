@@ -17,6 +17,14 @@ private fun wrapError(e: Throwable): List<Any?> = listOf(
     "Cause: " + e.cause + ", Stacktrace: " + Log.getStackTraceString(e)
 )
 
+/** StandardMessageCodec may decode small Dart ints as Int, not Long. */
+private fun Any?.pigeonLong(): Long = when (this) {
+    is Long -> this
+    is Int -> this.toLong()
+    is Number -> this.toLong()
+    else -> throw ClassCastException("Expected Number, got ${this?.javaClass?.name}")
+}
+
 // ── ScheduledAlarm ────────────────────────────────────────────────────────────
 
 data class ScheduledAlarm(
@@ -29,7 +37,7 @@ data class ScheduledAlarm(
     companion object {
         fun fromList(list: List<Any?>): ScheduledAlarm = ScheduledAlarm(
             alarmId     = list[0] as String,
-            triggerAtMs = list[1] as Long,
+            triggerAtMs = list[1].pigeonLong(),
             routeUri    = list[2] as String,
             title       = list[3] as String,
             body        = list[4] as String,
@@ -41,9 +49,11 @@ data class ScheduledAlarm(
 // ── Codec ─────────────────────────────────────────────────────────────────────
 
 private object AlarmsApiCodec : StandardMessageCodec() {
+    // Byte is signed: type 128 arrives as (-128).toByte(). Match with .toByte(),
+    // not type.toInt() == 128 — that never matches and throws "Message corrupted".
     override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? =
-        when (type.toInt()) {
-            128 -> ScheduledAlarm.fromList(readValue(buffer) as List<Any?>)
+        when (type) {
+            128.toByte() -> ScheduledAlarm.fromList(readValue(buffer) as List<Any?>)
             else -> super.readValueOfType(type, buffer)
         }
 

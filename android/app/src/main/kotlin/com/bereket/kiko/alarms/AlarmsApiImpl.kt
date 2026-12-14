@@ -8,7 +8,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.util.Log
 import androidx.core.content.getSystemService
-import org.json.JSONObject
+import com.bereket.kiko.MainActivity
 
 private const val TAG         = "AlarmsApiImpl"
 private const val PREFS_NAME  = "kiko_alarms"
@@ -21,7 +21,8 @@ private const val REQUEST_BASE = 0x4B494B4F          // 'KIKO' in hex — offset
 //
 // Implements the Pigeon AlarmsApi contract using AlarmManager.
 //
-// • scheduleAlarm   → setAlarmClock() (exact, survives doze, shows clock icon)
+// • scheduleAlarm   → setAlarmClock() when exact alarms are allowed; otherwise
+//                     degrades to inexact APIs that never throw SecurityException
 // • cancelAlarm     → cancels the PendingIntent; removes from registry
 // • cancelAllAlarms → iterates registered IDs and cancels each
 //
@@ -44,15 +45,13 @@ class AlarmsApiImpl(private val context: Context) {
     /**
      * Schedule (or replace) the alarm described by the given parameters.
      *
-     * Uses [AlarmManager.setAlarmClock] for exact delivery, which:
-     *  - is shown in the system clock widget
-     *  - fires even in doze mode
-     *  - does NOT require SCHEDULE_EXACT_ALARM on API < 31
-     *    (the permission is needed only for setExact / setExactAndAllowWhileIdle)
+     * Prefers [AlarmManager.setAlarmClock] for exact, user-visible delivery.
+     * On Android 12+ that API requires SCHEDULE_EXACT_ALARM / USE_EXACT_ALARM;
+     * Android 14+ denies SCHEDULE_EXACT_ALARM by default for fresh installs.
      *
-     * On Android 12+ (API 31) [AlarmManager.canScheduleExactAlarms] is checked;
-     * if denied we fall back to [AlarmManager.setAndAllowWhileIdle] which may
-     * be a few minutes late but still delivers.
+     * Fallback order when exact alarms are unavailable or throw:
+     *  1. [AlarmManager.setAndAllowWhileIdle] (may still need exact on some OEMs)
+     *  2. [AlarmManager.set] — always allowed; may be delayed in Doze
      */
     fun scheduleAlarm(
         alarmId: String,
@@ -63,25 +62,15 @@ class AlarmsApiImpl(private val context: Context) {
         isCallPlan: Boolean = false,
     ) {
         val pi = buildPendingIntent(alarmId, routeUri, title, body, isCallPlan)
+        val scheduled = tryScheduleExact(alarmId, triggerAtMs, pi, routeUri)
+            || tryScheduleWhileIdle(alarmId, triggerAtMs, pi)
+            || tryScheduleInexact(alarmId, triggerAtMs, pi)
 
-        val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            alarmManager.canScheduleExactAlarms()
-        } else {
-            true
-        }
-
-        if (canExact) {
-            val clockInfo = AlarmManager.AlarmClockInfo(triggerAtMs, pi)
-            alarmManager.setAlarmClock(clockInfo, pi)
-            Log.d(TAG, "scheduleAlarm (setAlarmClock): id=$alarmId at=$triggerAtMs")
-        } else {
-            // Graceful degradation: inexact but still wakes from idle
-            alarmManager.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                triggerAtMs,
-                pi,
+        if (!scheduled) {
+            // Last resort should never fail; surface clearly if it somehow does.
+            throw IllegalStateException(
+                "Unable to schedule alarm id=$alarmId — all AlarmManager paths failed"
             )
-            Log.w(TAG, "scheduleAlarm (inexact fallback): id=$alarmId — canScheduleExactAlarms=false")
         }
 
         registerAlarmId(alarmId)
@@ -130,6 +119,75 @@ class AlarmsApiImpl(private val context: Context) {
         }
     }
 
+    // ── Schedule strategies ───────────────────────────────────────────────────
+
+    private fun canScheduleExact(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            alarmManager.canScheduleExactAlarms()
+        } else {
+            true
+        }
+    }
+
+    private fun tryScheduleExact(
+        alarmId: String,
+        triggerAtMs: Long,
+        operation: PendingIntent,
+        routeUri: String,
+    ): Boolean {
+        if (!canScheduleExact()) {
+            Log.w(TAG, "scheduleAlarm: exact denied — id=$alarmId")
+            return false
+        }
+        return try {
+            // showIntent must open an Activity (status-bar clock affordance).
+            // Reusing the broadcast PendingIntent can fail or misbehave on OEMs.
+            val showPi = buildShowIntent(alarmId, routeUri)
+            val clockInfo = AlarmManager.AlarmClockInfo(triggerAtMs, showPi)
+            alarmManager.setAlarmClock(clockInfo, operation)
+            Log.d(TAG, "scheduleAlarm (setAlarmClock): id=$alarmId at=$triggerAtMs")
+            true
+        } catch (e: SecurityException) {
+            Log.w(TAG, "scheduleAlarm setAlarmClock SecurityException id=$alarmId: $e")
+            false
+        }
+    }
+
+    private fun tryScheduleWhileIdle(
+        alarmId: String,
+        triggerAtMs: Long,
+        operation: PendingIntent,
+    ): Boolean {
+        return try {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerAtMs,
+                operation,
+            )
+            Log.w(TAG, "scheduleAlarm (setAndAllowWhileIdle): id=$alarmId at=$triggerAtMs")
+            true
+        } catch (e: SecurityException) {
+            // Documented as requiring SCHEDULE_EXACT_ALARM on some API 31+ builds.
+            Log.w(TAG, "scheduleAlarm setAndAllowWhileIdle SecurityException id=$alarmId: $e")
+            false
+        }
+    }
+
+    private fun tryScheduleInexact(
+        alarmId: String,
+        triggerAtMs: Long,
+        operation: PendingIntent,
+    ): Boolean {
+        return try {
+            alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMs, operation)
+            Log.w(TAG, "scheduleAlarm (set/inexact): id=$alarmId at=$triggerAtMs")
+            true
+        } catch (e: SecurityException) {
+            Log.e(TAG, "scheduleAlarm set SecurityException id=$alarmId: $e")
+            false
+        }
+    }
+
     // ── Internal helpers ──────────────────────────────────────────────────────
 
     /**
@@ -154,6 +212,24 @@ class AlarmsApiImpl(private val context: Context) {
         return PendingIntent.getBroadcast(
             context,
             requestCode(alarmId),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    /** Activity PendingIntent shown when the user taps the system alarm clock icon. */
+    private fun buildShowIntent(alarmId: String, routeUri: String): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = android.net.Uri.parse("kiko:/$routeUri")
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        // Distinct request code from the broadcast PI so they don't collide.
+        return PendingIntent.getActivity(
+            context,
+            requestCode("show:$alarmId"),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

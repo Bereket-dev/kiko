@@ -20,23 +20,17 @@
 
     <!-- ── Alarms ────────────────────────────────────────────────────────── -->
     <!--
-        SCHEDULE_EXACT_ALARM  (API 31+, targetSdk 31-32):
-          Listed in manifest; user can revoke in Settings → Apps → Alarms.
-          Required for setExact / setExactAndAllowWhileIdle on API 31+.
-          NOT required for setAlarmClock (which is what we use).
+        SCHEDULE_EXACT_ALARM (API 31+):
+          Required for setAlarmClock / setExact* on apps targeting API 31+.
+          Android 14+ denies this by default for fresh installs — the user must
+          grant "Alarms & reminders" in Settings. AlarmsApiImpl checks
+          canScheduleExactAlarms() and falls back to inexact AlarmManager.set()
+          so scheduling never crashes when the permission is missing.
 
-        USE_EXACT_ALARM  (API 33+, targetSdk 33+):
-          Automatic grant for apps in alarm/timer/clock/calendar category.
-          We declare both so either grant path works depending on targetSdk.
-
-        AlarmsApiImpl uses setAlarmClock() which does NOT need either permission
-        but we declare them as a belt-and-suspenders measure and so the Pigeon
-        shim can upgrade to setExactAndAllowWhileIdle if needed in future.
+        USE_EXACT_ALARM is intentionally NOT declared: it is reserved for
+        calendar / alarm-clock apps under Play policy. Kiko is a CRM.
     -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <uses-permission
-        android:name="android.permission.USE_EXACT_ALARM"
-        android:minSdkVersion="33" />
 
     <!-- Required to show full-screen intent notifications (Android 14+) -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />

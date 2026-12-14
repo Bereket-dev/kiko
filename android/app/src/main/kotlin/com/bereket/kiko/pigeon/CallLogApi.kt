@@ -49,9 +49,10 @@ data class CallLogEntry(
 // ── Codec ─────────────────────────────────────────────────────────────────────
 
 private object CallLogApiCodec : StandardMessageCodec() {
+    // Byte is signed: type 128 arrives as (-128).toByte(). Match with .toByte().
     override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? =
-        when (type.toInt()) {
-            128 -> CallLogEntry.fromList(readValue(buffer) as List<Any?>)
+        when (type) {
+            128.toByte() -> CallLogEntry.fromList(readValue(buffer) as List<Any?>)
             else -> super.readValueOfType(type, buffer)
         }
 
