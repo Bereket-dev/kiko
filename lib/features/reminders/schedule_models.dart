@@ -21,6 +21,10 @@ abstract final class LeadCallOutcome {
   static bool isResolved(String outcome) =>
       outcome != pending;
 
+  /// Still actionable in the live queue (pending or waiting on a retry).
+  static bool staysInQueue(String outcome) =>
+      outcome == pending || outcome == noAnswer;
+
   static String label(String outcome) {
     switch (outcome) {
       case called:
@@ -35,6 +39,15 @@ abstract final class LeadCallOutcome {
       default:
         return 'Pending';
     }
+  }
+
+  /// Notes written when a No-answer outcome schedules a retry reminder.
+  static const noAnswerRetryNote = 'No answer — retry';
+
+  static bool isNoAnswerRetryNote(String? notes) {
+    if (notes == null || notes.isEmpty) return false;
+    final n = notes.trim().toLowerCase();
+    return n.startsWith('no answer');
   }
 }
 

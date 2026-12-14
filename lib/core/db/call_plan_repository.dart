@@ -389,11 +389,13 @@ class CallPlanRepository {
   /// Mark every still-PENDING lead as DEFERRED (before moving them).
   Future<List<String>> markRemainingDeferred(String scheduleId) async {
     final rows = await getLeadsForSchedule(scheduleId);
-    final pending =
-        rows.where((r) => r.outcome == LeadCallOutcome.pending).toList();
+    // Pending + no-answer retries are still actionable — take them along.
+    final remaining = rows
+        .where((r) => LeadCallOutcome.staysInQueue(r.outcome))
+        .toList();
     final now = DateTime.now().millisecondsSinceEpoch;
     await _db.transaction(() async {
-      for (final row in pending) {
+      for (final row in remaining) {
         await (_db.update(_db.callPlanLeads)
               ..where((t) => t.id.equals(row.id)))
             .write(CallPlanLeadsCompanion(
@@ -402,14 +404,14 @@ class CallPlanRepository {
             ));
       }
     });
-    if (pending.isNotEmpty) {
+    if (remaining.isNotEmpty) {
       await _appendHistory(
         scheduleId: scheduleId,
         eventType: CallPlanHistoryEvent.deferred,
-        detail: '${pending.length} lead(s) deferred',
+        detail: '${remaining.length} lead(s) deferred',
       );
     }
-    return pending.map((r) => r.leadId).toList();
+    return remaining.map((r) => r.leadId).toList();
   }
 
   // ── History ───────────────────────────────────────────────────────────────
