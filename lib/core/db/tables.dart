@@ -120,15 +120,30 @@ class CallPlanSchedules extends Table {
   TextColumn get id => text()(); // UUID
   TextColumn get alarmId => text()(); // UUID for AlarmManager
   IntColumn get triggerAt => integer()(); // UTC epoch ms
+  /// PENDING | ACTIVE | DONE | CLOSED
   TextColumn get state =>
-      text().withDefault(const Constant('PENDING'))(); // PENDING | ACTIVE | DONE
+      text().withDefault(const Constant('PENDING'))();
+  /// User-provided or auto-generated display name for this plan.
+  /// Null for legacy rows — callers should fall back to a time-based label.
+  TextColumn get title => text().nullable()();
   TextColumn get filterBusinessType =>
       text().nullable()(); // null = all; else filter to type
   TextColumn get notes => text().nullable()();
+  /// Why the session was closed early / completed (free text or preset key).
+  TextColumn get closeReason => text().nullable()();
+  IntColumn get closedAt => integer().nullable()(); // UTC epoch ms
+  /// If this session was created by deferring remaining leads from another plan.
+  TextColumn get parentScheduleId => text().nullable()();
   IntColumn get createdAt => integer()(); // UTC epoch ms
+  IntColumn get updatedAt => integer().nullable()(); // UTC epoch ms
 
   @override
   Set<Column> get primaryKey => {id};
+
+  @override
+  List<String> get customConstraints => [
+        'CHECK(state IN (\'PENDING\',\'ACTIVE\',\'DONE\',\'CLOSED\'))',
+      ];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -142,7 +157,31 @@ class CallPlanLeads extends Table {
   TextColumn get leadId =>
       text().references(Leads, #id, onDelete: KeyAction.cascade)();
   IntColumn get position => integer().withDefault(const Constant(0))();
-  BoolColumn get done => boolean().withDefault(const Constant(false))();
+  /// PENDING | CALLED | SKIPPED | DEFERRED | NO_ANSWER
+  TextColumn get outcome =>
+      text().withDefault(const Constant('PENDING'))();
+  TextColumn get outcomeNote => text().nullable()();
+  IntColumn get outcomeAt => integer().nullable()(); // UTC epoch ms
+
+  @override
+  List<String> get customConstraints => [
+        'CHECK(outcome IN (\'PENDING\',\'CALLED\',\'SKIPPED\',\'DEFERRED\',\'NO_ANSWER\'))',
+      ];
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Call Plan History  (audit trail for month/year review)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class CallPlanHistory extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get scheduleId =>
+      text().references(CallPlanSchedules, #id, onDelete: KeyAction.cascade)();
+  /// CREATED | ACTIVATED | RESCHEDULED | LEAD_OUTCOME | DEFERRED | CLOSED | DONE
+  TextColumn get eventType => text()();
+  TextColumn get leadId => text().nullable()();
+  TextColumn get detail => text().nullable()();
+  IntColumn get createdAt => integer()(); // UTC epoch ms
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -36,6 +36,10 @@ class PermissionStatus {
   ///
   /// Used to discover OEM call recordings via MediaStore on any device.
   late bool hasAudioAccess;
+
+  /// Whether [AlarmManager.canScheduleExactAlarms] is true (always true
+  /// below Android 12). Required for on-time reminder / call-plan alarms.
+  late bool hasExactAlarms;
 }
 
 @HostApi()
@@ -85,6 +89,13 @@ abstract class PermissionsApi {
   /// Returns true only if Android reports the permission as granted.
   @async
   bool requestAudioPermission();
+
+  /// Open the system "Alarms & reminders" special-access screen (API 31+).
+  ///
+  /// Returns true only if [AlarmManager.canScheduleExactAlarms] is true after
+  /// the user returns. No-op / true on older APIs.
+  @async
+  bool requestExactAlarmsPermission();
 
   /// Open the app's system settings page (for permanently denied permissions).
   void openAppSettings();

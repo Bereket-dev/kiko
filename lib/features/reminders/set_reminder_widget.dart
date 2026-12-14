@@ -5,6 +5,8 @@ import '../../app/providers.dart';
 import '../../core/db/database.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/widgets/app_content_container.dart';
+import 'schedule_permissions.dart';
+import 'schedule_time_presets.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SetReminderWidget
@@ -130,36 +132,62 @@ class _SetReminderSheetState extends ConsumerState<_SetReminderSheet> {
     setState(() => _saving = true);
 
     try {
+      final perms = await ensureSchedulePermissions(
+        context: context,
+        ref: ref,
+      );
+
       final service = ref.read(reminderServiceProvider);
       final dueAtMs = _combinedDateTime.millisecondsSinceEpoch;
-      final notes   = _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim();
+      final notes =
+          _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim();
 
       if (widget.existing != null) {
         await service.reschedule(
           reminderId: widget.existing!.id,
           newDueAtMs: dueAtMs,
-          leadName:   widget.leadName,
-          notes:      notes,
+          leadName: widget.leadName,
+          notes: notes,
         );
       } else {
         await service.createAndSchedule(
-          leadId:   widget.leadId,
+          leadId: widget.leadId,
           leadName: widget.leadName,
-          dueAtMs:  dueAtMs,
-          notes:    notes,
+          dueAtMs: dueAtMs,
+          notes: notes,
         );
       }
 
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              scheduleSuccessMessage(
+                isCallPlan: false,
+                hasExactAlarms: perms.hasExactAlarms,
+                hasNotifications: perms.hasNotifications,
+              ),
+            ),
+          ),
+        );
+        Navigator.of(context).pop();
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save reminder: $e')),
+          SnackBar(content: Text(scheduleFailureMessage(e))),
         );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  void _applyPreset(DateTime dt) {
+    setState(() {
+      _selectedDate = DateTime(dt.year, dt.month, dt.day);
+      _selectedTime = TimeOfDay(hour: dt.hour, minute: dt.minute);
+    });
   }
 
   Future<void> _delete() async {
@@ -244,6 +272,9 @@ class _SetReminderSheetState extends ConsumerState<_SetReminderSheet> {
                   ?.copyWith(color: cs.onSurfaceVariant),
             ),
             const SizedBox(height: AppSpacing.lg),
+
+            SchedulePresetChips(onSelected: _applyPreset),
+            const SizedBox(height: AppSpacing.md),
 
             // ── Date + Time rows ──────────────────────────────────────────────
             _PickerTile(

@@ -13,25 +13,11 @@ import '../../core/widgets/app_content_container.dart';
 import '../../core/widgets/app_empty_state.dart';
 import '../../core/widgets/app_error_state.dart';
 import '../../core/widgets/app_status_pill.dart';
+import 'schedule_models.dart';
+import 'schedule_time_presets.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CallPlanScreen
-// ─────────────────────────────────────────────────────────────────────────────
-//
-// Shown when a Call Plan alarm fires (route: /call-plan/:scheduleId).
-//
-// Lead priority order (spec §6):
-//   1. Chosen leads  — explicitly picked for this schedule (CallPlanLeads rows)
-//   2. Business-type filter — if schedule has filterBusinessType set
-//   3. Due-today     — leads with a PENDING reminder due today
-//
-// Each lead row shows:
-//   Call     → launches tel: intent, marks lead as CONTACTED
-//   Snooze   → removes from this session (not from DB)
-//   Done     → marks CallPlanLead.done = true (or just removes from list)
-//   Open     → navigates to /leads/:id
-//
-// Empty state has a "Choose Leads" shortcut (routes to leads list).
+// CallPlanScreen — live session: track calls, defer remaining, close w/ reason
 // ─────────────────────────────────────────────────────────────────────────────
 
 class CallPlanScreen extends ConsumerStatefulWidget {
@@ -44,8 +30,7 @@ class CallPlanScreen extends ConsumerStatefulWidget {
 }
 
 class _CallPlanScreenState extends ConsumerState<CallPlanScreen> {
-  /// Leads removed from the session via Snooze (not persisted).
-  final Set<String> _snoozed = {};
+  bool _activated = false;
 
   @override
   Widget build(BuildContext context) {
@@ -60,7 +45,8 @@ class _CallPlanScreenState extends ConsumerState<CallPlanScreen> {
         body: AppContentContainer(
           child: AppErrorState(
             error: e,
-            onRetry: () => ref.invalidate(callPlanScheduleProvider(widget.scheduleId)),
+            onRetry: () =>
+                ref.invalidate(callPlanScheduleProvider(widget.scheduleId)),
           ),
         ),
       ),
@@ -72,23 +58,27 @@ class _CallPlanScreenState extends ConsumerState<CallPlanScreen> {
               child: AppEmptyState(
                 icon: Icons.search_off_rounded,
                 title: 'Schedule not found',
-                message: 'This call plan schedule does not exist or was deleted.',
+                message:
+                    'This call plan schedule does not exist or was deleted.',
               ),
             ),
           );
         }
-        return _CallPlanBody(
-          schedule: schedule,
-          snoozed: _snoozed,
-          onSnooze: (id) => setState(() => _snoozed.add(id)),
-          onDone: () {
-            // Mark schedule done and pop.
-            ref
-                .read(callPlanRepositoryProvider)
-                .markScheduleDone(widget.scheduleId);
-            if (context.mounted) context.pop();
-          },
-        );
+
+        // Seed pinned rows from the resolved queue once, then mark ACTIVE.
+        if (!_activated && CallPlanState.isOpen(schedule.state)) {
+          _activated = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) async {
+            final leads =
+                await ref.read(callPlanLeadsProvider(schedule).future);
+            await ref.read(callPlanServiceProvider).activate(
+                  widget.scheduleId,
+                  seedLeadIds: leads.map((l) => l.id).toList(),
+                );
+          });
+        }
+
+        return _CallPlanBody(schedule: schedule);
       },
     );
   }
@@ -99,90 +89,288 @@ class _CallPlanScreenState extends ConsumerState<CallPlanScreen> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _CallPlanBody extends ConsumerWidget {
-  const _CallPlanBody({
-    required this.schedule,
-    required this.snoozed,
-    required this.onSnooze,
-    required this.onDone,
-  });
+  const _CallPlanBody({required this.schedule});
 
   final CallPlanSchedule schedule;
-  final Set<String> snoozed;
-  final void Function(String leadId) onSnooze;
-  final VoidCallback onDone;
+
+  bool get _isHistorical => CallPlanState.isHistorical(schedule.state);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final leadsAsync = ref.watch(callPlanLeadsProvider(schedule));
+    final progressAsync = ref.watch(callPlanProgressProvider(schedule.id));
+    final progress = progressAsync.valueOrNull ??
+        const ScheduleProgress(called: 0, remaining: 0, total: 0);
+    final planTitle = CallPlanTitle.resolve(
+      title: schedule.title,
+      triggerAtMs: schedule.triggerAt,
+    );
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Call Plan'),
+        title: Text(planTitle),
         actions: [
-          TextButton.icon(
-            icon: const Icon(Icons.check_circle_outline_rounded),
-            label: const Text('Done'),
-            onPressed: onDone,
-          ),
+          if (!_isHistorical) ...[
+            IconButton(
+              tooltip: 'Defer remaining',
+              icon: const Icon(Icons.event_repeat_rounded),
+              onPressed: () => _deferRemaining(context, ref),
+            ),
+            PopupMenuButton<String>(
+              onSelected: (value) async {
+                switch (value) {
+                  case 'close':
+                    await _closeWithReason(context, ref);
+                  case 'complete':
+                    await ref
+                        .read(callPlanServiceProvider)
+                        .complete(scheduleId: schedule.id);
+                    if (context.mounted) context.pop();
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'complete',
+                  child: Text('Mark complete'),
+                ),
+                PopupMenuItem(
+                  value: 'close',
+                  child: Text('Close with reason…'),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
       body: AppContentContainer(
-        child: leadsAsync.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => AppErrorState(
-            error: e,
-            onRetry: () => ref.invalidate(callPlanLeadsProvider(schedule)),
-          ),
-          data: (leads) {
-            final visible = leads
-                .where((l) => !snoozed.contains(l.id))
-                .toList();
-
-            if (visible.isEmpty) {
-              return AppEmptyState(
-                icon: Icons.phone_missed_rounded,
-                title: 'No leads to call',
-                message: 'All leads have been snoozed or marked done.',
-                primaryActionLabel: 'Choose Leads',
-                onPrimaryAction: () => context.push('/'),
-              );
-            }
-
-            final done = leads.where((l) => snoozed.contains(l.id)).length;
-            final total = leads.length;
-            final pct = total == 0 ? 0.0 : done / total;
-
-            return Column(
-              children: [
-                // Progress header — matches call-plan-execution-light.html
-                _ProgressHeader(
-                  title: schedule.notes ?? 'Call Plan',
-                  subtitle: _formatScheduleDate(schedule.triggerAt),
-                  done: done,
-                  total: total,
-                  progress: pct,
+        child: Column(
+          children: [
+            _ProgressHeader(
+              title: planTitle,
+              subtitle: _formatScheduleDate(schedule.triggerAt),
+              progress: progress,
+              state: schedule.state,
+              closeReason: schedule.closeReason,
+            ),
+            if (schedule.filterBusinessType != null)
+              _FilterBanner(type: schedule.filterBusinessType!),
+            if (_isHistorical)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.sm,
+                  AppSpacing.lg,
+                  0,
                 ),
-                if (schedule.filterBusinessType != null)
-                  _FilterBanner(type: schedule.filterBusinessType!),
-                Expanded(
-                  child: ListView.separated(
+                child: Text(
+                  'This session is closed. Open History on Plans for the full trail.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                ),
+              ),
+            Expanded(
+              child: leadsAsync.when(
+                loading: () =>
+                    const Center(child: CircularProgressIndicator()),
+                error: (e, _) => AppErrorState(
+                  error: e,
+                  onRetry: () =>
+                      ref.invalidate(callPlanLeadsProvider(schedule)),
+                ),
+                data: (leads) {
+                  if (leads.isEmpty) {
+                    return AppEmptyState(
+                      icon: Icons.check_circle_outline_rounded,
+                      title: progress.total > 0
+                          ? 'Queue cleared'
+                          : 'No leads to call',
+                      message: progress.total > 0
+                          ? '${progress.called} called · '
+                              '${progress.skipped} skipped · '
+                              '${progress.deferred} deferred'
+                          : 'Pin leads when creating a plan, or add a type filter.',
+                      primaryActionLabel: _isHistorical
+                          ? null
+                          : (progress.remaining == 0 && progress.total > 0
+                              ? 'Mark complete'
+                              : 'Defer remaining'),
+                      onPrimaryAction: _isHistorical
+                          ? null
+                          : () async {
+                              if (progress.remaining == 0 &&
+                                  progress.total > 0) {
+                                await ref
+                                    .read(callPlanServiceProvider)
+                                    .complete(scheduleId: schedule.id);
+                                if (context.mounted) context.pop();
+                              } else {
+                                await _deferRemaining(context, ref);
+                              }
+                            },
+                    );
+                  }
+
+                  return ListView.separated(
                     padding: AppSpacing.screenPadding,
-                    itemCount: visible.length,
+                    itemCount: leads.length,
                     separatorBuilder: (_, _) =>
                         const SizedBox(height: AppSpacing.sm),
                     itemBuilder: (_, i) => _LeadCallTile(
-                      lead: visible[i],
+                      lead: leads[i],
                       scheduleId: schedule.id,
-                      onSnooze: () => onSnooze(visible[i].id),
+                      readOnly: _isHistorical,
                     ),
-                  ),
-                ),
-              ],
-            );
-          },
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );
+  }
+
+  Future<void> _closeWithReason(BuildContext context, WidgetRef ref) async {
+    final reason = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.sm,
+                AppSpacing.lg,
+                AppSpacing.md,
+              ),
+              child: Text(
+                'Close session',
+                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ),
+            for (final preset in ScheduleCloseReason.presets)
+              ListTile(
+                title: Text(preset.label),
+                onTap: () => Navigator.of(ctx).pop(preset.key),
+              ),
+            const SizedBox(height: AppSpacing.md),
+          ],
+        ),
+      ),
+    );
+    if (reason == null) return;
+    await ref.read(callPlanServiceProvider).closeWithReason(
+          scheduleId: schedule.id,
+          reason: reason,
+        );
+    if (context.mounted) context.pop();
+  }
+
+  Future<void> _deferRemaining(BuildContext context, WidgetRef ref) async {
+    final progress = ref.read(callPlanProgressProvider(schedule.id)).valueOrNull;
+    if (progress != null && progress.remaining == 0 && progress.total > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nothing left to defer — mark complete instead.')),
+      );
+      return;
+    }
+
+    var selected = DateTime.now().add(const Duration(days: 1));
+    selected = DateTime(selected.year, selected.month, selected.day, 9, 0);
+
+    final confirmed = await showModalBottomSheet<DateTime>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModal) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.sm,
+                AppSpacing.lg,
+                MediaQuery.paddingOf(ctx).bottom + AppSpacing.lg,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Continue remaining later',
+                    style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'Pending leads move to a new plan. This session closes as postponed.',
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  SchedulePresetChips(
+                    onSelected: (dt) => setModal(() => selected = dt),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Date & time'),
+                    subtitle: Text(_formatScheduleDate(
+                      selected.millisecondsSinceEpoch,
+                    )),
+                    trailing: const Icon(Icons.edit_calendar_rounded),
+                    onTap: () async {
+                      final date = await showDatePicker(
+                        context: ctx,
+                        initialDate: selected,
+                        firstDate: DateTime.now(),
+                        lastDate:
+                            DateTime.now().add(const Duration(days: 365 * 2)),
+                      );
+                      if (date == null || !ctx.mounted) return;
+                      final time = await showTimePicker(
+                        context: ctx,
+                        initialTime: TimeOfDay.fromDateTime(selected),
+                      );
+                      if (time == null) return;
+                      setModal(() {
+                        selected = DateTime(
+                          date.year,
+                          date.month,
+                          date.day,
+                          time.hour,
+                          time.minute,
+                        );
+                      });
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  FilledButton(
+                    onPressed: () => Navigator.of(ctx).pop(selected),
+                    child: const Text('Defer remaining'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (confirmed == null) return;
+    final followUp = await ref.read(callPlanServiceProvider).deferRemaining(
+          scheduleId: schedule.id,
+          newTriggerAtMs: confirmed.millisecondsSinceEpoch,
+        );
+    if (context.mounted) {
+      context.pushReplacement('/call-plan/${followUp.id}');
+    }
   }
 }
 
@@ -194,12 +382,12 @@ class _LeadCallTile extends ConsumerWidget {
   const _LeadCallTile({
     required this.lead,
     required this.scheduleId,
-    required this.onSnooze,
+    required this.readOnly,
   });
 
   final Lead lead;
   final String scheduleId;
-  final VoidCallback onSnooze;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -212,7 +400,6 @@ class _LeadCallTile extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Name + status ──────────────────────────────────────────────
           Row(
             children: [
               Expanded(
@@ -238,55 +425,63 @@ class _LeadCallTile extends ConsumerWidget {
                   ?.copyWith(color: cs.onSurfaceVariant),
             ),
           ],
-          const SizedBox(height: AppSpacing.md),
-
-          // ── Action buttons ─────────────────────────────────────────────
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.xs,
-            children: [
-              // Call
-              _ActionButton(
-                icon: Icons.call_rounded,
-                label: 'Call',
-                color: cs.primary,
-                onTap: () => _call(context, ref),
-              ),
-              // Snooze
-              _ActionButton(
-                icon: Icons.snooze_rounded,
-                label: 'Snooze',
-                color: cs.secondary,
-                onTap: onSnooze,
-              ),
-              // Done
-              _ActionButton(
-                icon: Icons.check_rounded,
-                label: 'Done',
-                color: Colors.green.shade700,
-                onTap: () => _markDone(context, ref),
-              ),
-              // Open
-              _ActionButton(
-                icon: Icons.open_in_new_rounded,
-                label: 'Open',
-                color: cs.onSurfaceVariant,
-                onTap: () => context.push('/leads/${lead.id}'),
-              ),
-            ],
-          ),
+          if (!readOnly) ...[
+            const SizedBox(height: AppSpacing.md),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              children: [
+                _ActionButton(
+                  icon: Icons.call_rounded,
+                  label: 'Call',
+                  color: cs.primary,
+                  onTap: () => _call(context, ref),
+                ),
+                _ActionButton(
+                  icon: Icons.phone_missed_rounded,
+                  label: 'No answer',
+                  color: cs.tertiary,
+                  onTap: () => _outcome(ref, LeadCallOutcome.noAnswer),
+                ),
+                _ActionButton(
+                  icon: Icons.snooze_rounded,
+                  label: 'Skip',
+                  color: cs.secondary,
+                  onTap: () => _outcome(ref, LeadCallOutcome.skipped),
+                ),
+                _ActionButton(
+                  icon: Icons.check_rounded,
+                  label: 'Done',
+                  color: Colors.green.shade700,
+                  onTap: () => _outcome(ref, LeadCallOutcome.called),
+                ),
+                _ActionButton(
+                  icon: Icons.open_in_new_rounded,
+                  label: 'Open',
+                  color: cs.onSurfaceVariant,
+                  onTap: () => context.push('/leads/${lead.id}'),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Future<void> _call(BuildContext context, WidgetRef ref) async {
-    // Get primary phone.
-    final phones = await ref
-        .read(leadsRepositoryProvider)
-        .getPhonesForLead(lead.id);
+  Future<void> _outcome(WidgetRef ref, String outcome) {
+    return ref.read(callPlanServiceProvider).markLeadOutcome(
+          scheduleId: scheduleId,
+          leadId: lead.id,
+          outcome: outcome,
+        );
+  }
 
-    final phone = phones.firstWhereOrNull((p) => p.isPrimary) ??
+  Future<void> _call(BuildContext context, WidgetRef ref) async {
+    final phones =
+        await ref.read(leadsRepositoryProvider).getPhonesForLead(lead.id);
+
+    final phone = phones.where((p) => p.isPrimary).firstOrNull ??
         phones.firstOrNull;
 
     if (phone == null) {
@@ -301,32 +496,16 @@ class _LeadCallTile extends ConsumerWidget {
     final uri = Uri(scheme: 'tel', path: phone.e164);
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri);
-      // Mark as CONTACTED.
       await ref
           .read(leadsRepositoryProvider)
           .updateLead(lead.id, status: const Value('CONTACTED'));
+      await _outcome(ref, LeadCallOutcome.called);
     }
-  }
-
-  Future<void> _markDone(BuildContext context, WidgetRef ref) async {
-    // Find the CallPlanLead row for this lead in this schedule.
-    final rows = await ref
-        .read(callPlanRepositoryProvider)
-        .getLeadsForSchedule(scheduleId);
-
-    final row = rows.firstWhereOrNull((r) => r.leadId == lead.id);
-    if (row != null) {
-      await ref
-          .read(callPlanRepositoryProvider)
-          .markLeadDone(row.id);
-    }
-    // Remove from visible list via snooze mechanism (parent will rebuild).
-    onSnooze();
   }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// _ActionButton
+// Small UI pieces
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _ActionButton extends StatelessWidget {
@@ -377,10 +556,6 @@ class _ActionButton extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// _FilterBanner
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _FilterBanner extends StatelessWidget {
   const _FilterBanner({required this.type});
 
@@ -419,67 +594,62 @@ class _FilterBanner extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Extension helpers
-// ─────────────────────────────────────────────────────────────────────────────
-
-extension _IterableExt<T> on Iterable<T> {
-  T? get firstOrNull {
-    final it = iterator;
-    return it.moveNext() ? it.current : null;
-  }
-
-  T? firstWhereOrNull(bool Function(T) test) {
-    for (final e in this) {
-      if (test(e)) return e;
-    }
-    return null;
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _ProgressHeader — matches call-plan-execution-light.html progress section
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _ProgressHeader extends StatelessWidget {
   const _ProgressHeader({
     required this.title,
     required this.subtitle,
-    required this.done,
-    required this.total,
     required this.progress,
+    required this.state,
+    this.closeReason,
   });
 
   final String title;
   final String subtitle;
-  final int done;
-  final int total;
-  final double progress;
+  final ScheduleProgress progress;
+  final String state;
+  final String? closeReason;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final pct = (progress * 100).round();
+    final pct = progress.percent;
+    final meta = progress.total == 0
+        ? 'No pinned leads yet'
+        : '${progress.called} called · ${progress.remaining} left'
+            '${progress.skipped > 0 ? ' · ${progress.skipped} skipped' : ''}'
+            '${progress.deferred > 0 ? ' · ${progress.deferred} deferred' : ''}';
 
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.md),
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.lg,
+        AppSpacing.md,
+      ),
       decoration: BoxDecoration(
         color: cs.primaryContainer.withValues(alpha: 0.35),
         border: Border(
-            bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5))),
+          bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: theme.textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.bold),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              _StateChip(state: state, closeReason: closeReason),
+            ],
           ),
           const SizedBox(height: 2),
           Text(
@@ -494,22 +664,63 @@ class _ProgressHeader extends StatelessWidget {
                 child: ClipRRect(
                   borderRadius: AppRadii.borderPill,
                   child: LinearProgressIndicator(
-                    value: progress,
+                    value: progress.total == 0 ? 0 : progress.ratio,
                     minHeight: 6,
-                    backgroundColor: cs.outlineVariant.withValues(alpha: 0.3),
+                    backgroundColor:
+                        cs.outlineVariant.withValues(alpha: 0.3),
                     valueColor: AlwaysStoppedAnimation(cs.primary),
                   ),
                 ),
               ),
               const SizedBox(width: AppSpacing.md),
               Text(
-                '$done / $total called · $pct%',
+                progress.total == 0 ? '—' : '$pct%',
                 style: theme.textTheme.labelSmall
                     ?.copyWith(color: cs.onSurfaceVariant),
               ),
             ],
           ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            meta,
+            style: theme.textTheme.labelSmall
+                ?.copyWith(color: cs.onSurfaceVariant),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _StateChip extends StatelessWidget {
+  const _StateChip({required this.state, this.closeReason});
+
+  final String state;
+  final String? closeReason;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final label = switch (state) {
+      CallPlanState.active => 'Active',
+      CallPlanState.done => 'Done',
+      CallPlanState.closed => ScheduleCloseReason.label(closeReason),
+      _ => 'Upcoming',
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: 2,
+      ),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: AppRadii.borderPill,
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
       ),
     );
   }
@@ -518,9 +729,8 @@ class _ProgressHeader extends StatelessWidget {
 String _formatScheduleDate(int triggerAtMs) {
   final dt = DateTime.fromMillisecondsSinceEpoch(triggerAtMs).toLocal();
   final now = DateTime.now();
-  final isToday = dt.year == now.year &&
-      dt.month == now.month &&
-      dt.day == now.day;
+  final isToday =
+      dt.year == now.year && dt.month == now.month && dt.day == now.day;
   final dayLabel = isToday
       ? 'Today'
       : '${_weekday(dt.weekday)}, ${_monthAbbr(dt.month)} ${dt.day}';
@@ -532,5 +742,17 @@ String _formatScheduleDate(int triggerAtMs) {
 
 String _weekday(int d) =>
     ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][d - 1];
-String _monthAbbr(int m) =>
-    ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1];
+String _monthAbbr(int m) => [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec'
+    ][m - 1];

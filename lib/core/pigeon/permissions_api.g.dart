@@ -27,6 +27,7 @@ class PermissionStatus {
     required this.hasNotifications,
     required this.hasBatteryOptimizationExempt,
     required this.hasAudioAccess,
+    required this.hasExactAlarms,
   });
 
   /// Whether Kiko holds [RoleManager.ROLE_CALL_SCREENING].
@@ -52,6 +53,9 @@ class PermissionStatus {
   /// Used to discover OEM call recordings via MediaStore on any device.
   bool hasAudioAccess;
 
+  /// Whether exact alarms are allowed (always true below Android 12).
+  bool hasExactAlarms;
+
   Object encode() {
     return <Object?>[
       hasCallScreening,
@@ -61,6 +65,7 @@ class PermissionStatus {
       hasNotifications,
       hasBatteryOptimizationExempt,
       hasAudioAccess,
+      hasExactAlarms,
     ];
   }
 
@@ -74,6 +79,7 @@ class PermissionStatus {
       hasNotifications: result[4]! as bool,
       hasBatteryOptimizationExempt: result[5]! as bool,
       hasAudioAccess: result[6]! as bool,
+      hasExactAlarms: result[7]! as bool,
     );
   }
 }
@@ -331,6 +337,36 @@ class PermissionsApi {
   /// Returns true only if Android reports the permission as granted.
   Future<bool> requestAudioPermission() async {
     final String pigeonVar_channelName = 'dev.flutter.pigeon.kiko.PermissionsApi.requestAudioPermission$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final List<Object?>? pigeonVar_replyList =
+        await pigeonVar_channel.send(null) as List<Object?>?;
+    if (pigeonVar_replyList == null) {
+      throw _createConnectionError(pigeonVar_channelName);
+    } else if (pigeonVar_replyList.length > 1) {
+      throw PlatformException(
+        code: pigeonVar_replyList[0]! as String,
+        message: pigeonVar_replyList[1] as String?,
+        details: pigeonVar_replyList[2],
+      );
+    } else if (pigeonVar_replyList[0] == null) {
+      throw PlatformException(
+        code: 'null-error',
+        message: 'Host platform returned null value for non-null return value.',
+      );
+    } else {
+      return (pigeonVar_replyList[0] as bool?)!;
+    }
+  }
+
+  /// Open the system "Alarms & reminders" special-access screen (API 31+).
+  ///
+  /// Returns true only if exact alarms are allowed after the user returns.
+  Future<bool> requestExactAlarmsPermission() async {
+    final String pigeonVar_channelName = 'dev.flutter.pigeon.kiko.PermissionsApi.requestExactAlarmsPermission$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,

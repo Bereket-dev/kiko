@@ -30,6 +30,13 @@ import '../features/importexport/import_export_repository.dart';
 import '../features/reminders/alarm_service.dart';
 import '../features/reminders/call_plan_service.dart';
 import '../features/reminders/reminder_service.dart';
+import '../features/reminders/schedule_models.dart';
+export '../features/reminders/schedule_models.dart'
+    show
+        CallPlanState,
+        LeadCallOutcome,
+        ScheduleCloseReason,
+        ScheduleProgress;
 import '../features/search/lead_filter.dart';
 import '../features/security/pin_service.dart';
 
@@ -249,44 +256,83 @@ final callPlanServiceProvider = Provider<CallPlanService>((ref) {
   );
 });
 
-/// All PENDING call-plan schedules — used by boot-drain reschedule.
+/// Open (PENDING + ACTIVE) call-plan schedules — live stream, no refresh needed.
 final pendingCallPlanSchedulesProvider =
-    FutureProvider<List<CallPlanSchedule>>((ref) async {
-  return ref.watch(callPlanRepositoryProvider).getPendingSchedules();
+    StreamProvider<List<CallPlanSchedule>>((ref) {
+  return ref.watch(callPlanRepositoryProvider).watchOpenSchedules();
 });
 
-/// A single CallPlanSchedule by id.
+/// A single CallPlanSchedule by id (live).
 final callPlanScheduleProvider =
-    FutureProvider.family<CallPlanSchedule?, String>((ref, id) async {
-  return ref.watch(callPlanRepositoryProvider).getScheduleById(id);
+    StreamProvider.family<CallPlanSchedule?, String>((ref, id) {
+  return ref.watch(callPlanRepositoryProvider).watchScheduleById(id);
+});
+
+/// Live progress for a schedule (called / remaining / total).
+final callPlanProgressProvider =
+    StreamProvider.family<ScheduleProgress, String>((ref, scheduleId) {
+  return ref.watch(callPlanRepositoryProvider).watchProgress(scheduleId);
+});
+
+/// Live CallPlanLead rows for a schedule.
+final callPlanLeadRowsProvider =
+    StreamProvider.family<List<CallPlanLead>, String>((ref, scheduleId) {
+  return ref.watch(callPlanRepositoryProvider).watchLeadsForSchedule(scheduleId);
+});
+
+/// Schedules whose trigger falls in [[fromMs], [toMs]] (month/year history).
+final callPlanSchedulesInRangeProvider = StreamProvider.family<
+    List<CallPlanSchedule>,
+    ({int fromMs, int toMs})>((ref, range) {
+  return ref.watch(callPlanRepositoryProvider).watchSchedulesInRange(
+        fromMs: range.fromMs,
+        toMs: range.toMs,
+      );
+});
+
+/// History events in a date range (for calendar day drill-down).
+final callPlanHistoryInRangeProvider = StreamProvider.family<
+    List<CallPlanHistoryData>,
+    ({int fromMs, int toMs})>((ref, range) {
+  return ref.watch(callPlanRepositoryProvider).watchHistoryInRange(
+        fromMs: range.fromMs,
+        toMs: range.toMs,
+      );
 });
 
 /// Prioritised lead list for a given CallPlanSchedule.
 ///
 /// Priority order:
-///   1. Chosen leads  (CallPlanLeads rows for this schedule, undone)
+///   1. Chosen leads  (CallPlanLeads rows still PENDING)
 ///   2. Business-type filter  (if schedule.filterBusinessType != null)
 ///   3. Due-today  (leads with a PENDING reminder due today)
 ///
 /// Deduplication is applied so a lead appears at most once.
+/// Rebuilds when lead rows change so outcomes update the queue live.
 final callPlanLeadsProvider =
     FutureProvider.family<List<Lead>, CallPlanSchedule>((ref, schedule) async {
-  final leadsRepo    = ref.watch(leadsRepositoryProvider);
-  final callPlanRepo = ref.watch(callPlanRepositoryProvider);
-  final remRepo      = ref.watch(remindersRepositoryProvider);
+  final leadsRepo = ref.watch(leadsRepositoryProvider);
+  final remRepo = ref.watch(remindersRepositoryProvider);
+
+  // Depend on the live lead-row stream so marking outcomes refreshes the queue.
+  final chosenRows =
+      await ref.watch(callPlanLeadRowsProvider(schedule.id).future);
 
   final seen = <String>{};
   final result = <Lead>[];
 
-  // 1. Chosen leads.
-  final chosenRows = await callPlanRepo.getLeadsForSchedule(schedule.id);
+  // 1. Chosen leads still pending.
   for (final row in chosenRows) {
-    if (row.done) continue;
+    if (LeadCallOutcome.isResolved(row.outcome)) continue;
     final lead = await leadsRepo.getLeadById(row.leadId);
     if (lead != null && !lead.archived && seen.add(lead.id)) {
       result.add(lead);
     }
   }
+
+  // If the schedule already has pinned leads, don't expand to filter/due-today
+  // — progress tracking is pinned-row based.
+  if (chosenRows.isNotEmpty) return result;
 
   // 2. Business-type filter.
   if (schedule.filterBusinessType != null) {

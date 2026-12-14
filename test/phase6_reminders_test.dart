@@ -55,8 +55,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(AppEmptyState), findsOneWidget);
-      expect(find.text('No upcoming plans or reminders'), findsOneWidget);
+      expect(find.text('No upcoming plans'), findsOneWidget);
       expect(find.text('Schedule Call Plan'), findsOneWidget);
+      expect(find.text('Upcoming'), findsOneWidget);
+      expect(find.text('History'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 50));
@@ -72,10 +74,9 @@ void main() {
       expect(find.text('When'), findsOneWidget);
       expect(find.text('Date'), findsOneWidget);
       expect(find.text('Time'), findsOneWidget);
-      expect(find.text('Leads (optional)'), findsOneWidget);
+      expect(find.text('In 1 hour'), findsOneWidget);
+      expect(find.textContaining('Leads'), findsWidgets);
       expect(find.text('Choose Leads'), findsOneWidget);
-      expect(find.text('Business-type filter (optional)'), findsOneWidget);
-      expect(find.text('Schedule Call Plan'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 50));
@@ -109,10 +110,10 @@ void main() {
       await tester.tap(find.text('Open Sheet'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Set Reminder'), findsNWidgets(2));
-      expect(find.text('Sara Mengistu'), findsOneWidget);
-      expect(find.text('Date'), findsOneWidget);
-      expect(find.text('Time'), findsOneWidget);
+      expect(find.text('Set Reminder'), findsWidgets);
+      expect(find.textContaining('Sara Mengistu'), findsOneWidget);
+      expect(find.text('In 1 hour'), findsOneWidget);
+      expect(find.text('Remind me to…'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 50));

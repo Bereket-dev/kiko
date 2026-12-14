@@ -71,7 +71,12 @@ data class PermissionStatus (
    *
    * Used to discover OEM call recordings via MediaStore on any device.
    */
-  val hasAudioAccess: Boolean
+  val hasAudioAccess: Boolean,
+  /**
+   * Whether [AlarmManager.canScheduleExactAlarms] is true (always true
+   * below Android 12). Required for on-time reminder / call-plan alarms.
+   */
+  val hasExactAlarms: Boolean
 )
  {
   companion object {
@@ -83,7 +88,8 @@ data class PermissionStatus (
       val hasNotifications = pigeonVar_list[4] as Boolean
       val hasBatteryOptimizationExempt = pigeonVar_list[5] as Boolean
       val hasAudioAccess = pigeonVar_list[6] as Boolean
-      return PermissionStatus(hasCallScreening, hasOverlay, hasCallLog, hasPhoneState, hasNotifications, hasBatteryOptimizationExempt, hasAudioAccess)
+      val hasExactAlarms = pigeonVar_list[7] as Boolean
+      return PermissionStatus(hasCallScreening, hasOverlay, hasCallLog, hasPhoneState, hasNotifications, hasBatteryOptimizationExempt, hasAudioAccess, hasExactAlarms)
     }
   }
   fun toList(): List<Any?> {
@@ -95,6 +101,7 @@ data class PermissionStatus (
       hasNotifications,
       hasBatteryOptimizationExempt,
       hasAudioAccess,
+      hasExactAlarms,
     )
   }
 }
@@ -167,6 +174,12 @@ interface PermissionsApi {
    * Returns true only if Android reports the permission as granted.
    */
   fun requestAudioPermission(callback: (Result<Boolean>) -> Unit)
+  /**
+   * Open the system "Alarms & reminders" special-access screen (API 31+).
+   *
+   * Returns true only if exact alarms are allowed after the user returns.
+   */
+  fun requestExactAlarmsPermission(callback: (Result<Boolean>) -> Unit)
   /** Open the app's system settings page (for permanently denied permissions). */
   fun openAppSettings()
 
@@ -310,6 +323,24 @@ interface PermissionsApi {
         if (api != null) {
           channel.setMessageHandler { _, reply ->
             api.requestAudioPermission{ result: Result<Boolean> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.kiko.PermissionsApi.requestExactAlarmsPermission$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            api.requestExactAlarmsPermission{ result: Result<Boolean> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(wrapError(error))

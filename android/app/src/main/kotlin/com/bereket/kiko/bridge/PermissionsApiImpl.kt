@@ -1,6 +1,7 @@
 package com.bereket.kiko.bridge
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,6 +13,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.content.getSystemService
 import com.bereket.kiko.pigeon.PermissionStatus
 import com.bereket.kiko.pigeon.PermissionsApi
 
@@ -36,6 +38,7 @@ class PermissionsApiImpl(
         CALL_SCREENING,
         OVERLAY,
         BATTERY,
+        EXACT_ALARMS,
     }
 
     private var pendingKind: PendingKind? = null
@@ -76,7 +79,14 @@ class PermissionsApiImpl(
             hasNotifications = hasNotificationsPermission(),
             hasBatteryOptimizationExempt = isBatteryExempt(),
             hasAudioAccess = hasAudioPermission(),
+            hasExactAlarms = canScheduleExactAlarms(),
         )
+    }
+
+    private fun canScheduleExactAlarms(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val am = activity.getSystemService<AlarmManager>() ?: return false
+        return am.canScheduleExactAlarms()
     }
 
     private fun hasAudioPermission(): Boolean {
@@ -114,6 +124,7 @@ class PermissionsApiImpl(
             PendingKind.CALL_SCREENING -> isCallScreeningHeld()
             PendingKind.OVERLAY -> Settings.canDrawOverlays(activity)
             PendingKind.BATTERY -> isBatteryExempt()
+            PendingKind.EXACT_ALARMS -> canScheduleExactAlarms()
             null -> false
         }
     }
@@ -203,6 +214,21 @@ class PermissionsApiImpl(
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
         requestRuntimePermission(permission, callback)
+    }
+
+    override fun requestExactAlarmsPermission(callback: (Result<Boolean>) -> Unit) {
+        if (canScheduleExactAlarms()) {
+            callback(Result.success(true))
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            callback(Result.success(true))
+            return
+        }
+        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+            data = Uri.parse("package:${activity.packageName}")
+        }
+        launchSettings(PendingKind.EXACT_ALARMS, intent, callback)
     }
 
     override fun openAppSettings() {

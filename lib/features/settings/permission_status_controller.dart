@@ -97,6 +97,11 @@ class PermissionStatusController extends AsyncNotifier<PermissionStatus> {
         (s) => s.hasAudioAccess,
       );
 
+  Future<bool> requestExactAlarms() => _request(
+        _api.requestExactAlarmsPermission,
+        (s) => s.hasExactAlarms,
+      );
+
   Future<void> openAppSettings() => _api.openAppSettings();
 
   /// Runs the native request, then re-checks Android and returns the field.

@@ -9,6 +9,9 @@ import '../../core/theme/app_tokens.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_content_container.dart';
 import '../../core/widgets/app_status_pill.dart';
+import 'schedule_models.dart';
+import 'schedule_permissions.dart';
+import 'schedule_time_presets.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CreateCallPlanScreen
@@ -52,6 +55,7 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
   /// Currently set business-type filter (null = no filter).
   String? _filterBusinessType;
 
+  final TextEditingController _titleCtrl = TextEditingController();
   final TextEditingController _notesCtrl = TextEditingController();
   bool _saving = false;
 
@@ -67,6 +71,7 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
 
   @override
   void dispose() {
+    _titleCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
   }
@@ -175,6 +180,11 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
     setState(() => _saving = true);
 
     try {
+      final perms = await ensureSchedulePermissions(
+        context: context,
+        ref: ref,
+      );
+
       final service = ref.read(callPlanServiceProvider);
       final triggerAtMs = _combinedDateTime.millisecondsSinceEpoch;
       final notes =
@@ -182,6 +192,7 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
 
       await service.createAndSchedule(
         triggerAtMs: triggerAtMs,
+        title: _titleCtrl.text.trim().isEmpty ? null : _titleCtrl.text.trim(),
         leadIds: _selectedLeadIds.toList(),
         filterBusinessType: _filterBusinessType,
         notes: notes,
@@ -189,19 +200,34 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Call plan scheduled.')),
+          SnackBar(
+            content: Text(
+              scheduleSuccessMessage(
+                isCallPlan: true,
+                hasExactAlarms: perms.hasExactAlarms,
+                hasNotifications: perms.hasNotifications,
+              ),
+            ),
+          ),
         );
         context.pop();
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to schedule: $e')),
+          SnackBar(content: Text(scheduleFailureMessage(e))),
         );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  void _applyPreset(DateTime dt) {
+    setState(() {
+      _selectedDate = DateTime(dt.year, dt.month, dt.day);
+      _selectedTime = TimeOfDay(hour: dt.hour, minute: dt.minute);
+    });
   }
 
   // ── Build ─────────────────────────────────────────────────────────────────
@@ -249,6 +275,8 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.sm),
+                  SchedulePresetChips(onSelected: _applyPreset),
+                  const SizedBox(height: AppSpacing.md),
                   Row(
                     children: [
                       Expanded(
@@ -278,6 +306,26 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
                     ),
                   ],
                 ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+
+            // ── TITLE ────────────────────────────────────────────────────────
+            AppSectionCard(
+              header: 'TITLE (OPTIONAL)',
+              child: TextField(
+                controller: _titleCtrl,
+                decoration: InputDecoration(
+                  hintText: CallPlanTitle.placeholder(
+                    _combinedDateTime.millisecondsSinceEpoch,
+                  ),
+                  border: const OutlineInputBorder(),
+                  prefixIcon: const Icon(Icons.label_outline_rounded),
+                  helperText: 'Leave blank to use the auto-generated title.',
+                ),
+                maxLength: 60,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) => setState(() {}),
               ),
             ),
             const SizedBox(height: AppSpacing.md),

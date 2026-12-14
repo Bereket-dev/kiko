@@ -27,6 +27,7 @@ part 'database.g.dart';
     Reminders,
     CallPlanSchedules,
     CallPlanLeads,
+    CallPlanHistory,
     DismissedNumbers,
     CallRecordings,
   ],
@@ -35,7 +36,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -50,6 +51,12 @@ class AppDatabase extends _$AppDatabase {
             await _createFts5Table();
             await rebuildAllSearchIndex();
           }
+          if (from < 3) {
+            await _migrateToV3(m);
+          }
+          if (from < 4) {
+            await _migrateToV4();
+          }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
@@ -57,6 +64,57 @@ class AppDatabase extends _$AppDatabase {
           await customStatement('PRAGMA synchronous = NORMAL');
         },
       );
+
+  /// Call-plan outcomes, close reasons, history table (schedule brain v1).
+  Future<void> _migrateToV3(Migrator m) async {
+    await customStatement(
+      'ALTER TABLE call_plan_schedules ADD COLUMN close_reason TEXT NULL',
+    );
+    await customStatement(
+      'ALTER TABLE call_plan_schedules ADD COLUMN closed_at INTEGER NULL',
+    );
+    await customStatement(
+      'ALTER TABLE call_plan_schedules '
+      'ADD COLUMN parent_schedule_id TEXT NULL',
+    );
+    await customStatement(
+      'ALTER TABLE call_plan_schedules ADD COLUMN updated_at INTEGER NULL',
+    );
+
+    await customStatement(
+      'ALTER TABLE call_plan_leads '
+      "ADD COLUMN outcome TEXT NOT NULL DEFAULT 'PENDING'",
+    );
+    await customStatement(
+      'ALTER TABLE call_plan_leads ADD COLUMN outcome_note TEXT NULL',
+    );
+    await customStatement(
+      'ALTER TABLE call_plan_leads ADD COLUMN outcome_at INTEGER NULL',
+    );
+    // Preserve legacy `done` boolean into the new outcome column.
+    await customStatement(
+      "UPDATE call_plan_leads SET outcome = 'CALLED', "
+      'outcome_at = CAST(strftime(\'%s\',\'now\') AS INTEGER) * 1000 '
+      'WHERE done = 1',
+    );
+
+    await m.createTable(callPlanHistory);
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_call_plan_history_schedule '
+      'ON call_plan_history(schedule_id, created_at DESC)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_call_plan_schedules_trigger '
+      'ON call_plan_schedules(trigger_at, state)',
+    );
+  }
+
+  /// Add nullable `title` column to call_plan_schedules (plan naming v1).
+  Future<void> _migrateToV4() async {
+    await customStatement(
+      'ALTER TABLE call_plan_schedules ADD COLUMN title TEXT NULL',
+    );
+  }
 
   // ── FTS5 virtual table ───────────────────────────────────────────────────
 
@@ -93,6 +151,12 @@ class AppDatabase extends _$AppDatabase {
         'CREATE INDEX IF NOT EXISTS idx_call_events_lead ON call_events(lead_id, started_at DESC)');
     await customStatement(
         'CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders(due_at, state)');
+    await customStatement(
+        'CREATE INDEX IF NOT EXISTS idx_call_plan_history_schedule '
+        'ON call_plan_history(schedule_id, created_at DESC)');
+    await customStatement(
+        'CREATE INDEX IF NOT EXISTS idx_call_plan_schedules_trigger '
+        'ON call_plan_schedules(trigger_at, state)');
   }
 
   // ── FTS row rebuild (called from repositories in-transaction) ────────────

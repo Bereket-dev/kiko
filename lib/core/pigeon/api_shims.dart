@@ -175,6 +175,7 @@ class FakePermissionsApi extends PermissionsApi {
               hasNotifications: false,
               hasBatteryOptimizationExempt: false,
               hasAudioAccess: false,
+              hasExactAlarms: true,
             ),
         super(binaryMessenger: _noOpMessenger);
 
@@ -228,6 +229,12 @@ class FakePermissionsApi extends PermissionsApi {
   Future<bool> requestAudioPermission() async {
     if (grantOnRequest) status.hasAudioAccess = true;
     return status.hasAudioAccess;
+  }
+
+  @override
+  Future<bool> requestExactAlarmsPermission() async {
+    if (grantOnRequest) status.hasExactAlarms = true;
+    return status.hasExactAlarms;
   }
 
   @override

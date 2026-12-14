@@ -1,8 +1,10 @@
 package com.bereket.kiko.call
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.util.Log
 import com.bereket.kiko.alarms.AlarmStore
 import com.bereket.kiko.bridge.KikoApplication
@@ -16,6 +18,8 @@ private const val TAG = "BootReceiver"
 // Listens for:
 //   BOOT_COMPLETED — device fully booted; AlarmManager lost all alarms.
 //   TIME_CHANGED   — user changed clock manually; re-anchor alarms.
+//   SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED — user granted/revoked
+//     exact-alarm access; upgrade inexact alarms to setAlarmClock when allowed.
 //
 // Strategy: AlarmStore (SharedPreferences) persists every scheduled alarm's
 // full record (id, triggerAtMs, routeUri, title, body, isCallPlan).  On boot
@@ -29,9 +33,18 @@ private const val TAG = "BootReceiver"
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        val action = intent.action
+        val action = intent.action ?: return
         if (action != Intent.ACTION_BOOT_COMPLETED &&
-            action != Intent.ACTION_TIME_CHANGED) {
+            action != Intent.ACTION_TIME_CHANGED &&
+            action != AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
+        ) {
+            return
+        }
+
+        // Exact-alarm permission change is only meaningful on API 31+.
+        if (action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+        ) {
             return
         }
 

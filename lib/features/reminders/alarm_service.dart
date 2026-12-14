@@ -1,4 +1,5 @@
 import '../../core/pigeon/alarms_api.g.dart';
+import 'schedule_models.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AlarmService
@@ -49,15 +50,45 @@ class AlarmService {
     required String alarmId,
     required String scheduleId,
     required int triggerAtMs,
+    String? title,
     String? notes,
   }) {
+    final displayTitle = CallPlanTitle.resolve(
+      title: title,
+      triggerAtMs: triggerAtMs,
+    );
     return _client.scheduleAlarm(
       ScheduledAlarm(
         alarmId:    alarmId,
         triggerAtMs: triggerAtMs,
         routeUri:   '/call-plan/$scheduleId',
-        title:      'Call Plan',
+        title:      displayTitle,
         body:       notes?.isNotEmpty == true ? notes! : 'Time to make your calls.',
+      ),
+    );
+  }
+
+  /// Advance "get ready" alarm ~30 minutes before the main call-plan alarm.
+  Future<void> scheduleCallPlanAdvance({
+    required String alarmId,
+    required String scheduleId,
+    required int triggerAtMs,
+    String? title,
+    String? notes,
+  }) {
+    final displayTitle = CallPlanTitle.resolve(
+      title: title,
+      triggerAtMs: triggerAtMs,
+    );
+    return _client.scheduleAlarm(
+      ScheduledAlarm(
+        alarmId: alarmId,
+        triggerAtMs: triggerAtMs,
+        routeUri: '/call-plan/$scheduleId',
+        title: '$displayTitle — starting soon',
+        body: notes?.isNotEmpty == true
+            ? 'Starting soon — $notes'
+            : 'Your call plan starts in about 30 minutes. Review your queue.',
       ),
     );
   }
