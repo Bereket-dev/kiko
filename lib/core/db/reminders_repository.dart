@@ -49,6 +49,15 @@ class RemindersRepository {
         .getSingleOrNull();
   }
 
+  Stream<Reminder?> watchPendingReminderForLead(String leadId) {
+    return (_db.select(_db.reminders)
+          ..where((t) =>
+              t.leadId.equals(leadId) & t.state.equals('PENDING'))
+          ..limit(1))
+        .watch()
+        .map((rows) => rows.isEmpty ? null : rows.first);
+  }
+
   Future<Reminder?> getReminderById(int id) {
     return (_db.select(_db.reminders)
           ..where((t) => t.id.equals(id))

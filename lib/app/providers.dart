@@ -236,12 +236,12 @@ final reminderServiceProvider = Provider<ReminderService>((ref) {
   );
 });
 
-/// Pending reminder for a single lead (null when none).
+/// Pending reminder for a single lead (null when none) — live stream.
 final leadReminderProvider =
-    FutureProvider.family<Reminder?, String>((ref, leadId) async {
+    StreamProvider.family<Reminder?, String>((ref, leadId) {
   return ref
       .watch(remindersRepositoryProvider)
-      .getPendingReminderForLead(leadId);
+      .watchPendingReminderForLead(leadId);
 });
 
 /// Stream of all PENDING reminders — used by boot-drain + reminder badge.
@@ -337,9 +337,9 @@ final callPlanLeadsProvider =
   final seen = <String>{};
   final result = <Lead>[];
 
-  // 1. Chosen leads still pending.
+  // 1. Chosen leads still in the live queue (pending or no-answer retry).
   for (final row in chosenRows) {
-    if (LeadCallOutcome.isResolved(row.outcome)) continue;
+    if (!LeadCallOutcome.staysInQueue(row.outcome)) continue;
     final lead = await leadsRepo.getLeadById(row.leadId);
     if (lead != null && !lead.archived && seen.add(lead.id)) {
       result.add(lead);

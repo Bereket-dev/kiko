@@ -15,6 +15,31 @@ String? formatRelativeContact(int? ms) {
   return '${(diff.inDays / 365).floor()}y ago';
 }
 
+/// Formats a future due time ("in 25m", "in 2h", "Tomorrow").
+String? formatRelativeDue(int? ms) {
+  if (ms == null) return null;
+  final due = DateTime.fromMillisecondsSinceEpoch(ms);
+  final now = DateTime.now();
+  final diff = due.difference(now);
+  if (diff.isNegative) {
+    final late = now.difference(due);
+    if (late.inMinutes < 60) return 'Overdue ${late.inMinutes}m';
+    if (late.inHours < 24) return 'Overdue ${late.inHours}h';
+    return 'Overdue';
+  }
+  if (diff.inSeconds < 60) return 'Due now';
+  if (diff.inMinutes < 60) return 'in ${diff.inMinutes}m';
+  if (diff.inHours < 24) {
+    final today = DateTime(now.year, now.month, now.day);
+    final dueDay = DateTime(due.year, due.month, due.day);
+    if (dueDay == today) return 'in ${diff.inHours}h';
+    return 'Tomorrow';
+  }
+  if (diff.inDays == 1) return 'Tomorrow';
+  if (diff.inDays < 7) return 'in ${diff.inDays}d';
+  return 'in ${(diff.inDays / 7).floor()}w';
+}
+
 /// Optional Text widget wrapping [formatRelativeContact].
 class RelativeTimeLabel extends StatelessWidget {
   const RelativeTimeLabel({
