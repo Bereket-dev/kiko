@@ -264,6 +264,7 @@ final callPlanServiceProvider = Provider<CallPlanService>((ref) {
   return CallPlanService(
     callPlanRepo: ref.watch(callPlanRepositoryProvider),
     alarmService: ref.watch(alarmServiceProvider),
+    leadsRepo: ref.watch(leadsRepositoryProvider),
   );
 });
 

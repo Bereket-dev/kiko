@@ -124,17 +124,14 @@ class _CallPlanBody extends ConsumerWidget {
                 switch (value) {
                   case 'close':
                     await _closeWithReason(context, ref);
-                  case 'complete':
-                    await ref
-                        .read(callPlanServiceProvider)
-                        .complete(scheduleId: schedule.id);
-                    if (context.mounted) context.pop();
+                  case 'sync':
+                    await _syncFromCallLog(context, ref, schedule.id);
                 }
               },
               itemBuilder: (_) => const [
                 PopupMenuItem(
-                  value: 'complete',
-                  child: Text('Mark complete'),
+                  value: 'sync',
+                  child: Text('Sync from calls'),
                 ),
                 PopupMenuItem(
                   value: 'close',
@@ -199,7 +196,7 @@ class _CallPlanBody extends ConsumerWidget {
                           : (progress.remaining == 0 &&
                                   progress.noAnswer == 0 &&
                                   progress.total > 0
-                              ? 'Mark complete'
+                              ? 'Sync from calls'
                               : 'Defer remaining'),
                       onPrimaryAction: _isHistorical
                           ? null
@@ -207,10 +204,11 @@ class _CallPlanBody extends ConsumerWidget {
                               if (progress.remaining == 0 &&
                                   progress.noAnswer == 0 &&
                                   progress.total > 0) {
-                                await ref
-                                    .read(callPlanServiceProvider)
-                                    .complete(scheduleId: schedule.id);
-                                if (context.mounted) context.pop();
+                                await _syncFromCallLog(
+                                  context,
+                                  ref,
+                                  schedule.id,
+                                );
                               } else {
                                 await _deferRemaining(context, ref);
                               }
@@ -236,6 +234,55 @@ class _CallPlanBody extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _syncFromCallLog(
+    BuildContext context,
+    WidgetRef ref,
+    String scheduleId,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Checking today’s call log…')),
+    );
+    try {
+      final result = await ref
+          .read(callPlanServiceProvider)
+          .syncOutcomesFromCallLog(scheduleId: scheduleId);
+      if (!context.mounted) return;
+
+      if (result.markedComplete) {
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              result.matchedCount > 0
+                  ? 'Matched ${result.matchedCount} lead(s) from calls — plan done.'
+                  : 'All leads resolved — plan done.',
+            ),
+          ),
+        );
+        context.pop();
+        return;
+      }
+
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            result.matchedCount == 0
+                ? 'No matching calls found yet · ${result.stillPending} still open.'
+                : 'Matched ${result.matchedCount} · ${result.stillPending} still open.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not read call log: $e')),
+      );
+    }
   }
 
   Future<void> _closeWithReason(BuildContext context, WidgetRef ref) async {
@@ -286,7 +333,9 @@ class _CallPlanBody extends ConsumerWidget {
         progress.noAnswer == 0 &&
         progress.total > 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Nothing left to defer — mark complete instead.')),
+        const SnackBar(
+          content: Text('Nothing left to defer — sync from calls to finish.'),
+        ),
       );
       return;
     }
@@ -520,12 +569,6 @@ class _LeadCallTile extends ConsumerWidget {
                   onTap: () => _skip(context, ref),
                 ),
                 _ActionButton(
-                  icon: Icons.check_rounded,
-                  label: 'Done',
-                  color: Colors.green.shade700,
-                  onTap: () => _done(context, ref),
-                ),
-                _ActionButton(
                   icon: Icons.open_in_new_rounded,
                   label: 'Open',
                   color: cs.onSurfaceVariant,
@@ -616,52 +659,6 @@ class _LeadCallTile extends ConsumerWidget {
     }
   }
 
-  Future<void> _done(BuildContext context, WidgetRef ref) async {
-    final picked = await _pickLeadStatus(context, LeadStatus.fromDb(lead.status));
-    if (picked == null || !context.mounted) return;
-
-    await ref.read(leadsRepositoryProvider).updateLead(
-          lead.id,
-          status: Value(picked.dbValue),
-        );
-
-    if (picked == LeadStatus.won || picked == LeadStatus.lost) {
-      await ref.read(reminderServiceProvider).cancelForLead(lead.id);
-      await _markOutcome(ref, LeadCallOutcome.called);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              picked == LeadStatus.won
-                  ? 'Marked won — reminder cleared.'
-                  : 'Marked lost — reminder cleared.',
-            ),
-          ),
-        );
-      }
-      return;
-    }
-
-    if (!context.mounted) return;
-    final saved = await showSetReminderSheet(
-      context: context,
-      ref: ref,
-      leadId: lead.id,
-      leadName: lead.name,
-      required: true,
-      initialNotes: 'Follow up · ${picked.label}',
-    );
-    if (!context.mounted) return;
-    await _markOutcome(ref, LeadCallOutcome.called);
-    if (!saved && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No reminder set — lead is under Needs follow-up.'),
-        ),
-      );
-    }
-  }
-
   Future<void> _call(BuildContext context, WidgetRef ref) async {
     final phones =
         await ref.read(leadsRepositoryProvider).getPhonesForLead(lead.id);
@@ -704,51 +701,6 @@ class _LeadCallTile extends ConsumerWidget {
       }
     }
   }
-}
-
-Future<LeadStatus?> _pickLeadStatus(
-  BuildContext context,
-  LeadStatus current,
-) {
-  return showModalBottomSheet<LeadStatus>(
-    context: context,
-    showDragHandle: true,
-    builder: (ctx) {
-      final theme = Theme.of(ctx);
-      return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.sm,
-                AppSpacing.lg,
-                AppSpacing.md,
-              ),
-              child: Text(
-                'Update lead status',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            for (final status in LeadStatus.values)
-              ListTile(
-                title: Text(status.label),
-                trailing: status == current
-                    ? Icon(Icons.check_rounded,
-                        color: theme.colorScheme.primary)
-                    : null,
-                onTap: () => Navigator.of(ctx).pop(status),
-              ),
-            const SizedBox(height: AppSpacing.md),
-          ],
-        ),
-      );
-    },
-  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

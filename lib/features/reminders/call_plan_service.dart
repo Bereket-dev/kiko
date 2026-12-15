@@ -1,7 +1,31 @@
 import '../../core/db/call_plan_repository.dart';
 import '../../core/db/database.dart';
+import '../../core/db/leads_repository.dart';
+import '../../core/pigeon/call_log_api.g.dart';
+import '../../features/parser/phone_match.dart';
 import 'alarm_service.dart';
 import 'schedule_models.dart';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CallPlanCallLogSyncResult
+// ─────────────────────────────────────────────────────────────────────────────
+
+class CallPlanCallLogSyncResult {
+  const CallPlanCallLogSyncResult({
+    required this.matchedCount,
+    required this.stillPending,
+    required this.markedComplete,
+  });
+
+  /// Leads newly marked CALLED because a device call matched their number.
+  final int matchedCount;
+
+  /// Queue rows still pending / no-answer after sync.
+  final int stillPending;
+
+  /// True when the schedule was auto-closed as DONE (queue cleared).
+  final bool markedComplete;
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CallPlanService
@@ -18,6 +42,7 @@ import 'schedule_models.dart';
 //  reschedule(scheduleId, …)  → move trigger + re-arm alarms
 //  closeWithReason(...)       → CLOSED + cancel alarms + history
 //  complete(...)              → DONE when all leads resolved
+//  syncOutcomesFromCallLog()  → mark CALLED from device call log, maybe DONE
 //  deferRemaining(...)        → mark pending DEFERRED, spawn follow-up plan
 //  markLeadOutcome(...)       → per-lead CALLED / SKIPPED / …
 //  rescheduleAll()            → re-arm every open schedule (boot drain)
@@ -27,27 +52,42 @@ class CallPlanService {
   CallPlanService({
     required CallPlanRepository callPlanRepo,
     required AlarmService alarmService,
+    required LeadsRepository leadsRepo,
+    CallLogApiClient? callLogClient,
   })  : _repo = callPlanRepo,
-        _alarm = alarmService;
+        _alarm = alarmService,
+        _leads = leadsRepo,
+        _callLog = callLogClient ?? CallLogApiClient();
 
   final CallPlanRepository _repo;
   final AlarmService _alarm;
+  final LeadsRepository _leads;
+  final CallLogApiClient _callLog;
 
   // ── Create ────────────────────────────────────────────────────────────────
 
-  /// Create a DB schedule row, optionally pin chosen leads, and schedule alarms.
+  /// Create a DB schedule row, pin the chosen leads, and schedule alarms.
+  ///
+  /// Requires pinned [leadIds] and/or a [filterBusinessType] (defer follow-ups).
   Future<CallPlanSchedule> createAndSchedule({
     required int triggerAtMs,
+    required List<String> leadIds,
     String? title,
-    List<String> leadIds = const [],
     String? filterBusinessType,
     String? notes,
     String? parentScheduleId,
   }) async {
+    final filter = filterBusinessType?.trim();
+    if (leadIds.isEmpty && (filter == null || filter.isEmpty)) {
+      throw ArgumentError(
+        'A call plan requires at least one lead or a business-type filter',
+      );
+    }
+
     final schedule = await _repo.createSchedule(
       triggerAtMs: triggerAtMs,
       title: title,
-      filterBusinessType: filterBusinessType,
+      filterBusinessType: filter,
       notes: notes,
       parentScheduleId: parentScheduleId,
     );
@@ -123,6 +163,69 @@ class CallPlanService {
     await _repo.markScheduleDone(scheduleId, reason: reason);
   }
 
+  /// Mark pending leads CALLED when the device call log shows a call to their
+  /// number on the plan's calendar day (from local midnight of [triggerAt]).
+  ///
+  /// When every queue row is resolved afterward, the schedule is marked DONE.
+  Future<CallPlanCallLogSyncResult> syncOutcomesFromCallLog({
+    required String scheduleId,
+  }) async {
+    final schedule = await _repo.getScheduleById(scheduleId);
+    if (schedule == null) {
+      return const CallPlanCallLogSyncResult(
+        matchedCount: 0,
+        stillPending: 0,
+        markedComplete: false,
+      );
+    }
+
+    final trigger = DateTime.fromMillisecondsSinceEpoch(schedule.triggerAt);
+    final dayStart = DateTime(trigger.year, trigger.month, trigger.day);
+    final sinceMs = dayStart.millisecondsSinceEpoch;
+
+    final raw = await _callLog.getRecentCalls(sinceMs, 500);
+    final entries = raw.whereType<CallLogEntry>().toList();
+
+    final rows = await _repo.getLeadsForSchedule(scheduleId);
+    var matchedCount = 0;
+
+    for (final row in rows) {
+      if (!LeadCallOutcome.staysInQueue(row.outcome)) continue;
+
+      final phones = await _leads.getPhonesForLead(row.leadId);
+      if (phones.isEmpty) continue;
+
+      final hit = entries.any(
+        (call) => phones.any(
+          (phone) => PhoneMatch.sameSubscriber(phone.e164, call.e164),
+        ),
+      );
+      if (!hit) continue;
+
+      await _repo.setLeadOutcomeByLeadId(
+        scheduleId: scheduleId,
+        leadId: row.leadId,
+        outcome: LeadCallOutcome.called,
+        note: 'Matched from call log',
+      );
+      matchedCount++;
+    }
+
+    final progress = await _repo.getProgress(scheduleId);
+    final stillPending = progress.remaining + progress.noAnswer;
+    var markedComplete = false;
+    if (progress.total > 0 && stillPending == 0) {
+      await complete(scheduleId: scheduleId);
+      markedComplete = true;
+    }
+
+    return CallPlanCallLogSyncResult(
+      matchedCount: matchedCount,
+      stillPending: stillPending,
+      markedComplete: markedComplete,
+    );
+  }
+
   /// Activate a pending schedule when the user opens the session / alarm fires.
   ///
   /// [seedLeadIds] pins the resolved queue (filter / due-today) so progress
@@ -166,6 +269,12 @@ class CallPlanService {
 
     await _cancelAlarms(source.alarmId);
     await _repo.closeSchedule(scheduleId, reason: closeReason);
+
+    if (deferredLeadIds.isEmpty &&
+        (source.filterBusinessType == null ||
+            source.filterBusinessType!.trim().isEmpty)) {
+      return source;
+    }
 
     final followUp = await createAndSchedule(
       triggerAtMs: newTriggerAtMs,
