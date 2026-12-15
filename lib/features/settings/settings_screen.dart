@@ -13,6 +13,7 @@ import '../../core/widgets/app_content_container.dart';
 import '../cloud/cloud_auth_service.dart';
 import '../security/app_lock_wrapper.dart';
 import '../security/pin_setup_screen.dart';
+import 'alarm_settings_section.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Auto-lock timeout options
@@ -875,6 +876,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ],
               ),
             ),
+
+            const SizedBox(height: AppSpacing.xl),
+
+            // ── Alarms ─────────────────────────────────────────────────────
+            const AlarmSettingsSection(),
 
             const SizedBox(height: AppSpacing.xl),
 

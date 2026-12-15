@@ -19,14 +19,15 @@ class AlarmsApiPigeonImpl(
 
     override fun scheduleAlarm(alarm: ScheduledAlarm) {
         impl.scheduleAlarm(
-            alarmId     = alarm.alarmId,
-            triggerAtMs = alarm.triggerAtMs,
-            routeUri    = alarm.routeUri,
-            title       = alarm.title,
-            body        = alarm.body,
-            // ScheduledAlarm doesn't carry isCallPlan; AlarmReceiver infers
-            // from the routeUri prefix ("/call-plan/").
-            isCallPlan  = alarm.routeUri.startsWith("/call-plan/"),
+            alarmId          = alarm.alarmId,
+            triggerAtMs      = alarm.triggerAtMs,
+            routeUri         = alarm.routeUri,
+            title            = alarm.title,
+            body             = alarm.body,
+            // isCallPlan is inferred from routeUri prefix ("/call-plan/").
+            isCallPlan       = alarm.routeUri.startsWith("/call-plan/"),
+            phoneNumber      = alarm.phoneNumber,
+            snoozeDurationMin = alarm.snoozeDurationMin,
         )
     }
 

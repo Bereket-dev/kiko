@@ -18,6 +18,9 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.BIND_SCREENING_SERVICE" />
 
+    <!-- ── Vibration ─────────────────────────────────────────────────────── -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- ── Alarms ────────────────────────────────────────────────────────── -->
     <!--
         SCHEDULE_EXACT_ALARM (API 31+):
@@ -73,6 +76,27 @@
                 <data android:scheme="kiko" />
             </intent-filter>
         </activity>
+
+        <!-- ── Alarm Ring Activity ─────────────────────────────────────── -->
+        <!--
+            Shown full-screen over the lock screen when an alarm fires.
+            showWhenLocked / turnScreenOn are set programmatically in the
+            Activity for API 27+ compatibility; the window flags below
+            cover older devices.
+            noHistory: dismissed when back-pressed so it never appears in
+            the Recents stack.
+            singleInstance: only one ring screen per alarm; a second
+            broadcast replaces rather than stacks.
+        -->
+        <activity
+            android:name="com.bereket.kiko.alarms.AlarmRingActivity"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/LaunchTheme" />
 
         <!-- ── Alarm Receiver ─────────────────────────────────────────── -->
         <!--

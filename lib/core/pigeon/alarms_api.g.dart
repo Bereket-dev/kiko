@@ -35,6 +35,8 @@ class ScheduledAlarm {
     required this.routeUri,
     required this.title,
     required this.body,
+    this.phoneNumber,
+    this.snoozeDurationMin,
   });
 
   /// Unique identifier for this alarm (UUID string).
@@ -52,6 +54,12 @@ class ScheduledAlarm {
   /// Notification body text shown to the user.
   String body;
 
+  /// Optional phone number to dial when the user taps "Call" on the ring screen.
+  String? phoneNumber;
+
+  /// How many minutes to snooze. Null = use system default from settings.
+  int? snoozeDurationMin;
+
   Object encode() {
     return <Object?>[
       alarmId,
@@ -59,6 +67,8 @@ class ScheduledAlarm {
       routeUri,
       title,
       body,
+      phoneNumber,
+      snoozeDurationMin,
     ];
   }
 
@@ -70,6 +80,8 @@ class ScheduledAlarm {
       routeUri: result[2]! as String,
       title: result[3]! as String,
       body: result[4]! as String,
+      phoneNumber: result[5] as String?,
+      snoozeDurationMin: result[6] as int?,
     );
   }
 }
@@ -243,5 +255,68 @@ class AlarmsApiClient {
         details: replyList[2],
       );
     }
+  }
+}
+
+// ── SoundPickerApi (Dart → Kotlin, async) ─────────────────────────────────────
+
+class SoundPickerApiClient {
+  SoundPickerApiClient(
+      {BinaryMessenger? binaryMessenger,
+      String messageChannelSuffix = ''})
+      : _binaryMessenger = binaryMessenger,
+        _messageChannelSuffix = messageChannelSuffix.isNotEmpty
+            ? '.$messageChannelSuffix'
+            : '';
+
+  final BinaryMessenger? _binaryMessenger;
+  final String _messageChannelSuffix;
+
+  static const MessageCodec<Object?> codec = StandardMessageCodec();
+
+  /// Open the Android RingtoneManager picker.
+  /// Returns the chosen URI, "__silent__", or null if cancelled.
+  Future<String?> pickSound(String? currentUri) async {
+    final channel = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.kiko.SoundPickerApi.pickSound$_messageChannelSuffix',
+      codec,
+      binaryMessenger: _binaryMessenger,
+    );
+    final List<Object?> encoded = <Object?>[currentUri];
+    final List<Object?>? replyList =
+        await channel.send(encoded) as List<Object?>?;
+    if (replyList == null) {
+      throw _createConnectionError(
+          'dev.flutter.pigeon.kiko.SoundPickerApi.pickSound$_messageChannelSuffix');
+    } else if (replyList.length > 1) {
+      throw PlatformException(
+        code: replyList[0]! as String,
+        message: replyList[1] as String?,
+        details: replyList[2],
+      );
+    }
+    return replyList[0] as String?;
+  }
+
+  /// Open the system audio document picker (device music).
+  Future<String?> pickMusic() async {
+    final channel = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.kiko.SoundPickerApi.pickMusic$_messageChannelSuffix',
+      codec,
+      binaryMessenger: _binaryMessenger,
+    );
+    final List<Object?>? replyList =
+        await channel.send(null) as List<Object?>?;
+    if (replyList == null) {
+      throw _createConnectionError(
+          'dev.flutter.pigeon.kiko.SoundPickerApi.pickMusic$_messageChannelSuffix');
+    } else if (replyList.length > 1) {
+      throw PlatformException(
+        code: replyList[0]! as String,
+        message: replyList[1] as String?,
+        details: replyList[2],
+      );
+    }
+    return replyList[0] as String?;
   }
 }

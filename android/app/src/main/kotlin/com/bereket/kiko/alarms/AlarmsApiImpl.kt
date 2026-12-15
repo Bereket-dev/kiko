@@ -60,8 +60,10 @@ class AlarmsApiImpl(private val context: Context) {
         title: String,
         body: String,
         isCallPlan: Boolean = false,
+        phoneNumber: String? = null,
+        snoozeDurationMin: Int? = null,
     ) {
-        val pi = buildPendingIntent(alarmId, routeUri, title, body, isCallPlan)
+        val pi = buildPendingIntent(alarmId, routeUri, title, body, isCallPlan, phoneNumber, snoozeDurationMin)
         val scheduled = tryScheduleExact(alarmId, triggerAtMs, pi, routeUri)
             || tryScheduleWhileIdle(alarmId, triggerAtMs, pi)
             || tryScheduleInexact(alarmId, triggerAtMs, pi)
@@ -75,12 +77,14 @@ class AlarmsApiImpl(private val context: Context) {
 
         registerAlarmId(alarmId)
         AlarmStore.put(context, AlarmRecord(
-            alarmId     = alarmId,
-            triggerAtMs = triggerAtMs,
-            routeUri    = routeUri,
-            title       = title,
-            body        = body,
-            isCallPlan  = isCallPlan,
+            alarmId          = alarmId,
+            triggerAtMs      = triggerAtMs,
+            routeUri         = routeUri,
+            title            = title,
+            body             = body,
+            isCallPlan       = isCallPlan,
+            phoneNumber      = phoneNumber,
+            snoozeDurationMin = snoozeDurationMin,
         ))
     }
 
@@ -200,6 +204,8 @@ class AlarmsApiImpl(private val context: Context) {
         title: String,
         body: String,
         isCallPlan: Boolean,
+        phoneNumber: String? = null,
+        snoozeDurationMin: Int? = null,
     ): PendingIntent {
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             action = "com.bereket.kiko.ALARM"
@@ -208,6 +214,8 @@ class AlarmsApiImpl(private val context: Context) {
             putExtra(EXTRA_TITLE,       title)
             putExtra(EXTRA_BODY,        body)
             putExtra(EXTRA_IS_CALL_PLAN, isCallPlan)
+            if (phoneNumber != null) putExtra(EXTRA_PHONE_NUMBER, phoneNumber)
+            if (snoozeDurationMin != null) putExtra(EXTRA_SNOOZE_DURATION_MIN, snoozeDurationMin)
         }
         return PendingIntent.getBroadcast(
             context,

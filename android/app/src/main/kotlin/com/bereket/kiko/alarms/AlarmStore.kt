@@ -3,7 +3,6 @@ package com.bereket.kiko.alarms
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
-import org.json.JSONArray
 import org.json.JSONObject
 
 private const val TAG        = "AlarmStore"
@@ -20,6 +19,8 @@ data class AlarmRecord(
     val title:      String,
     val body:       String,
     val isCallPlan: Boolean,
+    val phoneNumber: String? = null,
+    val snoozeDurationMin: Int? = null,
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -40,12 +41,14 @@ object AlarmStore {
     /** Persist an alarm record. Call this every time an alarm is scheduled. */
     fun put(context: Context, record: AlarmRecord) {
         val obj = JSONObject().apply {
-            put("alarmId",     record.alarmId)
-            put("triggerAtMs", record.triggerAtMs)
-            put("routeUri",    record.routeUri)
-            put("title",       record.title)
-            put("body",        record.body)
-            put("isCallPlan",  record.isCallPlan)
+            put("alarmId",          record.alarmId)
+            put("triggerAtMs",      record.triggerAtMs)
+            put("routeUri",         record.routeUri)
+            put("title",            record.title)
+            put("body",             record.body)
+            put("isCallPlan",       record.isCallPlan)
+            if (record.phoneNumber != null) put("phoneNumber", record.phoneNumber)
+            if (record.snoozeDurationMin != null) put("snoozeDurationMin", record.snoozeDurationMin)
         }
         prefs(context).edit()
             .putString(record.alarmId, obj.toString())
@@ -77,12 +80,14 @@ object AlarmStore {
                     val triggerAtMs = o.getLong("triggerAtMs")
                     if (triggerAtMs <= now) return@mapNotNull null   // already past
                     AlarmRecord(
-                        alarmId     = o.getString("alarmId"),
-                        triggerAtMs = triggerAtMs,
-                        routeUri    = o.getString("routeUri"),
-                        title       = o.getString("title"),
-                        body        = o.getString("body"),
-                        isCallPlan  = o.optBoolean("isCallPlan", false),
+                        alarmId          = o.getString("alarmId"),
+                        triggerAtMs      = triggerAtMs,
+                        routeUri         = o.getString("routeUri"),
+                        title            = o.getString("title"),
+                        body             = o.getString("body"),
+                        isCallPlan       = o.optBoolean("isCallPlan", false),
+                        phoneNumber      = o.optString("phoneNumber").takeIf { it.isNotEmpty() },
+                        snoozeDurationMin = if (o.has("snoozeDurationMin")) o.getInt("snoozeDurationMin") else null,
                     )
                 } catch (e: Exception) {
                     Log.w(TAG, "getPending: parse error — $e")

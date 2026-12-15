@@ -28,6 +28,12 @@ class ScheduledAlarm {
 
   /// Notification body text shown to the user.
   late String body;
+
+  /// Optional phone number to dial when the user taps "Call" on the ring screen.
+  String? phoneNumber;
+
+  /// How many minutes to snooze. Null = use system default from settings.
+  int? snoozeDurationMin;
 }
 
 @HostApi()
@@ -43,4 +49,22 @@ abstract class AlarmsApi {
 
   /// Cancel all alarms registered by Kiko.
   void cancelAllAlarms();
+}
+
+/// Flutter → Kotlin: launch the system ringtone/music picker and return a
+/// content:// URI string for the chosen sound (or null if cancelled).
+@HostApi()
+abstract class SoundPickerApi {
+  /// Open the Android RingtoneManager picker.
+  ///
+  /// [currentUri] is highlighted as the current selection (may be null).
+  /// Returns the chosen URI, "__silent__" if Silent was picked, or null if cancelled.
+  @async
+  String? pickSound(String? currentUri);
+
+  /// Open the system audio document picker (device music / files).
+  ///
+  /// Returns a persistable content:// URI, or null if cancelled.
+  @async
+  String? pickMusic();
 }

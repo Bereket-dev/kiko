@@ -28,6 +28,12 @@ const _kBackupWifiOnly = 'setting_backup_wifi_only';
 const _kDevicesRegistered = 'setting_devices_registered';
 const _kNeedsSignIn = 'setting_needs_sign_in';
 
+// Alarm keys
+const _kAlarmSoundUri = 'setting_alarm_sound_uri';
+const _kAlarmSoundMode = 'setting_alarm_sound_mode'; // 'default' | 'custom' | 'silent'
+const _kAlarmVibrationEnabled = 'setting_alarm_vibration';
+const _kAlarmSnoozeDurationMin = 'setting_alarm_snooze_duration_min';
+
 // Secure keys
 const _kPinHash = 'secure_pin_hash';
 const _kPinSalt = 'secure_pin_salt';
@@ -252,6 +258,36 @@ class AppSettings {
       _secure.write(key: _kRecoveryCodeHash, value: hash);
   Future<void> clearRecoveryCodeHash() =>
       _secure.delete(key: _kRecoveryCodeHash);
+
+  // ── Alarm ring settings ───────────────────────────────────────────────────
+
+  /// URI of the sound to play when an alarm fires.
+  /// null means use the default alarm sound.
+  String? get alarmSoundUri => _prefs.getString(_kAlarmSoundUri);
+  Future<void> setAlarmSoundUri(String? uri) async {
+    if (uri == null) {
+      await _prefs.remove(_kAlarmSoundUri);
+    } else {
+      await _prefs.setString(_kAlarmSoundUri, uri);
+    }
+  }
+
+  /// How the alarm chooses its sound: 'default', 'custom', or 'silent'.
+  String get alarmSoundMode => _prefs.getString(_kAlarmSoundMode) ?? 'default';
+  Future<void> setAlarmSoundMode(String mode) =>
+      _prefs.setString(_kAlarmSoundMode, mode);
+
+  /// Whether the alarm vibrates when it fires.
+  bool get alarmVibrationEnabled =>
+      _prefs.getBool(_kAlarmVibrationEnabled) ?? true;
+  Future<void> setAlarmVibrationEnabled(bool v) =>
+      _prefs.setBool(_kAlarmVibrationEnabled, v);
+
+  /// How many minutes to snooze. Default 5.
+  int get alarmSnoozeDurationMin =>
+      _prefs.getInt(_kAlarmSnoozeDurationMin) ?? 5;
+  Future<void> setAlarmSnoozeDurationMin(int minutes) =>
+      _prefs.setInt(_kAlarmSnoozeDurationMin, minutes);
 
   // ── Clear cloud state (keeps PIN, language, overlay, onboarding) ──────────
 

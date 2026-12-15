@@ -5,6 +5,9 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import com.bereket.kiko.alarms.AlarmsApiImpl
 import com.bereket.kiko.alarms.AlarmsApiPigeonImpl
+import com.bereket.kiko.alarms.AlarmSettingsSyncImpl
+import com.bereket.kiko.alarms.SoundPickerApiImpl
+import com.bereket.kiko.pigeon.SoundPickerApi
 import com.bereket.kiko.alarms.NotificationHelper
 import com.bereket.kiko.call.CallLogApiImpl
 import com.bereket.kiko.pigeon.AlarmsApi
@@ -94,6 +97,7 @@ class KikoApplication : Application() {
         val pendingImpl      = PendingEventsApiImpl(pendingQueue)
         val settingsImpl     = SettingsSyncApiImpl(pendingQueue)
         val alarmsImplPigeon = AlarmsApiPigeonImpl(alarmsApi)
+        val soundPickerImpl  = SoundPickerApiImpl(activity)
 
         // ── Register HostApi handlers that must not depend on permissions init ─
         // CallLog and friends are registered BEFORE PermissionsApiImpl so a
@@ -105,6 +109,8 @@ class KikoApplication : Application() {
         CallLogApi.setUp(messenger, callLogApi!!)
         RecordingFilesApi.setUp(messenger, recordingFilesApi!!)
         AlarmsApi.setUp(messenger, alarmsImplPigeon)
+        SoundPickerApi.setUp(messenger, soundPickerImpl)
+        AlarmSettingsSyncImpl(this, messenger) // writes kiko_alarm_prefs on syncAlarmSettings calls
 
         // ComponentActivity required for Activity Result permission/role flows.
         try {

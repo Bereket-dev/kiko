@@ -33,24 +33,34 @@ data class ScheduledAlarm(
     val routeUri: String,
     val title: String,
     val body: String,
+    val phoneNumber: String?,
+    val snoozeDurationMin: Int?,
 ) {
     companion object {
         fun fromList(list: List<Any?>): ScheduledAlarm = ScheduledAlarm(
-            alarmId     = list[0] as String,
-            triggerAtMs = list[1].pigeonLong(),
-            routeUri    = list[2] as String,
-            title       = list[3] as String,
-            body        = list[4] as String,
+            alarmId          = list[0] as String,
+            triggerAtMs      = list[1].pigeonLong(),
+            routeUri         = list[2] as String,
+            title            = list[3] as String,
+            body             = list[4] as String,
+            phoneNumber      = list[5] as String?,
+            snoozeDurationMin = list[6]?.let {
+                when (it) {
+                    is Int -> it
+                    is Long -> it.toInt()
+                    is Number -> it.toInt()
+                    else -> null
+                }
+            },
         )
     }
-    fun toList(): List<Any?> = listOf(alarmId, triggerAtMs, routeUri, title, body)
+    fun toList(): List<Any?> =
+        listOf(alarmId, triggerAtMs, routeUri, title, body, phoneNumber, snoozeDurationMin)
 }
 
 // ── Codec ─────────────────────────────────────────────────────────────────────
 
 private object AlarmsApiCodec : StandardMessageCodec() {
-    // Byte is signed: type 128 arrives as (-128).toByte(). Match with .toByte(),
-    // not type.toInt() == 128 — that never matches and throws "Message corrupted".
     override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? =
         when (type) {
             128.toByte() -> ScheduledAlarm.fromList(readValue(buffer) as List<Any?>)
@@ -112,6 +122,59 @@ interface AlarmsApi {
                     } catch (e: Throwable) { wrapError(e) }
                     reply.reply(wrapped)
                 } else ch.setMessageHandler(null)
+            }
+        }
+    }
+}
+
+// ── SoundPickerApi ────────────────────────────────────────────────────────────
+
+interface SoundPickerApi {
+    /** Open the system ringtone picker; return URI, "__silent__", or null if cancelled. */
+    fun pickSound(currentUri: String?, callback: (Result<String?>) -> Unit)
+
+    /** Open the audio document picker; return persistable URI or null if cancelled. */
+    fun pickMusic(callback: (Result<String?>) -> Unit)
+
+    companion object {
+        val codec: MessageCodec<Any?> = StandardMessageCodec.INSTANCE as MessageCodec<Any?>
+
+        fun setUp(binaryMessenger: BinaryMessenger, api: SoundPickerApi?,
+                  messageChannelSuffix: String = "") {
+            val sfx = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+            run {
+                val ch = BasicMessageChannel<Any?>(binaryMessenger,
+                    "dev.flutter.pigeon.kiko.SoundPickerApi.pickSound$sfx", codec)
+                if (api != null) {
+                    ch.setMessageHandler { msg, reply ->
+                        val args = msg as List<Any?>
+                        val currentUri = args[0] as String?
+                        api.pickSound(currentUri) { result ->
+                            result.fold(
+                                onSuccess = { uri -> reply.reply(listOf(uri)) },
+                                onFailure = { e -> reply.reply(wrapError(e)) },
+                            )
+                        }
+                    }
+                } else {
+                    ch.setMessageHandler(null)
+                }
+            }
+            run {
+                val ch = BasicMessageChannel<Any?>(binaryMessenger,
+                    "dev.flutter.pigeon.kiko.SoundPickerApi.pickMusic$sfx", codec)
+                if (api != null) {
+                    ch.setMessageHandler { _, reply ->
+                        api.pickMusic { result ->
+                            result.fold(
+                                onSuccess = { uri -> reply.reply(listOf(uri)) },
+                                onFailure = { e -> reply.reply(wrapError(e)) },
+                            )
+                        }
+                    }
+                } else {
+                    ch.setMessageHandler(null)
+                }
             }
         }
     }
