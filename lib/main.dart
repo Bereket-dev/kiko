@@ -57,154 +57,44 @@ void callbackDispatcher() {
   });
 }
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Paint the splash immediately — Firebase / DB / WorkManager run after.
-  runApp(const _BootstrapApp());
-}
 
-// ─────────────────────────────────────────────────────────────────────────────
-// _BootstrapApp — first frame before heavy init
-// ─────────────────────────────────────────────────────────────────────────────
+  // All init runs before runApp. The Android native launch window stays up
+  // until Flutter's first frame — no Flutter-side holding screen needed.
+  final prefs = await SharedPreferences.getInstance();
+  final settings = AppSettings(prefs: prefs);
 
-class _BootstrapApp extends StatefulWidget {
-  const _BootstrapApp();
+  // Firebase and DB open in parallel — both are I/O-bound and independent.
+  final results = await Future.wait<Object>([
+    Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform),
+    bootstrap(settings: settings),
+  ]);
+  final boot = results[1] as BootstrapResult;
 
-  @override
-  State<_BootstrapApp> createState() => _BootstrapAppState();
-}
-
-class _BootstrapAppState extends State<_BootstrapApp> {
-  BootstrapResult? _boot;
-  Object? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_init());
-  }
-
-  Future<void> _init() async {
-    if (kDebugMode) debugPrint('[Kiko] main: bootstrap start');
-    try {
-      // Start Firebase + DB immediately — don't wait for prefs before kicking
-      // off heavy work. Prefs are fast (memory-backed after first load) but
-      // even a few ms matters when the user is watching the splash.
-      final firebaseFuture = Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
-      );
-
-      // Prefs load in parallel with Firebase so both finish as early as
-      // possible. The themed splash updates on the frame after prefs resolve.
-      final prefs = await SharedPreferences.getInstance();
-      final settings = AppSettings(prefs: prefs);
-
-      // Now await Firebase + encrypted DB together (Firebase may already be
-      // done by the time we get here — Future.wait returns cached result).
-      final results = await Future.wait<Object>([
-        firebaseFuture,
-        bootstrap(settings: settings),
-      ]);
-      final boot = results[1] as BootstrapResult;
-      if (kDebugMode) {
-        debugPrint(
-          '[Kiko] main: Firebase + bootstrap ready (lock=${boot.requiresLock})',
-        );
-      }
-
-      // Never block first real frame on WorkManager (OEM hangs are common).
-      unawaited(
-        Workmanager()
-            .initialize(callbackDispatcher)
-            .timeout(const Duration(seconds: 8))
-            .then((_) {
-          if (kDebugMode) debugPrint('[Kiko] main: Workmanager ready');
-        }).catchError((Object e) {
-          if (kDebugMode) {
-            debugPrint('[Kiko] main: Workmanager init skipped: $e');
-          }
-        }),
-      );
-
-      if (boot.settings.backupEnabled) {
-        unawaited(
-          CloudBackupService.schedulePeriodicBackup().catchError((Object e) {
-            if (kDebugMode) {
-              debugPrint('[Kiko] main: schedulePeriodicBackup failed: $e');
-            }
-          }),
-        );
-      }
-
-      if (!mounted) return;
-      setState(() => _boot = boot);
-    } catch (e, st) {
-      if (kDebugMode) debugPrint('[Kiko] main: bootstrap failed: $e\n$st');
-      if (!mounted) return;
-      setState(() => _error = e);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final boot = _boot;
-    if (boot != null) {
-      return ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(boot.db),
-          appSettingsProvider.overrideWithValue(boot.settings),
-        ],
-        child: KikoApp(initialLocked: boot.requiresLock),
-      );
-    }
-
-    // Hold on the same cobalt colour as the native launch window so there is
-    // no visible change while Firebase + DB are initialising. No animation,
-    // no asset — just one ColoredBox. When bootstrap finishes setState
-    // replaces this directly with KikoApp.
-    if (_error != null) {
-      return MaterialApp(
-        debugShowCheckedModeBanner: false,
-        home: _BootError(onRetry: () {
-          setState(() => _error = null);
-          unawaited(_init());
-        }),
-      );
-    }
-
-    return const ColoredBox(color: Color(0xFF2563EB));
-  }
-}
-
-class _BootError extends StatelessWidget {
-  const _BootError({super.key, required this.onRetry});
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.error_outline_rounded, size: 40, color: cs.error),
-            const SizedBox(height: 12),
-            Text(
-              'Could not start Kiko',
-              style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 8),
-            TextButton(onPressed: onRetry, child: const Text('Retry')),
-          ],
-        ),
-      ),
+  // WorkManager and backup scheduling are not needed for the first frame.
+  unawaited(
+    Workmanager()
+        .initialize(callbackDispatcher)
+        .timeout(const Duration(seconds: 8))
+        .catchError((Object _) {}),
+  );
+  if (boot.settings.backupEnabled) {
+    unawaited(
+      CloudBackupService.schedulePeriodicBackup().catchError((Object _) {}),
     );
   }
-}
 
+  runApp(
+    ProviderScope(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(boot.db),
+        appSettingsProvider.overrideWithValue(boot.settings),
+      ],
+      child: KikoApp(initialLocked: boot.requiresLock),
+    ),
+  );
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 //
