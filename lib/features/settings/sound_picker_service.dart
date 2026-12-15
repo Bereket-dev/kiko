@@ -25,12 +25,4 @@ class SoundPickerService {
 
   /// Opens the system document picker for audio files (device music).
   Future<String?> pickMusic() => _client.pickMusic();
-
-  /// Play a preview of [uri] through the device's alarm audio stream.
-  /// Stops any currently playing preview first.
-  /// Pass null to stop without starting a new one.
-  Future<void> previewSound(String? uri) => _client.previewSound(uri);
-
-  /// Stop any preview started by [previewSound].
-  Future<void> stopPreview() => _client.stopPreview();
 }

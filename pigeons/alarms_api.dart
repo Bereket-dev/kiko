@@ -67,12 +67,4 @@ abstract class SoundPickerApi {
   /// Returns a persistable content:// URI, or null if cancelled.
   @async
   String? pickMusic();
-
-  /// Play a preview of the sound at [uri] using RingtoneManager.
-  /// Stops any currently playing preview first.
-  /// Pass null to stop without starting a new one.
-  void previewSound(String? uri);
-
-  /// Stop any preview started by [previewSound].
-  void stopPreview();
 }

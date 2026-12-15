@@ -2,8 +2,6 @@ package com.bereket.kiko.alarms
 
 import android.app.Activity
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
@@ -32,9 +30,6 @@ class SoundPickerApiImpl(private val activity: ComponentActivity) : SoundPickerA
 
     private var pendingCallback: ((Result<String?>) -> Unit)? = null
     private var pendingKind: PendingKind? = null
-
-    /** Currently playing preview ringtone, if any. */
-    private var previewRingtone: Ringtone? = null
 
     private val launcher = activity.registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -155,48 +150,6 @@ class SoundPickerApiImpl(private val activity: ComponentActivity) : SoundPickerA
             pendingKind = null
             Log.e(TAG, "Could not launch music picker: $e")
             callback(Result.failure(e))
-        }
-    }
-
-    // ── Preview ───────────────────────────────────────────────────────────────
-
-    override fun previewSound(uri: String?) {
-        // Always stop any existing preview first.
-        stopPreview()
-        if (uri == null || uri == SILENT_SOUND_SENTINEL) return
-
-        try {
-            val resolvedUri = Uri.parse(uri)
-            val ringtone = RingtoneManager.getRingtone(activity, resolvedUri)
-                ?: run {
-                    Log.w(TAG, "previewSound: getRingtone returned null for $uri")
-                    return
-                }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                ringtone.audioAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            }
-
-            ringtone.play()
-            previewRingtone = ringtone
-            Log.d(TAG, "Preview started: $uri")
-        } catch (e: Exception) {
-            Log.w(TAG, "previewSound failed for $uri: $e")
-        }
-    }
-
-    override fun stopPreview() {
-        previewRingtone?.let { r ->
-            try {
-                if (r.isPlaying) r.stop()
-            } catch (e: Exception) {
-                Log.w(TAG, "stopPreview: $e")
-            }
-            previewRingtone = null
-            Log.d(TAG, "Preview stopped")
         }
     }
 }
