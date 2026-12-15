@@ -136,6 +136,12 @@ interface SoundPickerApi {
     /** Open the audio document picker; return persistable URI or null if cancelled. */
     fun pickMusic(callback: (Result<String?>) -> Unit)
 
+    /** Play a preview of [uri] via RingtoneManager. Null = stop only. */
+    fun previewSound(uri: String?)
+
+    /** Stop any preview started by [previewSound]. */
+    fun stopPreview()
+
     companion object {
         val codec: MessageCodec<Any?> = StandardMessageCodec.INSTANCE as MessageCodec<Any?>
 
@@ -175,6 +181,29 @@ interface SoundPickerApi {
                 } else {
                     ch.setMessageHandler(null)
                 }
+            }
+            run {
+                val ch = BasicMessageChannel<Any?>(binaryMessenger,
+                    "dev.flutter.pigeon.kiko.SoundPickerApi.previewSound$sfx", codec)
+                if (api != null) ch.setMessageHandler { msg, reply ->
+                    val args = msg as List<Any?>
+                    val wrapped: List<Any?> = try {
+                        api.previewSound(args[0] as String?)
+                        listOf<Any?>(null)
+                    } catch (e: Throwable) { wrapError(e) }
+                    reply.reply(wrapped)
+                } else ch.setMessageHandler(null)
+            }
+            run {
+                val ch = BasicMessageChannel<Any?>(binaryMessenger,
+                    "dev.flutter.pigeon.kiko.SoundPickerApi.stopPreview$sfx", codec)
+                if (api != null) ch.setMessageHandler { _, reply ->
+                    val wrapped: List<Any?> = try {
+                        api.stopPreview()
+                        listOf<Any?>(null)
+                    } catch (e: Throwable) { wrapError(e) }
+                    reply.reply(wrapped)
+                } else ch.setMessageHandler(null)
             }
         }
     }

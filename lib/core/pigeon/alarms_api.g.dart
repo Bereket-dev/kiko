@@ -319,4 +319,47 @@ class SoundPickerApiClient {
     }
     return replyList[0] as String?;
   }
+
+  /// Play a preview of the sound at [uri] using the device's RingtoneManager.
+  /// Pass null to stop without starting a new preview.
+  Future<void> previewSound(String? uri) async {
+    final channel = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.kiko.SoundPickerApi.previewSound$_messageChannelSuffix',
+      codec,
+      binaryMessenger: _binaryMessenger,
+    );
+    final List<Object?>? replyList =
+        await channel.send(<Object?>[uri]) as List<Object?>?;
+    if (replyList == null) {
+      throw _createConnectionError(
+          'dev.flutter.pigeon.kiko.SoundPickerApi.previewSound$_messageChannelSuffix');
+    } else if (replyList.length > 1) {
+      throw PlatformException(
+        code: replyList[0]! as String,
+        message: replyList[1] as String?,
+        details: replyList[2],
+      );
+    }
+  }
+
+  /// Stop any preview started by [previewSound].
+  Future<void> stopPreview() async {
+    final channel = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.kiko.SoundPickerApi.stopPreview$_messageChannelSuffix',
+      codec,
+      binaryMessenger: _binaryMessenger,
+    );
+    final List<Object?>? replyList =
+        await channel.send(null) as List<Object?>?;
+    if (replyList == null) {
+      throw _createConnectionError(
+          'dev.flutter.pigeon.kiko.SoundPickerApi.stopPreview$_messageChannelSuffix');
+    } else if (replyList.length > 1) {
+      throw PlatformException(
+        code: replyList[0]! as String,
+        message: replyList[1] as String?,
+        details: replyList[2],
+      );
+    }
+  }
 }

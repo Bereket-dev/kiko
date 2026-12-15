@@ -40,11 +40,57 @@ class AlarmSettingsSection extends ConsumerStatefulWidget {
 class _AlarmSettingsSectionState extends ConsumerState<AlarmSettingsSection> {
   final _soundPicker = SoundPickerService();
   bool _pickingSound = false;
+  bool _previewing = false;
+
+  @override
+  void dispose() {
+    // Stop any active preview when the section leaves the tree.
+    _soundPicker.stopPreview().ignore();
+    super.dispose();
+  }
+
+  // ── Preview ───────────────────────────────────────────────────────────────
+
+  Future<void> _onTogglePreview() async {
+    if (_previewing) {
+      await _soundPicker.stopPreview();
+      if (mounted) setState(() => _previewing = false);
+      return;
+    }
+    final settings = ref.read(appSettingsProvider);
+    // Resolve what URI to preview based on current mode.
+    final String? uri;
+    switch (settings.alarmSoundMode) {
+      case 'silent':
+        return; // nothing to preview
+      case 'custom':
+        uri = settings.alarmSoundUri;
+      default:
+        uri = null; // native resolves default alarm URI
+    }
+    setState(() => _previewing = true);
+    try {
+      await _soundPicker.previewSound(uri);
+      // Auto-stop after 5 seconds so it doesn't ring indefinitely.
+      Future<void>.delayed(const Duration(seconds: 5), () async {
+        if (!mounted || !_previewing) return;
+        await _soundPicker.stopPreview();
+        if (mounted) setState(() => _previewing = false);
+      });
+    } catch (_) {
+      if (mounted) setState(() => _previewing = false);
+    }
+  }
 
   // ── Sound picker ──────────────────────────────────────────────────────────
 
   Future<void> _onPickSound() async {
     if (_pickingSound) return;
+    // Stop any active preview so it doesn't play through the picker Activity.
+    if (_previewing) {
+      await _soundPicker.stopPreview();
+      if (mounted) setState(() => _previewing = false);
+    }
     final settings = ref.read(appSettingsProvider);
     final choice = await AppBottomSheet.show<_SoundChoice>(
       context: context,
@@ -140,7 +186,7 @@ class _AlarmSettingsSectionState extends ConsumerState<AlarmSettingsSection> {
     await settings.setAlarmSoundMode(mode);
     await settings.setAlarmSoundUri(uri);
     await AlarmSettingsSync.sync(settings);
-    if (mounted) setState(() {});
+    if (mounted) setState(() => _previewing = false);
   }
 
   Future<void> _onResetToDefault() =>
@@ -194,14 +240,32 @@ class _AlarmSettingsSectionState extends ConsumerState<AlarmSettingsSection> {
             title: 'Alarm sound',
             subtitle: _soundLabel(settings.alarmSoundMode, settings.alarmSoundUri),
             onTap: _pickingSound ? null : _onPickSound,
-            trailing: settings.alarmSoundMode != 'default'
-                ? IconButton(
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Preview play/stop — hidden in silent mode (nothing to hear).
+                if (settings.alarmSoundMode != 'silent')
+                  IconButton(
+                    icon: Icon(
+                      _previewing
+                          ? Icons.stop_circle_outlined
+                          : Icons.play_circle_outline_rounded,
+                      size: 22,
+                      color: _previewing ? cs.primary : cs.onSurfaceVariant,
+                    ),
+                    tooltip: _previewing ? 'Stop preview' : 'Preview sound',
+                    onPressed: _onTogglePreview,
+                  ),
+                // Reset to default — only shown when a custom/silent choice is active.
+                if (settings.alarmSoundMode != 'default')
+                  IconButton(
                     icon: Icon(Icons.refresh_rounded,
                         size: 18, color: cs.onSurfaceVariant),
                     tooltip: 'Use default alarm sound',
                     onPressed: _onResetToDefault,
-                  )
-                : null,
+                  ),
+              ],
+            ),
           ),
           const _Divider(),
 
