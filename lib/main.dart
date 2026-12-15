@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
+import 'app/deep_link.dart';
 import 'app/providers.dart';
 import 'app/router.dart';
 import 'core/pigeon/native_events.g.dart';
@@ -239,12 +240,38 @@ class _KikoAppState extends ConsumerState<KikoApp> {
       // 4. Show onboarding / PIN setup if needed (fast path).
       _maybeShowOnboarding();
       unawaited(_maybeOfferPinSetup());
-      // 5. Defer drain + alarm reschedule so the leads list can paint first.
+      // 5. Deep links (kiko://) from the alarm ring screen / notifications.
+      _wireDeepLinks();
+      // 6. Defer drain + alarm reschedule so the leads list can paint first.
       Future<void>.delayed(const Duration(milliseconds: 350), () {
         if (!mounted) return;
         unawaited(_rescheduleAll(ref));
       });
     });
+  }
+
+  /// Routes kiko:// deep links coming from the native alarm ring screen and
+  /// alarm shade notifications into the GoRouter.
+  ///
+  /// Live pushes cover the "Flutter already running" case; the initial pull
+  /// covers cold starts from a notification tap. Runs after the onboarding
+  /// gate so first-run flows always win, and never overrides onboarding.
+  void _wireDeepLinks() {
+    DeepLinkChannel.listen((route) => _goDeepLink(route));
+    unawaited(
+      DeepLinkChannel.takeInitialRoute().then((route) {
+        if (route != null) _goDeepLink(route);
+      }),
+    );
+  }
+
+  void _goDeepLink(String route) {
+    if (!mounted) return;
+    // Never steal navigation from first-run onboarding.
+    final location =
+        appRouter.routeInformationProvider.value.uri.path;
+    if (location == '/onboarding') return;
+    appRouter.go(route);
   }
 
   /// Registers the Dart-side handler for Kotlin→Flutter callbacks.
