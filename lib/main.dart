@@ -18,7 +18,6 @@ import 'features/cloud/e2e_key_service.dart';
 import 'features/security/app_lock_wrapper.dart';
 import 'features/security/pin_setup_screen.dart';
 import 'features/settings/alarm_settings_sync.dart';
-import 'features/splash/splash_screen.dart';
 import 'firebase_options.dart';
 import 'l10n/app_localizations.dart';
 
@@ -159,25 +158,21 @@ class _BootstrapAppState extends State<_BootstrapApp> {
       );
     }
 
-    // Show animated splash while Firebase + DB are initialising.
-    // Cobalt background matches the native launch window so there is no
-    // visible cut between the system splash and Flutter's first frame.
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      home: AnimatedSwitcher(
-        // Crossfade out of the splash once the app widget is ready.
-        duration: const Duration(milliseconds: 300),
-        child: _error == null
-            ? const SplashScreen(key: ValueKey('splash'))
-            : _BootError(
-                key: const ValueKey('error'),
-                onRetry: () {
-                  setState(() => _error = null);
-                  unawaited(_init());
-                },
-              ),
-      ),
-    );
+    // Hold on the same cobalt colour as the native launch window so there is
+    // no visible change while Firebase + DB are initialising. No animation,
+    // no asset — just one ColoredBox. When bootstrap finishes setState
+    // replaces this directly with KikoApp.
+    if (_error != null) {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: _BootError(onRetry: () {
+          setState(() => _error = null);
+          unawaited(_init());
+        }),
+      );
+    }
+
+    return const ColoredBox(color: Color(0xFF2563EB));
   }
 }
 
