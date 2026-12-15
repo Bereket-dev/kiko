@@ -29,6 +29,7 @@ void main() {
       hasNotifications: true,
       hasBatteryOptimizationExempt: false,
       hasAudioAccess: false,
+      hasExactAlarms: false,
     );
 
     final status = await container.read(permissionStatusProvider.future);

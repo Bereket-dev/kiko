@@ -929,12 +929,10 @@ class _SectionHeader extends StatelessWidget {
   const _SectionHeader({
     required this.label,
     this.trailing,
-    this.trailingPrimary = false,
   });
 
   final String label;
   final String? trailing;
-  final bool trailingPrimary;
 
   @override
   Widget build(BuildContext context) {
@@ -956,7 +954,7 @@ class _SectionHeader extends StatelessWidget {
           Text(
             trailing!,
             style: theme.textTheme.labelSmall?.copyWith(
-              color: trailingPrimary ? cs.primary : cs.onSurfaceVariant,
+              color: cs.onSurfaceVariant,
               fontWeight: FontWeight.w600,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
@@ -1199,7 +1197,7 @@ class _ReminderCard extends ConsumerWidget {
         notes.isNotEmpty &&
         !LeadCallOutcome.isNoAnswerRetryNote(notes);
     final meta = [
-      if (relative != null) relative,
+      ?relative,
       dateStr,
       if (showNotes) notes,
     ].join(' · ');
