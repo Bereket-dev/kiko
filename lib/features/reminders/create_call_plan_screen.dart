@@ -58,7 +58,8 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
       );
 
   bool get _isInFuture => _combinedDateTime.isAfter(DateTime.now());
-  bool get _canSave => _isInFuture && !_saving;
+  bool get _hasLeads => _selectedLeadIds.isNotEmpty;
+  bool get _canSave => _isInFuture && _hasLeads && !_saving;
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
@@ -191,7 +192,7 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
     } else if (_filterBusinessType != null) {
       leadsLabel = 'Filter: $_filterBusinessType';
     } else {
-      leadsLabel = 'All leads will be included';
+      leadsLabel = 'Tap to select leads';
     }
 
     return Scaffold(
@@ -285,7 +286,7 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
 
             // ── LEADS & FILTER ───────────────────────────────────────────────
             AppSectionCard(
-              header: 'LEADS & FILTER (OPTIONAL)',
+              header: 'LEADS (REQUIRED)',
               child: InkWell(
                 onTap: _openLeadPicker,
                 borderRadius: AppRadii.borderMd,
@@ -338,6 +339,23 @@ class _CreateCallPlanScreenState extends ConsumerState<CreateCallPlanScreen> {
                 ),
               ),
             ),
+            if (!_hasLeads) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                child: Row(
+                  children: [
+                    Icon(Icons.info_outline_rounded, size: 14, color: cs.error),
+                    const SizedBox(width: AppSpacing.xs),
+                    Text(
+                      'At least one lead is required to schedule a call plan.',
+                      style: theme.textTheme.labelSmall
+                          ?.copyWith(color: cs.error),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.md),
 
             // ── NOTES ───────────────────────────────────────────────────────
@@ -521,10 +539,10 @@ class _LeadPickerSheetState extends State<_LeadPickerSheet> {
                     ),
                   ),
                   TextButton(
-                    onPressed: _confirm,
+                    onPressed: _selected.isEmpty ? null : _confirm,
                     child: Text(
                       _selected.isEmpty
-                          ? 'No leads'
+                          ? 'Select leads'
                           : 'Done (${_selected.length})',
                     ),
                   ),
@@ -706,10 +724,10 @@ class _LeadPickerSheetState extends State<_LeadPickerSheet> {
                     ],
                     Expanded(
                       child: FilledButton(
-                        onPressed: _confirm,
+                        onPressed: _selected.isEmpty ? null : _confirm,
                         child: Text(
                           _selected.isEmpty
-                              ? 'Include all leads'
+                              ? 'Select at least one lead'
                               : 'Confirm ${_selected.length} lead${_selected.length == 1 ? '' : 's'}',
                         ),
                       ),
