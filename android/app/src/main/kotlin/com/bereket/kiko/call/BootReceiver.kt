@@ -65,12 +65,14 @@ class BootReceiver : BroadcastReceiver() {
         for (record in pending) {
             try {
                 app.alarmsApi.scheduleAlarm(
-                    alarmId     = record.alarmId,
-                    triggerAtMs = record.triggerAtMs,
-                    routeUri    = record.routeUri,
-                    title       = record.title,
-                    body        = record.body,
-                    isCallPlan  = record.isCallPlan,
+                    alarmId           = record.alarmId,
+                    triggerAtMs       = record.triggerAtMs,
+                    routeUri          = record.routeUri,
+                    title             = record.title,
+                    body              = record.body,
+                    isCallPlan        = record.isCallPlan,
+                    phoneNumber       = record.phoneNumber,
+                    snoozeDurationMin = record.snoozeDurationMin,
                 )
                 Log.d(TAG, "  rescheduled: id=${record.alarmId} at=${record.triggerAtMs}")
             } catch (e: Exception) {

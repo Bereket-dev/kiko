@@ -28,14 +28,16 @@ class AlarmService {
     required int dueAtMs,
     required String leadName,
     String? notes,
+    String? phoneNumber,
   }) {
     return _client.scheduleAlarm(
       ScheduledAlarm(
-        alarmId:    alarmId,
+        alarmId: alarmId,
         triggerAtMs: dueAtMs,
-        routeUri:   '/leads/$leadId',
-        title:      'Reminder: $leadName',
-        body:       notes?.isNotEmpty == true ? notes! : 'Tap to open lead.',
+        routeUri: '/leads/$leadId',
+        title: 'Reminder: $leadName',
+        body: notes?.isNotEmpty == true ? notes! : 'Tap to open lead.',
+        phoneNumber: phoneNumber,
       ),
     );
   }
@@ -59,11 +61,11 @@ class AlarmService {
     );
     return _client.scheduleAlarm(
       ScheduledAlarm(
-        alarmId:    alarmId,
+        alarmId: alarmId,
         triggerAtMs: triggerAtMs,
-        routeUri:   '/call-plan/$scheduleId',
-        title:      displayTitle,
-        body:       notes?.isNotEmpty == true ? notes! : 'Time to make your calls.',
+        routeUri: '/call-plan/$scheduleId',
+        title: displayTitle,
+        body: notes?.isNotEmpty == true ? notes! : 'Time to make your calls.',
       ),
     );
   }

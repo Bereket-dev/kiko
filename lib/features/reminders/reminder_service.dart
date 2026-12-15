@@ -1,4 +1,5 @@
 import '../../core/db/database.dart';
+import '../../core/db/leads_repository.dart';
 import '../../core/db/reminders_repository.dart';
 import 'alarm_service.dart';
 
@@ -9,26 +10,20 @@ import 'alarm_service.dart';
 // Coordinates between RemindersRepository (DB) and AlarmService (native
 // AlarmManager).  All reminder mutations go through here so the DB row and
 // the native alarm always stay in sync.
-//
-// ── Public surface ─────────────────────────────────────────────────────────
-//
-//  createAndSchedule(...)   → insert DB row + schedule native alarm
-//  cancel(reminderId)       → cancel native alarm + mark DISMISSED in DB
-//  reschedule(reminderId, newDueAtMs)
-//                           → cancel old alarm + schedule new one + update DB
-//  rescheduleAll()          → called on boot-drain; re-arms every PENDING alarm
-//
 // ─────────────────────────────────────────────────────────────────────────────
 
 class ReminderService {
   ReminderService({
     required RemindersRepository remindersRepo,
     required AlarmService alarmService,
+    LeadsRepository? leadsRepo,
   })  : _repo = remindersRepo,
-        _alarm = alarmService;
+        _alarm = alarmService,
+        _leads = leadsRepo;
 
   final RemindersRepository _repo;
   final AlarmService _alarm;
+  final LeadsRepository? _leads;
 
   // ── Create ────────────────────────────────────────────────────────────────
 
@@ -36,37 +31,33 @@ class ReminderService {
   ///
   /// Replaces any existing PENDING reminder for [leadId] (one-per-lead rule):
   /// the old native alarm is cancelled first.
-  ///
-  /// Returns the newly created [Reminder].
   Future<Reminder> createAndSchedule({
     required String leadId,
     required String leadName,
     required int dueAtMs,
     String? notes,
+    String? phoneNumber,
   }) async {
-    // Cancel existing reminder for this lead, if any.
     final existing = await _repo.getPendingReminderForLead(leadId);
     if (existing != null) {
       await _alarm.cancelReminder(existing.alarmId);
       await _repo.deleteReminder(existing.id);
     }
 
-    // Create new DB row.
     final reminder = await _repo.createReminder(
-      leadId:  leadId,
+      leadId: leadId,
       dueAtMs: dueAtMs,
-      notes:   notes,
+      notes: notes,
     );
 
-    // Schedule native alarm — roll back the DB row if native scheduling fails
-    // so the UI never shows "Failed" while a reminder still appears in the list.
     try {
       await _alarm.scheduleReminder(
-        alarmId:  reminder.alarmId,
-        leadId:   leadId,
-        dueAtMs:  dueAtMs,
+        alarmId: reminder.alarmId,
+        leadId: leadId,
+        dueAtMs: dueAtMs,
         leadName: leadName,
-        notes:    notes,
+        notes: notes,
+        phoneNumber: phoneNumber ?? await _primaryPhoneFor(leadId),
       );
     } catch (_) {
       await _repo.deleteReminder(reminder.id);
@@ -78,7 +69,6 @@ class ReminderService {
 
   // ── Cancel ────────────────────────────────────────────────────────────────
 
-  /// Cancel the native alarm and mark the DB row DISMISSED.
   Future<void> cancel(int reminderId) async {
     final reminder = await _getById(reminderId);
     if (reminder == null) return;
@@ -86,7 +76,6 @@ class ReminderService {
     await _repo.markDismissed(reminderId);
   }
 
-  /// Cancel any PENDING reminder for [leadId] (e.g. when deal becomes Won/Lost).
   Future<void> cancelForLead(String leadId) async {
     final existing = await _repo.getPendingReminderForLead(leadId);
     if (existing == null) return;
@@ -95,14 +84,12 @@ class ReminderService {
 
   // ── Reschedule ────────────────────────────────────────────────────────────
 
-  /// Move reminder to [newDueAtMs]: cancels old alarm, updates DB, schedules new alarm.
-  ///
-  /// [leadName] is required to rebuild the notification title.
   Future<Reminder> reschedule({
     required int reminderId,
     required int newDueAtMs,
     required String leadName,
     String? notes,
+    String? phoneNumber,
   }) async {
     final old = await _getById(reminderId);
     if (old != null) {
@@ -112,11 +99,12 @@ class ReminderService {
     final updated = await _repo.rescheduleReminder(reminderId, newDueAtMs);
 
     await _alarm.scheduleReminder(
-      alarmId:  updated.alarmId,
-      leadId:   updated.leadId,
-      dueAtMs:  newDueAtMs,
+      alarmId: updated.alarmId,
+      leadId: updated.leadId,
+      dueAtMs: newDueAtMs,
       leadName: leadName,
-      notes:    notes ?? updated.notes,
+      notes: notes ?? updated.notes,
+      phoneNumber: phoneNumber ?? await _primaryPhoneFor(updated.leadId),
     );
 
     return updated;
@@ -124,38 +112,42 @@ class ReminderService {
 
   // ── Boot drain ────────────────────────────────────────────────────────────
 
-  /// Re-arm every PENDING reminder in the DB.
-  ///
-  /// Called once after app cold-start (boot drain) to cover the case where
-  /// AlarmManager lost its alarms while the app process was dead.
-  /// Skips reminders whose dueAt is already in the past.
-  ///
-  /// [leadNames] is a map of leadId → name used to build notification titles.
-  /// Pass an empty map to use a generic title.
   Future<void> rescheduleAll({Map<String, String> leadNames = const {}}) async {
     final pending = await _repo.getPendingReminders();
     final now = DateTime.now().millisecondsSinceEpoch;
 
     for (final reminder in pending) {
       if (reminder.dueAt <= now) {
-        // Already past — mark fired so it doesn't pollute future reschedules.
         await _repo.markFired(reminder.id);
         continue;
       }
 
       final name = leadNames[reminder.leadId] ?? 'Lead';
       await _alarm.scheduleReminder(
-        alarmId:  reminder.alarmId,
-        leadId:   reminder.leadId,
-        dueAtMs:  reminder.dueAt,
+        alarmId: reminder.alarmId,
+        leadId: reminder.leadId,
+        dueAtMs: reminder.dueAt,
         leadName: name,
-        notes:    reminder.notes,
+        notes: reminder.notes,
+        phoneNumber: await _primaryPhoneFor(reminder.leadId),
       );
     }
   }
 
   // ── Internal ──────────────────────────────────────────────────────────────
 
-  Future<Reminder?> _getById(int id) =>
-      _repo.getReminderById(id);
+  Future<Reminder?> _getById(int id) => _repo.getReminderById(id);
+
+  Future<String?> _primaryPhoneFor(String leadId) async {
+    final leads = _leads;
+    if (leads == null) return null;
+    try {
+      final phones = await leads.getPhonesForLead(leadId);
+      if (phones.isEmpty) return null;
+      final primary = phones.where((p) => p.isPrimary).firstOrNull ?? phones.first;
+      return primary.e164;
+    } catch (_) {
+      return null;
+    }
+  }
 }

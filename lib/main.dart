@@ -17,6 +17,7 @@ import 'features/cloud/cloud_backup_service.dart';
 import 'features/cloud/e2e_key_service.dart';
 import 'features/security/app_lock_wrapper.dart';
 import 'features/security/pin_setup_screen.dart';
+import 'features/settings/alarm_settings_sync.dart';
 import 'features/splash/splash_screen.dart';
 import 'firebase_options.dart';
 import 'l10n/app_localizations.dart';
@@ -348,10 +349,12 @@ class _KikoAppState extends ConsumerState<KikoApp> {
       _registerNativeEventHandler();
       // 2. Load live Android permission status (also feeds bridgeHealthProvider).
       ref.read(permissionStatusProvider);
-      // 3. Show onboarding / PIN setup if needed (fast path).
+      // 3. Push alarm ring prefs to native SharedPreferences (kiko_alarm_prefs).
+      unawaited(AlarmSettingsSync.sync(ref.read(appSettingsProvider)));
+      // 4. Show onboarding / PIN setup if needed (fast path).
       _maybeShowOnboarding();
       unawaited(_maybeOfferPinSetup());
-      // 4. Defer drain + alarm reschedule so the leads list can paint first.
+      // 5. Defer drain + alarm reschedule so the leads list can paint first.
       Future<void>.delayed(const Duration(milliseconds: 350), () {
         if (!mounted) return;
         unawaited(_rescheduleAll(ref));

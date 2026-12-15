@@ -242,7 +242,8 @@ final alarmServiceProvider = Provider<AlarmService>((_) => AlarmService());
 final reminderServiceProvider = Provider<ReminderService>((ref) {
   return ReminderService(
     remindersRepo: ref.watch(remindersRepositoryProvider),
-    alarmService:  ref.watch(alarmServiceProvider),
+    alarmService: ref.watch(alarmServiceProvider),
+    leadsRepo: ref.watch(leadsRepositoryProvider),
   );
 });
 
